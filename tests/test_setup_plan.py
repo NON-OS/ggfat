@@ -28,6 +28,12 @@ def chosen(p):
 
 
 class Catalog(unittest.TestCase):
+    def test_a_new_install_runs_the_180b_as_it_was_measured(self):
+        shipped = json.loads(sp.MODELS_JSON.read_text())["qwen38fn"]
+        entry = sp.registry_entry(sp.by_id(CATALOG)["qwen38fn"])
+        for setting in ("args", "draft", "moe_cache", "engine", "file"):
+            self.assertEqual(entry[setting], shipped[setting], setting)
+
     def test_current_models_match_models_json(self):
         cat = sp.by_id(CATALOG)
         q = cat["qwen4u"]

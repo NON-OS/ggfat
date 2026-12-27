@@ -431,7 +431,7 @@
       "ram_gb": 12.0,
       "tok_s": 16,
       "tok_s_measured": true,
-      "context": 8192,
+      "context": 32768,
       "roles": [
         "think",
         "big",
@@ -450,7 +450,7 @@
         "on",
         "--jinja",
         "-c",
-        "8192",
+        "32768",
         "-np",
         "1",
         "-md",
@@ -458,14 +458,19 @@
         "--spec-type",
         "draft-mtp",
         "--spec-draft-n-max",
-        "4",
+        "6",
         "-ub",
-        "8"
+        "1024",
+        "-b",
+        "1024"
       ],
-      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM and computes the cached experts while the missing ones are read: 18 tok/s on a 24 GB Apple M5, with its own MTP head drafting three to four tokens ahead. It reads prompts in chunks of 8 tokens, which only touches the experts those tokens use: 33 tok/s prompt reading, about 2x the default.",
+      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM and computes the cached experts while the missing ones are read: 18 tok/s on a 24 GB Apple M5, with its own MTP head drafting three to four tokens ahead. It reads prompts in chunks of 1024 tokens straight from the SSD, at 68 to 75 tok/s on a 2000-token prompt.",
       "draft": {
         "chat": 3,
-        "agent": 4
+        "agent": {
+          "n": 6,
+          "p_min": 0.7
+        }
       }
     },
     {
