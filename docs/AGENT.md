@@ -60,5 +60,12 @@ sequenceDiagram
 |---|---|---|---|---:|
 | DeepSeek distill 4B, Q4_K_M | Linux, 4 CPU cores, no GPU, 27 December 2026 | fix a bug in two files | passed | 45 min, 58 steps |
 | Qwen4 35B-A3B, IQ2_XS | Mac M5 24 GB, power saver, 27 December 2026 | fix a bug in two files | passed | 316 s, 40 steps |
+| the same | the same | add a feature | passed | 1185 s, 92 steps, while a video was rendering |
+| the same | the same | change a function used across files | passed | 419 s, 40 steps |
+| the same | the same | build a small tool | not measured, stopped after about 10 min | |
 
-On the 4B the bug was fixed by step 9; the rest went to checks the job did not ask for. On the 35B the fix and its first tests were done by step 14, and the review pass then added more than the task needed: 165 changed lines over four files for a three-line bug, including a README and a new error type it was not asked for. The fix is correct and its own 19 tests pass, but the review should flag scope growth rather than add to it. add a feature, change a function and build a tool, the 180B, and the power limit are not measured yet.
+On the 4B the bug was fixed by step 9; the rest went to checks the job did not ask for. Each row is one run.
+
+The 35B does more than it is asked. All three of its runs added a README nobody wanted, and the bug fix came to 165 added lines over four files, with a new error type. Most of that comes from the review it does before it hands over, which started at step 20 of 92 on the feature and step 18 of 40 on the function. Read the diff before you keep it.
+
+The 180B as an agent and the speed under a power limit are not measured yet.
