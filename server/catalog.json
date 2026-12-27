@@ -27,6 +27,11 @@
       "id": "qwen38fn",
       "role": "big",
       "what": "the biggest model, streamed from the SSD by the NØNOS engine"
+    },
+    {
+      "id": "deepseek41",
+      "role": "huge",
+      "what": "DeepSeek V4.1-Flash, streamed from the SSD, needs 223 GB of disk"
     }
   ],
   "models": [
@@ -462,6 +467,83 @@
         "chat": 3,
         "agent": 4
       }
+    },
+    {
+      "id": "deepseek41",
+      "family": "deepseek41",
+      "quality": 1,
+      "label": "DeepSeek V4.1-Flash Uncensored",
+      "quant": "IQ2_XXS + Q3_K tables (GSQ-RCO)",
+      "repo": "AtomicChat/DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-GGUF",
+      "files": [
+        {
+          "name": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00001-of-00007.gguf",
+          "bytes": 5779232,
+          "sha256": "6dc8ea53ac8d2a3db43aee954b80b13f6e43c3cc2ed6f33d0bdf8fad1c7f8fff"
+        },
+        {
+          "name": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00002-of-00007.gguf",
+          "bytes": 455086304,
+          "sha256": "88b0e2a33ccf45dc836aeeba101f00b66af255c675dcece7e72c59fad96d0c84"
+        },
+        {
+          "name": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00003-of-00007.gguf",
+          "bytes": 84482513692,
+          "sha256": "c54e1f6e0b73d74535f59659674de9b6b142611fa8e1d28189b5c1d925c96f6b"
+        },
+        {
+          "name": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00004-of-00007.gguf",
+          "bytes": 37857465952,
+          "sha256": "39ce17dfcb4b96aa4d7cc4d46fd5f8d42545f154943b234008bb1589006746c2"
+        },
+        {
+          "name": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00005-of-00007.gguf",
+          "bytes": 37282531776,
+          "sha256": "4ea768091908ab3cd2109fb72da2a551401ad1560dd4bfce8b5ed41beaef1346"
+        },
+        {
+          "name": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00006-of-00007.gguf",
+          "bytes": 36755743168,
+          "sha256": "c1d54cb8c09d764cd831525adc0e3511c79c3cc2f0e181a1ad2cb1849cfcd6fa"
+        },
+        {
+          "name": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00007-of-00007.gguf",
+          "bytes": 26039645760,
+          "sha256": "36fc2ac30d44eee1025c250cd19218ffeaf12418dd17d5704fe05ff27bf70acd"
+        }
+      ],
+      "dir": "models/deepseek41-flash-uncensored-iq2xxs",
+      "ram_gb": 17.0,
+      "tok_s": 4,
+      "tok_s_measured": false,
+      "context": 8192,
+      "roles": [
+        "think",
+        "big",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "engine": "nonos",
+      "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00001-of-00007.gguf",
+      "moe_cache": {
+        "reserve_gb": 9,
+        "experts_gb": 124
+      },
+      "args": [
+        "--cpu-moe",
+        "--lazy-mode",
+        "on",
+        "--jinja",
+        "-c",
+        "8192",
+        "-np",
+        "1",
+        "-ub",
+        "1024",
+        "-b",
+        "1024"
+      ],
+      "note": "DeepSeek-V4.1-Flash 1214 with the refusals removed: 132 GB of experts and an 85 GB n-gram table, both read from the SSD by the NØNOS engine (engine/build.sh). 223 GB on disk, and it has to be a fast internal disk. Never timed on a Mac: from its real routing we expect about 4 tok/s on a 24 GB Apple M5. At 2 bits its makers saw it repeat itself in one test. Text only."
     }
   ]
 }

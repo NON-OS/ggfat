@@ -55,8 +55,9 @@ class Catalog(unittest.TestCase):
                 self.assertIn(key, m, m.get("id"))
             for f in m["files"]:
                 self.assertTrue(f["name"].endswith(".gguf"))
-                self.assertGreater(f["bytes"], 1e9)
-                self.assertRegex(f["sha256"], r"^[0-9a-f]{64}$")
+                self.assertGreater(f["bytes"], 0)
+                self.assertRegex(f["sha256"], "^[0-9a-f]{64}$")
+            self.assertGreater(sp.disk_gb(m), 1, "a split model may start with a small file that holds only its header")
             self.assertNotIn(m["dir"], dirs, "each model needs its own folder: the server opens the first .gguf")
             dirs.add(m["dir"])
             if m.get("engine") != "nonos":   # the NØNOS engine streams shard 1's experts from the SSD
