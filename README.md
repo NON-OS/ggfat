@@ -8,21 +8,38 @@
 </p>
 
 <p align="center">
-<b>Your own AI, on your own Mac, answering to nobody.</b><br>
-A 68 GB model on a 24 GB laptop, and an agent that is only done when your tests pass.
+<b>Your own AI, on your own machine, answering to nobody.</b><br>
+Models bigger than your memory, picked to fit what you have, and an agent that is only done when your tests pass.
 </p>
 
 <p align="center"><img src="assets/agent.png" alt="The agent page: sessions on the left, the steps in the middle, milestones, tests and changed files on the right" width="100%"></p>
 <p align="center"><sub>The agent page, on a demo project with scripted answers.</sub></p>
 
+## Pick by your memory
+
+Setup reads your chip, memory and disk, and offers what fits. All of these are uncensored.
+
+| Your Mac | Every day | Also runs, streamed from the SSD |
+|---|---|---|
+| **8 GB** | DeepSeek distill 4B | |
+| **16 GB** | DeepSeek distill 9B | |
+| **24 GB** | Qwen4 35B at 2 bits | Qwen3.8 180B, DeepSeek V4.1-Flash |
+| **32 GB** | Qwen4 35B at 4 bits | the same two |
+| **48 GB and more** | Qwen4 35B at 8 bits | the same two, with a bigger cache |
+
+On Linux you choose and install the model yourself, see [where it runs](#where-it-runs).
+
+## How fast
+
+One machine is measured so far, a fanless MacBook Air M5 with 24 GB. More memory means a bigger cache and fewer reads. [Send us yours](https://github.com/NON-OS/nonos-local-ai/issues).
+
 | | |
 |---|---|
-| **15.2 tok/s** | over a 1000-token answer from a 180B model, 68 GB of weights on a 24 GB MacBook Air. llama.cpp master of 13 December 2026: 10.2 on the same Mac and command line |
-| **40 to 47 tok/s** | from the 35B that does the daily work, and 192 on code edits |
+| **40 to 47 tok/s** | from the 35B, and 192 on code edits |
+| **15.2 tok/s** | from the 180B over a 1000-token answer, started cool: 68 GB of weights, nearly three times the memory. llama.cpp master of 13 December 2026: 10.2 with the same command line |
 | **31 times** | what the SSD gives when it is asked right: 6.9 GB/s with big parallel reads, 0.22 through page faults |
-| **0 requests** | leave the machine unless you ask for one |
 
-Speeds are measured on an Apple M5 with 24 GB. Logs and scripts are in [bench/](bench/). [How it works](#the-nønos-engine-a-180b-model-on-a-24-gb-mac), [what it cannot do](#honest-limits).
+DeepSeek V4.1-Flash has no measured speed yet. Logs and scripts are in [bench/](bench/). [How it works](#the-nønos-engine-a-180b-model-on-a-24-gb-mac), [what it cannot do](#honest-limits).
 
 ```bash
 git clone https://github.com/NON-OS/nonos-local-ai.git
