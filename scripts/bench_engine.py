@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""One command to measure the 180B on your own Mac, with the NØNOS engine.
+"""One command to measure a model bigger than memory on your own Mac, with the NØNOS engine. The 180B by default.
 
     ~/local-ai/venv/bin/python scripts/bench_engine.py            # about 5 minutes
     ~/local-ai/venv/bin/python scripts/bench_engine.py --heat 10  # plus 10 minutes of nonstop writing
+    ~/local-ai/venv/bin/python scripts/bench_engine.py --model deepseek41
 
 It starts the engine the way the dashboard does (expert cache sized from your RAM), then measures:
   - writing speed on the same 300-word answer three times, the number the README quotes
@@ -36,6 +37,7 @@ from engine import moe_cache_mib
 
 HOME = Path.home() / "local-ai"
 PORT = 8094
+DEFAULT_MODEL = "qwen38fn"
 WAL = ("Explain how a write-ahead log keeps a database consistent after a crash. Cover the log record format, "
        "fsync ordering, checkpoints and recovery. Write about 300 words.")
 ESSAY = ("Write a long, detailed essay on the history of lighthouses, from the Pharos of Alexandria to automated "
@@ -151,14 +153,16 @@ def context_memory(log: str) -> dict:
     return mem
 
 
-def engine_command(cache_gb: float | None = None) -> tuple[list[str], dict]:
-    """The command that serves the 180B as the dashboard does, and the record of the machine it runs on."""
-    spec = json.loads((ROOT / "server/models.json").read_text())["qwen38fn"]
+def engine_command(cache_gb: float | None = None, key: str = DEFAULT_MODEL) -> tuple[list[str], dict]:
+    """The command that serves a streamed model as the dashboard does, and the record of the machine it runs on."""
+    spec = json.loads((ROOT / "server/models.json").read_text()).get(key)
+    if not spec or not spec.get("moe_cache"):
+        sys.exit(f"{key} is not a streamed model that is set up here: run scripts/setup.sh --only {key}")
     model = HOME / spec["path"]
     gguf = model / spec["file"]
     binary = HOME / "engine/bin/llama-server"
     if not gguf.exists() or not binary.exists():
-        sys.exit("needs the 180B (setup in the dashboard) and the engine (engine/build.sh)")
+        sys.exit(f"needs {spec['label']} (scripts/setup.sh --only {key}) and the engine (engine/build.sh)")
     cache = int(cache_gb * 1024) if cache_gb else moe_cache_mib(spec["moe_cache"])
     supply = power.read() or {}
     res = {"model": spec["file"], "chip": sysctl("machdep.cpu.brand_string"), "ram_gb": round(int(sysctl("hw.memsize")) / 2**30),
@@ -183,9 +187,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--heat", type=float, default=0, help="minutes of nonstop writing to measure throttling")
     ap.add_argument("--cache-gb", type=float, help="expert cache size; default: sized from this Mac's RAM")
+    ap.add_argument("--model", default=DEFAULT_MODEL, help="a streamed model from server/models.json")
     a = ap.parse_args()
 
-    cmd, res = engine_command(a.cache_gb)
+    cmd, res = engine_command(a.cache_gb, a.model)
     chip, ram, cache = res["chip"], res["ram_gb"], res["cache_mib"]
     out = result_path("engine", res)
     t0 = time.time()
