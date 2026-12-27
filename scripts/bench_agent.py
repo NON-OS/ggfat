@@ -66,6 +66,9 @@ def run(task: Path, model: str, brain: str) -> dict:
         time.sleep(POLL_SECONDS)
     seconds = round(time.time() - began)
     wrong = check(task, project)
+    broke = next((e["text"] for e in job["events"] if e["kind"] == "error"), "")
+    if broke and not job["trace"]:
+        raise SystemExit(f"the model never got to work: {broke}")
     claimed = jobstore.summarize({**job, "root": str(project)})["status"]
     return {"task": task.name, "done": not wrong, "check": wrong, "agent_says": claimed, "seconds": seconds,
             "steps": sum(e["kind"] == "step" for e in job["events"]), "writing_tok_s": round(BACKEND.last_tok_s, 1),
