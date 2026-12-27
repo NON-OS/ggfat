@@ -1,0 +1,63 @@
+# The agent, chat and council
+
+**Chat.** Pick a model on the Machine page, type, Enter. The reasoning of thinking models folds away. History is saved encrypted on your Mac, with the key in your keychain.
+
+**Council.** The drafter writes, the dashboard unloads it, loads the judge, and the judge writes the final answer from the request and the draft. Slow because of the swap, and better than either model alone on questions with a right answer.
+
+**Agent.** Give it a task and a project folder. It maps the project, reads, edits with exact replacements, runs the tests and fixes what fails. For new work it plans first, then builds a real project: a package named after the task, a `tests/` folder, a CLI with clear errors and exit codes, a README with real output. Before it reports DONE it rereads everything it wrote against a senior engineer's checklist, fixes what it finds and tests again. Each step shows live: what it is doing, the diff, the command output. **no asking** lets it work alone; the moment it reads anything from the web, or text that looks like an instruction, it asks you again for every command and edit. **undo** puts the folder back as it was. **Stop** ends it mid-step. You can type a message to it while it works, and it reads it at its next step.
+
+**A brain for big tasks.** On anything longer than a couple of steps the agent writes a checklist and ticks it off as it goes, with a notes block for anything it must not forget; both stay in view even when old output is trimmed, so it holds the thread over a long job. It is autonomous past the old step limit: it extends itself and only asks to go on after a long run. Turn on **deep (180B)** and the fast 35B stays the driver while the 180B is swapped in for the two moments that need real thought, a step it is stuck on and the final review, then back to the 35B. Every job is saved on your Mac, so a dashboard restart keeps the whole history, not just a reload.
+
+**Big projects.** A goal too big for one sitting does not fit in 32K tokens of context, so do not make it. Turn on **big project** and the model first splits the goal into milestones. Each one runs as its own session with an empty conversation: it gets the goal, the list, a fresh map of the code and the last report, and nothing older. The next milestone starts only when your project's own tests pass; one that fails twice stops the project and says why. The board shows where it stands, and **carry on** picks up at the first unfinished milestone, also after a restart. Tested with a scripted model so far, not yet timed with a real one.
+
+**Skills.** The agent loads a method when a task calls for one: a security audit of source code that only reports what it proves with a test, code review, checking third-party code before it runs, finding the bug a patch fixed, static triage of a binary with the tools on your Mac, debugging to the root cause, tests that catch bugs, measured performance work, and evidence for every claim in a report. Only their names sit in its instructions, so a long method costs context only in the jobs that use it. Add your own as `~/local-ai/skills/<name>/SKILL.md`: a `name`, a one-line `description` of when to use it, then the method.
+
+**Two models, one conversation.** With **Deep (180B)** on, the fast model does the work and the 180B comes in when it is stuck or reviews. They do not fit in memory together, so before one leaves, the engine saves what it has read, and loads it when it returns instead of reading the conversation again. With two small models on a Linux machine, the second visit took 2.4 s instead of 16.9 s, for a conversation of 900 tokens; not timed with the 180B yet. The files sit in a folder only you can open, and are deleted when the job ends.
+
+**Long jobs.** The 180B now has 32K tokens of context (only 12 of its 48 layers keep a KV cache, so the whole context costs 1.14 GiB, as the engine logs it at load: [context-32k.log](../bench/2026-12-13/context-32k.log)). Near the limit the agent asks the engine for the exact length of the next request and trims old tool output to fit; if the engine still refuses, it trims to what the engine counted and asks again. A long job no longer ends with "exceeds the available context size", and the model is never restarted for it.
+
+```mermaid
+flowchart TD
+    U([task + project folder]) --> K{matches a skill?}
+    K -->|yes| L[load the skill's method]
+    K -->|no| PL[plan]
+    L --> PL
+    PL --> F[fit the conversation:<br/>exact token count from the engine,<br/>trim old tool output]
+    F --> M[180B decides the next step]
+    M -->|tool call| X[read, search, edit, run tests<br/>inside the locked folder]
+    X -->|result| F
+    M -->|engine says too long| F
+    M -->|"DONE:"| RV[self-review against a checklist]
+    RV -->|finds a problem| F
+    RV -->|clean| D([report with proof, undo available])
+```
+
+Real runs. "Build a CLI that converts CSV to JSON, with tests" on the 35B: a `csv2json` package with 27 tests, verified on a real file, and a self-review that fixed a broken build setting and a crash on non-UTF-8 input, in 7 minutes. "The tests fail, find and fix the bugs": Qwen4 35B fixed six bugs in 9 steps and 37 seconds. Qwen3.8 180B found the three bugs in a token-bucket rate limiter in 2 minutes without touching the tests. Every test passing in both.
+
+```mermaid
+sequenceDiagram
+    participant You
+    participant Agent
+    participant Model
+    participant Sandbox
+    You->>Agent: task
+    loop until done or 60 steps
+        Agent->>Model: history + tool results
+        Model-->>Agent: tool call or final report
+        Agent->>You: approve? (unless auto)
+        You-->>Agent: allow / refuse
+        Agent->>Sandbox: run inside sandbox-exec
+        Sandbox-->>Agent: output
+    end
+    Agent-->>You: report
+```
+
+## Does it finish the job?
+
+`scripts/bench_agent.py` gives the agent four everyday jobs: fix a bug, add a feature, change a function used across files, build a small tool. A hidden check the agent never sees decides whether each one is done.
+
+| Model | Machine | Job | Hidden check | Time |
+|---|---|---|---|---:|
+| DeepSeek distill 4B, Q4_K_M | Linux, 4 CPU cores, no GPU, 27 December 2026 | fix a bug in two files | passed | 45 min, 58 steps |
+
+The bug was fixed by step 9. The other steps went to checks the job did not ask for and to reading the same files again. The other jobs, and the 35B and 180B on a Mac, are not measured yet.

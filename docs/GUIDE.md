@@ -92,7 +92,7 @@ Downloads per month say what people use, not what is good. Before you download w
 - They answer what the base model would have refused. What you do with that is on you.
 - They lose a little sharpness. Usually small, sometimes not. Compare on your own tasks.
 
-The uncensored picks here: [DeepSeek V4 Pro distilled into Qwen3.5 9B, heretic](https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF) and [Qwen3.8 27B abliterated, MLX](https://huggingface.co/Shiftedx/Qwen3.8-27B-Abliterated-MLX-MXFP4). Qwen4 35B has uncensored builds too, but none in a LookAtMyQuant package yet, and the plain ones are 22 GB at the smallest, too big for 24 GB.
+The uncensored picks here: [DeepSeek V4 Pro distilled into Qwen3.5 9B, heretic](https://huggingface.co/mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF) and [Qwen3.8 27B abliterated, MLX](https://huggingface.co/Shiftedx/Qwen3.8-27B-Abliterated-MLX-MXFP4). For Qwen4 35B, setup takes the [AtomicChat build](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF): its lookup table stays on the SSD, so the 2-bit version fits in 24 GB.
 
 ## 6. Step by step
 
@@ -100,8 +100,8 @@ The uncensored picks here: [DeepSeek V4 Pro distilled into Qwen3.5 9B, heretic](
 # 1. Homebrew, if you do not have it: https://brew.sh
 
 # 2. This repo
-git clone https://github.com/NON-OS/nonos-local-ai.git
-cd nonos-local-ai
+git clone https://github.com/NON-OS/ggfat.git
+cd ggfat
 
 # 3. Runtimes and Tor. Runs the safety tests at the end.
 scripts/install.sh
@@ -141,18 +141,17 @@ All three servers speak the OpenAI chat API, so any tool that lets you set a bas
 
 ## Bigger than RAM
 
-A mixture-of-experts model only uses a few experts per token. Several projects keep the shared parts in RAM and read the chosen experts from the SSD as needed:
+A mixture-of-experts model uses a few experts per token, so the rest can wait on the SSD. How well that goes depends on how the missing experts are read. With the NØNOS engine a 24 GB M5 writes 15 tok/s with a 68 GB model over 1000 tokens from a cool start, and 9 to 11 once it is hot: enough for chat and for an agent. [ENGINE.md](ENGINE.md) has the arithmetic and every measurement.
 
-- [mlx-moe](https://github.com/mu-hashmi/mlx-moe), [moe-stream](https://github.com/GOBA-AI-Labs/moe-stream), [Slipstream](https://github.com/Schero94/slipstream), [expert-sniper](https://github.com/walter-grace/expert-sniper)
-- The [DeepInfer-Mac](https://arxiv.org/pdf/2610.36564) paper runs a 748B DeepSeek on a 24 GB MacBook Air.
+It reads the SSD hard and warms the Mac, so the 35B stays the default for everyday work.
 
-It works, and it is slow: the reported speeds on 24 GB are around 0.5 to 2 tokens per second for 80B and up, because an SSD is far slower than RAM. Good for one hard question you can wait on. Too slow for chat or for an agent, which needs thousands of tokens per task. It also reads the SSD hard for hours.
+Other projects with the same idea: [mlx-moe](https://github.com/mu-hashmi/mlx-moe), [moe-stream](https://github.com/GOBA-AI-Labs/moe-stream), [Slipstream](https://github.com/Schero94/slipstream), [expert-sniper](https://github.com/walter-grace/expert-sniper), and the [DeepInfer-Mac](https://arxiv.org/pdf/2610.36564) paper, which runs a 748B DeepSeek on a 24 GB MacBook Air.
 
 ## 9. Agents
 
 An agent is a loop: the model sees the task and the results so far, asks for one tool, gets the output, and goes again until it decides it is done. The dashboard's agent can map a project, find where something is defined and used, outline a file, read, search, edit, run commands and fetch documentation through Tor.
 
-It works best when the project has tests. After the agent says it is done, NØNOS runs them itself (`pytest` or `unittest`, `npm test`, `cargo test`, `go test`, `make test` or `lake build`, whichever the project uses). If they fail, the agent gets the output and goes back to work, up to three times. The session list shows how each task ended.
+It works best when the project has tests. After the agent says it is done, GGFAT runs them itself (`pytest` or `unittest`, `npm test`, `cargo test`, `go test`, `make test` or `lake build`, whichever the project uses). If they fail, the agent gets the output and goes back to work, up to three times. The session list shows how each task ended.
 
 Local models are good at short loops with clear checks (write, run, read the error, fix). They are weaker at long plans, at large codebases and at knowing when they are wrong. Practical rules:
 
