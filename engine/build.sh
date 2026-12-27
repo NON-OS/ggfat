@@ -77,6 +77,13 @@ else
   fi
 fi
 
+# cmake refuses a build folder made under another path, as when the home folder has moved
+cache=build/CMakeCache.txt
+if [[ -f $cache ]] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$(pwd -P)" "$cache"; then
+  echo "the build folder was made somewhere else: starting it afresh"
+  rm -rf build
+fi
+
 # the engine runs with --no-webui: never download llama.cpp's prebuilt chat UI at build time
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${gpu[@]}" \
   -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
