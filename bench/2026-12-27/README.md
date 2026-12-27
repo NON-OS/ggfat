@@ -43,6 +43,29 @@ turn) is not counted for the hits; the second half is scored for quality.
 
 350 tokens is a small sample: it shows that 1 is too much, not where between 0 and 0.5 to stop.
 
+### Only the weak picks lean
+
+A second run with the same text and cache. The router's strongest picks are read whatever they cost; only the rest of
+the six prefer an expert that is in memory. Its unbiased perplexity, 6.30, differs from the 6.28 above by rounding.
+
+| Never swapped | Bias of the rest | In memory | Read per token | Perplexity | Same top token as unbiased |
+|---|---:|---:|---:|---:|---:|
+| all six | none | 62.7% | 0.77 GB | 6.30 | |
+| strongest 3 | 0.5 | 76.8% | 0.48 GB | 6.67 | 88.9% |
+| strongest 3 | 1 | 79.8% | 0.42 GB | 7.79 | 85.7% |
+| strongest 3 | 3 | 82.0% | 0.37 GB | 7.37 | 85.7% |
+| strongest 4 | 3 | 76.4% | 0.49 GB | 6.70 | 87.4% |
+
+It reads 37% less than the unbiased router, and is a little better than the plain bias of 0.25 at about the same
+distance from the original. It still changes one answer token in eight, on 350 tokens of text, so the engine
+does not use it.
+
+## Why 20 tokens per second is out of reach on 24 GB
+
+Computing one token moves 7.7 GB through memory, 0.05 s at 153 GB/s: 20 tok/s with no disk at all. The rule that knows
+the future still reads 0.42 GB per token, 0.06 s at 6.9 GB/s: 16 tok/s even if reading and computing overlap fully.
+Drafting shares the first cost between tokens but not the second. More memory, or smaller experts, would.
+
 ## The speed this allows
 
     seconds per token = GB read / SSD speed + GB computed / memory speed

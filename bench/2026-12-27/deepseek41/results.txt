@@ -25,3 +25,14 @@ mix.txt: 350 tokens, next token right 60.6%, perplexity 6.80
   lambda 0.5: same top token 85.7%, KL 0.0842
 mix.txt: 350 tokens, next token right 54.3%, perplexity 8.79
   lambda 1: same top token 77.1%, KL 0.2972
+
+strongest picks kept, the rest biased:
+text/mix.txt: 350 tokens, next token right 60.9%, perplexity 6.30
+text/mix.txt: 350 tokens, next token right 61.7%, perplexity 6.67
+  keep 3 lambda 0.5: same top token 88.9%, KL 0.0589
+text/mix.txt: 350 tokens, next token right 58.3%, perplexity 7.79
+  keep 3 lambda 1: same top token 85.7%, KL 0.1420
+text/mix.txt: 350 tokens, next token right 57.7%, perplexity 7.37
+  keep 3 lambda 3: same top token 85.7%, KL 0.1147
+text/mix.txt: 350 tokens, next token right 60.9%, perplexity 6.70
+  keep 4 lambda 3: same top token 87.4%, KL 0.0593
