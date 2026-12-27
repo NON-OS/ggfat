@@ -150,7 +150,9 @@ It works, and it is slow: the reported speeds on 24 GB are around 0.5 to 2 token
 
 ## 9. Agents
 
-An agent is a loop: the model sees the task and the results so far, asks for one tool, gets the output, and goes again until it decides it is done. The dashboard's agent has six tools: `list_dir`, `read_file`, `write_file`, `search`, `run` and `web_fetch`.
+An agent is a loop: the model sees the task and the results so far, asks for one tool, gets the output, and goes again until it decides it is done. The dashboard's agent can map a project, find where something is defined and used, outline a file, read, search, edit, run commands and fetch documentation through Tor.
+
+It works best when the project has tests. After the agent says it is done, NØNOS runs them itself (`pytest` or `unittest`, `npm test`, `cargo test`, `go test`, `make test` or `lake build`, whichever the project uses). If they fail, the agent gets the output and goes back to work, up to three times. The session list shows how each task ended.
 
 Local models are good at short loops with clear checks (write, run, read the error, fix). They are weaker at long plans, at large codebases and at knowing when they are wrong. Practical rules:
 

@@ -47,7 +47,9 @@ Events: `status`, `draft` (drafter text), `text` (final answer), `done`, `error`
 
 `POST /api/agent/start` `{"task": "...", "model": "qwen4u", "folder": "~/code/project", "auto": true, "net": "off", "max_steps": 40}` returns `{"id": "..."}`. `net` is `"off"` (no network for commands) or `"tor"` (only the Tor port).
 
-`GET /api/agent/events/<id>` (stream). Events: `step`, `token` (`part` is `think` or `text`), `tool` (`name`, `args`), `approve` (`id`, `name`, `args`, `why` is `manual` or `tainted`, `taint`), `taint` (`reason`, `step`, `tool`), `redacted` (`name`, `count`), `result`, `final`, `changes`, `undo`, `error`, `stopped`, `done`.
+`GET /api/agent/sessions` returns every session still kept: `id`, `task`, `folder`, `started`, `ended`, `steps` and `status` (`running`, `verified`, `failed`, `done`, `stopped`, `error`). `verified` means NØNOS ran the project's tests itself and they passed. Pass an `id` as `follow` to `start` to continue one.
+
+`GET /api/agent/events/<id>` (stream), also for old sessions. Events: `briefing` (`files`, `sessions`), `verifying` (`command`), `gate` (`verdict` is `pass`, `fail`, `none` or `skipped`, `command`, `text`), `step`, `token` (`part` is `think` or `text`), `tool` (`name`, `args`), `approve` (`id`, `name`, `args`, `why` is `manual` or `tainted`, `taint`), `taint` (`reason`, `step`, `tool`), `redacted` (`name`, `count`), `result`, `final`, `changes`, `undo`, `error`, `stopped`, `done`.
 
 `POST /api/agent/undo` `{"id": "<job>"}` puts the folder back to before the task.
 

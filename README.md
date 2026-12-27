@@ -22,13 +22,13 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
 - **Uncensored models**, measured on an Apple M5 with 24 GB: a 35B for real work, a 9B for quick answers, and a 180B that is nearly three times bigger than the Mac's memory.
-- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 19 tok/s on a cool Mac, holds 15 tok/s over a 1000-token answer, drops to 9 to 11 once the Mac is hot, and edits code at 19. On long answers that is 48% faster than current llama.cpp master, which has since added its own expert cache. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
+- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 19 tok/s on a cool Mac, averages 15 tok/s over a 1000-token answer on a cool Mac, drops to 7 to 11 once the Mac is hot, and edits code at 19. On long answers that was 48% faster than llama.cpp master of 13 December 2026 (two runs each, 14 to 20% on short ones), which has since added its own expert cache. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
 - **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
 - **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
 - **First-run setup** that reads your Mac (chip, memory, free disk) and downloads only the models that fit, from 8 GB to 128 GB.
 - **Council mode.** A fast uncensored model writes a draft, a stronger model checks it and writes the final answer.
-- **An agent** that reads, edits, runs the tests and fixes what breaks, inside one folder you pick. The macOS kernel stops it from touching anything else, it gets no internet at all, for its commands or its web tool, unless you allow Tor, and one click undoes every change.
+- **An agent for real projects.** It starts from a map of your code, looks up who uses a function before changing it, and remembers what earlier sessions in the folder found. When it says it is done, NØNOS runs your project's tests itself and sends it back if they fail. Every session is kept, with how it ended, and can be continued. It works inside one folder you pick: the kernel stops it from touching anything else, it gets no internet at all, for its commands or its web tool, unless you allow Tor, and one click undoes every change.
 - **Prompt-injection defenses**: taint tracking, secret masking, an exfiltration guard on web fetches, and a poisoned-repo attack suite.
 - **Safety rules proved in Lean 4.** The folder lock, the approval rules and the network rule are proved, and 6,301 generated cases check the Python agrees with the proofs.
 - **Tor** for the parts that go online, with a live check that your exit really is Tor, and a **Tor only** lock that stops anything from going direct.
@@ -206,6 +206,8 @@ Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5
 
 The text it predicts is as good, but about one token in twelve differs from the unbiased model's, so it stays off unless you ask for it: start the dashboard with `LLAMA_MOE_ROUTE_BIAS=0.25` in the environment. On a cool Mac it is not measured yet.
 
+**Which expert to drop.** The engine scores every cached expert by its chance of being needed next, instead of llama.cpp's age rule. The answers are the same and there are fewer reads. Replaying routing recorded from two small models (OLMoE 7B and Granite 1B MoE) through the engine's own code, the cache finds 3 to 7 points more of the experts at one token per pass, and 14 to 33 points more when four drafted tokens are checked at once with a quarter of the experts cached. The gain shrinks as the cache holds more. It is not measured on the 180B yet, whose cache already hits about 93%: [research/eviction](research/eviction/README.md) has the numbers and the script to find out.
+
 What did not help, so it is not in the patch:
 
 - **Predicting the next layer's experts** and asking macOS to read them early, from co-occurrence counts and from running the next layer's router ahead. The guesses were right 5 to 28% of the time and the wasted reads slowed the real ones.
@@ -214,19 +216,30 @@ What did not help, so it is not in the patch:
 
 `engine/build.sh` builds it (about five minutes, needs `brew install cmake ninja`). The expert cache is sized from your RAM, so bigger Macs keep more experts in memory and miss less.
 
+**Linux and Windows.** The same script builds the engine on Linux, for NVIDIA cards (CUDA) and others (Vulkan), and on Windows inside WSL2. So far it is only tested on Linux with a software GPU: the answers are identical to stock, the speed on a real card is unmeasured.
+
+**Will it fit?** Ask before you download. This reads only the file's header, a few MB:
+
+```bash
+nonos-local fit AtomicChat/DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-GGUF
+```
+
+It lists the builds; add a file name to see how much stays in RAM, how much streams from your SSD, and the speed nobody can beat on your machine. `--ram 64 --ssd 7` plans for another one.
+
 **Your own models.** Nothing in the engine is specific to Qwen3.8: it serves any GGUF mixture-of-experts model whose experts do not fit in memory. Run it directly:
 
 ```bash
-~/local-ai/engine/bin/llama-server -m your-moe-model.gguf --cpu-moe --moe-cache-mib 10240 -ub 8 -c 8192
+~/local-ai/engine/bin/llama-server -m your-moe-model.gguf --cpu-moe --moe-cache-mib 10240 -ub 1024 -b 1024 -c 8192
 ```
 
-`--cpu-moe` leaves the experts on the SSD, `--moe-cache-mib` sets the expert cache in GPU memory (about three quarters of your RAM minus 8 GB is a good start), and `-ub 8` turns on the small prompt chunks. To list it in the dashboard, copy the `qwen38fn` entry in `server/models.json` and change the path and file; `moe_cache` then sizes the cache from each Mac's RAM by itself.
+`--cpu-moe` leaves the experts on the SSD, `--moe-cache-mib` sets the expert cache in GPU memory (about three quarters of your RAM minus 8 GB is a good start), and `-ub 1024` reads prompts in big chunks straight from the SSD. To list it in the dashboard, copy the `qwen38fn` entry in `server/models.json` and change the path and file; `moe_cache` then sizes the cache from each Mac's RAM by itself.
 
 **Measure your own Mac.** Every number above is from one 24 GB Apple M5. To measure yours, with the 180B and the engine installed:
 
 ```bash
 ~/local-ai/venv/bin/python scripts/bench_engine.py            # about 5 minutes
 ~/local-ai/venv/bin/python scripts/bench_engine.py --heat 10  # plus 10 minutes of nonstop writing
+~/local-ai/venv/bin/python scripts/bench_eviction.py          # llama.cpp's eviction rule against ours
 ```
 
 It starts the engine the way the dashboard does, then prints a table: the same 300-word answer three times, prompt reading and time to the first token at 128, 512 and 2048 tokens, a 1000-token answer with its slowest stretch, the whole Mac's watts and joules per token, and with `--heat`, the speed every half minute while the Mac warms up. It saves the result to `bench/`, naming your chip, RAM and macOS version and nothing else about the machine. If you run it on another Mac, [open an issue](https://github.com/NON-OS/nonos-local-ai/issues) with the table: 16 GB, 32 GB, 64 GB, M1 to M4 and Macs with fans are all unmeasured.
@@ -252,7 +265,9 @@ flowchart LR
 
 ## Install
 
-You need an Apple Silicon Mac on macOS 14 or later and [Homebrew](https://brew.sh). Disk depends on what fits your Mac: about 3 GB on an 8 GB Mac, 32 GB on a 24 GB one.
+The one-command setup is for the Mac. On Linux the dashboard, the agent and the engine run, but you install Python, llama.cpp, bubblewrap and the models yourself.
+
+On a Mac you need an Apple Silicon Mac on macOS 14 or later and [Homebrew](https://brew.sh). Disk depends on what fits your Mac: about 3 GB on an 8 GB Mac, 32 GB on a 24 GB one.
 
 ```bash
 git clone https://github.com/NON-OS/nonos-local-ai.git
@@ -348,7 +363,7 @@ The Tor panel shows the exit, and **leak test** proves in one click that the exi
 - **It is not Opus.** These are 9 to 180 billion parameter models, the largest at 2 bits. They are good company for everyday code, writing, research and private questions. On hard systems work (kernels, unsafe Rust, concurrency) they make mistakes a frontier model would not. Check their work.
 - **Speed is memory bound.** The M5's memory bandwidth sets the ceiling, not the software. More GB/s, more tokens.
 - **Bigger than RAM has a cost.** The 180B writes at 16 to 18 tok/s on a cool Mac and 9 to 11 once it is hot, under half the 35B, because some of the experts it needs still come from the SSD on each token. It runs hot on long tasks, and the agent rests between steps when macOS reports heat. The 35B stays the default.
-- **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and Apple Silicon. Other systems fall back to the stock path. llama.cpp master now has an expert cache and direct reads of its own; the engine is 14 to 20% ahead of it on this Mac, and porting the patch onto master is under way.
+- **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and tuned on Apple Silicon. Linux works but is not tuned; Windows outside WSL2 falls back to the stock path. llama.cpp master now has an expert cache and direct reads of its own; the engine is 14 to 20% ahead of it on this Mac, and porting the patch onto master is under way.
 
 ## Docs
 
