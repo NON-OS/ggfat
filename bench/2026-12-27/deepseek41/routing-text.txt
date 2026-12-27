@@ -1,0 +1,70 @@
+a , Harry Kent , Fraser Ayres , Sophie Stanton and Dominic Hall . Boulter received a favorable review in The Daily Telegraph : " The acting is shatteringly intense , with wired performances from Ben Whishaw ( now unrecognisable from his performance as Trevor Nunn 's Hamlet ) , Robert Boulter , Shane Zaza and Fraser Ayres . " The Guardian noted , " Ben Whishaw and Robert Boulter offer tenderness amid the savagery . " 
+ = = = 2006 – present = = = 
+ In 2006 Boulter starred in the play Citizenship written by Mark Ravenhill . The play was part of a series which featured different playwrights , titled Burn / Chatroom / Citizenship . In a 2006 interview , fellow actor Ben Whishaw identified Boulter as one of his favorite co @-@ stars : " I loved w
+
+eturn {**rec, "root": Path(rec["root"]), "done": True, "events": rec.get("events", []),
+                "cond": threading.Condition(), "stop": threading.Event(), "inbox": [],
+                "approvals": {}, "snaps": [tuple(s) for s in rec.get("snaps", [])], "trace": [], "nets": [], "seen": "",
+                "tainted": bool(rec.get("tainted")), "taint_reason": "", "plan": rec.get("plan", []),
+                "notes": rec.get("notes", []), "brain": "", "phase": None}
+
+    def get(self, jid: str) -> dict:
+        """A job by id: from memory, or an older session back from disk. KeyError when there is none."""
+        if jid not in self.jobs:
+            rec = jobstore.load(jid)
+            if rec is None:
+                raise KeyError(jid)
+            self.jobs[jid] = self._from_disk(rec)
+
+
+rvice exam , likely in Chang 'an . He failed , to his surprise and that of centuries of later critics . Hung concludes that he probably failed because his prose style at the time was too dense and obscure , while Chou suggests his failure to cultivate connections in the capital may have been to blame . After this failure , he went back to traveling , this time around Shandong and Hebei . 
+ His father died around 740 . Du Fu would have been allowed to enter the civil service because of his father 's rank , but he is thought to have given up the privilege in favour of one of his half brothers . He spent the next four years living in the Luoyang area , fulfilling his duties in domestic affairs . 
+ In the autumn of 744 , he met Li Bai ( Li Po )
+
+ob["root"]).restore(commit)
+        self.emit(job, "undo", step=step)
+        jobstore.save(job)
+        return f"restored the folder to before step {step}"
+
+    def _tests_failed(self, job: dict, step: int, cps: Checkpoints, room: int, may_retry: bool) -> str:
+        """Runs the project's tests. What to tell the model when it must go on, else ""."""
+        verdict, cmd, out = agent_checks.run_tests(job, step, cps, self.emit)
+        retry = verdict == "fail" and may_retry and job["gates"] < gate.ROUNDS
+        job["gates"] += retry
+        job["verified"] = {"pass": "passed", "fail": "failed"}.get(verdict, "not run")
+        self.emit(job, "gate", verdict=verdict, command=cmd, text=out[-4000:], round=job["gates"])
+        if not retry:
+            return ""
+        job["phase"] = "stuck" if job["gates"] > 1 else None    # a second failure goes to the brain
+        told = GATE_FAILED.format(cmd=cmd, n=job["gates"], most=gate.ROUNDS, before=GATE_BEFORE[job.get("baseline", "none")])
+        return fence("run", f"command={cmd}", out[-room:]) + "\n" + told
+
+    def _receipt(self, job: dict, final: str) -> None:
+        if not SIGNER:
+            return
+        nets = job["nets"]
+        offline = all(n.get("offline") is True for n in nets) if nets else None
+        r = sign_receipt({"kind": "agent", "model": model_record(job["model"]), "input": job["task"],
+                          "input_sha256": receipt.sha256_text(job["task"]),
+                          "output": final, "output_sha256": receipt.sha256_text(final),
+                          "agent": {"auto": job["auto"], "steps": job["trace"], "sandbox": str(job["root"]),
+                                    "net": job["net"], "tainted": job["tainted"], "taint_reason": job["taint_reason"],
+                                    "sandbox_profile_sha256": receipt.sha256_text(jail_description(job["net"], job["root"]))},
+                          "inference_network": {"offline": offline, "snapshots": len(nets),
+                                                "sockets": sorted({s for n in nets for s in n.get("sockets", [])})}})
+        if r:
+            self.emit(job, "receipt", id=r["id"], model=r["model"]["fingerprint"][:12], offline=offline,
+                      steps=len(job["trace"]))
+
+    def _pin(self, job: dict) -> str:
+        plan = "\n".join(job["plan"]) if job["plan"] else "(no plan yet; call plan to make one on a multi-step task)"
+        notes = "\n".join(f"- {n}" for n in job["notes"]) if job["notes"] else "(none yet)"
+        return PIN.format(plan=plan, notes=notes)
+
+    def _repin(self, job: dict, msgs: list) -> None:
+        """Keep one plan-and-notes message, always at the end, so neither is lost when old output is trimmed."""
+        msgs[:] = [m for m in msgs
+                   if not (m["role"] == "user" and isinstance(m.get("content"), str)
+                           and m["content"].startswith("YOUR PLAN AND NOTES"))]
+        if job["plan"] or job["notes"]:
+            msgs.appe

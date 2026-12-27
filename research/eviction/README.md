@@ -33,7 +33,8 @@ experts the cache holds, the less the rule matters.
 
 ## Not measured
 
-Speed on a real GPU, and the big models: these are two small ones. To find out for the model you run, record a session
+On DeepSeek V4.1-Flash, with 7% of its experts cached, the two rules tie at one token per pass and ours is up to 2 points
+ahead at four ([bench/2026-12-27](../../bench/2026-12-27/README.md)). Speed on a real GPU is not measured, nor is the 180B. To find out for the model you run, record a session
 and replay it:
 
     LLAMA_MOE_CACHE_TRACE=/tmp/moe.trace ~/local-ai/engine/bin/llama-server ...

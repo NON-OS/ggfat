@@ -1,0 +1,56 @@
+# 27 December 2026: what DeepSeek V4.1-Flash asks of a 24 GB Mac
+
+No speed was measured here. A Linux machine with 4 CPU cores and 15 GB of RAM ran the real weights of
+`DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K` (222.9 GB) once, fetched layer by layer with
+[research/stream](../../research/stream), and wrote down which experts each token uses. The rest replays that.
+
+The cache is 9.7 GB, what `server/catalog.json` gives a 24 GB Mac: 7.3% of the 132 GB of experts.
+
+## The build works
+
+It predicts the next token of the second half of `server/agent.py` right 82.0% of the time (perplexity 1.91), of
+wikitext 70.7% (3.51), and of `docs/GUIDE.md` 76.6% (2.35). 256 tokens each, after 768 tokens of context.
+
+## How often the expert is already in memory
+
+The engine's own cache code, 1024 tokens per text, the first fifth not counted.
+
+| Tokens per pass | code | wikitext | guide |
+|---|---:|---:|---:|
+| 1, llama.cpp's eviction rule | 67.5% | 68.7% | 66.0% |
+| 1, ours | 66.8% | 69.2% | 65.9% |
+| 2, llama.cpp's | 62.1% | 61.4% | 59.3% |
+| 2, ours | 61.9% | 62.9% | 60.0% |
+| 4, llama.cpp's | 55.2% | 53.4% | 51.4% |
+| 4, ours | 55.7% | 55.5% | 53.2% |
+| 1, a rule that knows the future | 79.8% | 79.7% | 79.5% |
+
+One token at a time our rule is no better than llama.cpp's on this model. Every rule stops at 80%, so better eviction
+alone can save at most four tenths of the reads. A token shares only 30 to 39% of its experts with the one before.
+
+## Leaning toward experts already in memory
+
+`LLAMA_MOE_ROUTE_BIAS` lifts the router's score of cached experts before it picks. Here with a simpler cache than the
+engine's, 28 of 384 experts per layer. The first quarter of 700 tokens (`routing-text.txt`, wikitext and Python in
+turn) is not counted for the hits; the second half is scored for quality.
+
+| Bias | In memory | Read per token | Perplexity | Same top token as unbiased |
+|---|---:|---:|---:|---:|
+| none | 62.6% | 0.77 GB | 6.28 | |
+| 0.25 | 73.8% | 0.54 GB | 6.59 | 90.3% |
+| 0.5 | 79.4% | 0.43 GB | 6.80 | 85.7% |
+| 1 | 85.0% | 0.31 GB | 8.79 | 77.1% |
+
+350 tokens is a small sample: it shows that 1 is too much, not where between 0 and 0.5 to stop.
+
+## The speed this allows
+
+    seconds per token = GB read / SSD speed + GB computed / memory speed
+
+A token uses 2.06 GB of experts and about 5.6 GB of other weights, 0.05 s at the M5's 153 GB/s. With 0.65 to 0.77 GB
+read, that is 4 to 5 tok/s at the 4.2 GB/s the engine reached on the 180B, and 6 to 7 at the 6.9 GB/s the SSD can do.
+This is arithmetic, not a measurement. It leaves out heat, and it does not count that the engine computes some experts
+while it reads others. DeepInfer-Mac reports 1.2 to 1.4 tok/s for one 24 GB MacBook Air with a larger, 338 GiB build of
+the model ([arXiv 2610.36564](https://arxiv.org/abs/2610.36564)).
+
+`deepseek41/results.txt` has the raw output, `deepseek41/routing-hits.txt` hits and picks per layer and bias.
