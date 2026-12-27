@@ -33,9 +33,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
 import power
+from config import HOME
 from engine import moe_cache_mib
 
-HOME = Path.home() / "local-ai"
 PORT = 8094
 DEFAULT_MODEL = "qwen38fn"
 WAL = ("Explain how a write-ahead log keeps a database consistent after a crash. Cover the log record format, "
