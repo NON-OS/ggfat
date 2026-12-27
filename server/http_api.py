@@ -164,7 +164,11 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 net = str(body.get("net", "off"))
                 if net not in NET_MODES:
                     return self._json({"error": f"net must be one of {list(NET_MODES)}"}, 400)
-                jid = AGENT.start(body["task"], body.get("model", DEFAULT_MODEL), auto=bool(body.get("auto")),
+                model = body.get("model", DEFAULT_MODEL)
+                if model not in MODELS:
+                    return self._json({"error": f"unknown model {model}" if model else
+                                       "no model is installed yet: open MACHINE to pick one"}, 400)
+                jid = AGENT.start(body["task"], model, auto=bool(body.get("auto")),
                                   max_steps=int(body.get("max_steps", 60)), folder=body.get("folder", "").strip(),
                                   net=net, follow=str(body.get("follow", "")), brain=str(body.get("brain", "")))
                 return self._json({"id": jid, "folder": str(AGENT.jobs[jid]["root"])})
