@@ -12,6 +12,7 @@ from pathlib import Path
 
 from config import FORBIDDEN_CMD, SANDBOX
 from safety import FetchRefused, check_fetch_url
+from context import TRIM_MARK
 import codemap
 import edits
 import project_files
@@ -112,6 +113,9 @@ def run_tool(name: str, args: dict) -> str:
         body = "\n".join(f"{n:5d}  {lines[n - 1]}" for n in range(a, b + 1))
         more = f"\n[lines {b + 1}-{len(lines)} not shown; read again with start/end]" if b < len(lines) else ""
         return f"{path.relative_to(os.path.realpath(base))}  ({len(lines)} lines)\n{body}{more}"
+    if name in ("write_file", "edit_file") and TRIM_MARK.search(str(args.get("content", "")) + str(args.get("new", ""))):
+        raise ValueError("this text holds a note that something was trimmed to fit your context, not the real lines. "
+                         "read_file the file, then write the real text")
     if name == "write_file":
         path = inside_sandbox(args["path"], writing=True)
         project_files.write_text(real, path, args.get("content", ""))

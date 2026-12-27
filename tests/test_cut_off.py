@@ -12,6 +12,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from project_folder import ScriptedAgent  # first: it points the server at throwaway folders
 import backend
+import context
+import tools
 import nonos_local as nl
 from prompts import CUT_OFF
 
@@ -58,25 +60,51 @@ class CutOff(ScriptedAgent):
     def test_arguments_that_are_not_an_object_are_sent_back(self):
         self.assertIn("not an object", self.run_with(self.call("[1]"), cut=False)[1][-1]["content"])
 
+    def test_a_trimmed_text_is_never_written_to_a_file(self):
+        with mock.patch.object(tools, "root", return_value=self.dir):
+            for cut in (context.shrink("y" * 5000), context._stub("y" * 5000)):
+                with self.assertRaisesRegex(ValueError, "read_file"):
+                    tools.run_tool("write_file", {"path": "a.txt", "content": cut})
+
+    def test_a_full_context_makes_room_and_asks_again(self):
+        asked = []
+
+        def stream(key, msgs, **kw):
+            asked.append([dict(m) for m in msgs])
+            nl.BACKEND.cut = nl.BACKEND.full = len(asked) == 1
+            yield "text", "I w" if len(asked) == 1 else "DONE: nothing to do"
+
+        self.addCleanup(setattr, nl.BACKEND, "full", False)
+        self.addCleanup(setattr, nl.BACKEND, "cut", False)
+        with mock.patch.object(nl.BACKEND, "stream", stream), mock.patch.object(nl.AGENT, "_receipt"):
+            job = nl.AGENT.new_job("look", "driver", True, self.dir)
+            self.addCleanup(nl.AGENT.jobs.pop, job["id"], None)
+            nl.AGENT._run(job, max_steps=6)
+        self.assertEqual(asked[0], asked[1])              # the half answer is dropped, and the model is not blamed for it
+        self.assertEqual([e["text"] for e in job["events"] if e["kind"] == "final"], ["nothing to do"])
+
     def test_a_cut_reply_without_a_call_is_told_the_reason(self):
         self.assertEqual(self.run_with([("text", "I will now write")], cut=True)[1][-1]["content"], CUT_OFF)
 
 
 class Finish(unittest.TestCase):
-    def cut(self, reason):
+    def cut(self, reason, written=4096):
         body = "".join(f"data: {json.dumps(c)}\n\n" for c in (
             {"choices": [{"delta": {"content": "hi"}, "finish_reason": None}]},
-            {"choices": [{"delta": {}, "finish_reason": reason}]}, {"choices": []})) + "data: [DONE]\n\n"
+            {"choices": [{"delta": {}, "finish_reason": reason}], "timings": {"predicted_n": written}}, {"choices": []})) + "data: [DONE]\n\n"
         model = backend.Backend()
         with mock.patch.object(model, "ensure"), mock.patch.object(model, "request_model", return_value="fake"), \
                 mock.patch.dict(backend.MODELS, {"fake": {"kind": "llama"}}), \
                 mock.patch.object(backend, "open_local", return_value=io.BytesIO(body.encode())):
             self.assertEqual(list(model.stream("fake", [])), [("text", "hi")])
-        return model.cut
+        return model.cut, model.full
 
     def test_the_limit_is_told_from_a_normal_end(self):
-        self.assertTrue(self.cut("length"))
-        self.assertFalse(self.cut("stop"))
+        self.assertEqual(self.cut("length"), (True, False))
+        self.assertEqual(self.cut("stop", 20), (False, False))
+
+    def test_a_full_context_is_told_from_a_long_reply(self):
+        self.assertEqual(self.cut("length", 20), (True, True))
 
 
 if __name__ == "__main__":

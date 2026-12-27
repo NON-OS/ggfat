@@ -60,6 +60,7 @@ class Backend:
         self.last_tok_s = 0.0
         self.last_net: dict | None = None
         self.cut = False             # the last reply ended at its token limit, not where the model meant to stop
+        self.full = False            # ...and that limit was the context, not the length the reply was allowed
         self.holds_agent = False     # the conversation in the model is the agent's, not a chat
 
     def command(self, key: str) -> list[str]:
@@ -225,7 +226,8 @@ class Backend:
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
                                      data=body, headers={"content-type": "application/json"})
         t0, n, measured = time.time(), 0, 0.0
-        self.last_net, self.cut = None, False
+        self.last_net, self.cut, self.full = None, False, False
+        written = 0
         calls: dict[int, dict] = {}
         try:
             resp = open_local(req, timeout=1800)
@@ -254,6 +256,8 @@ class Backend:
                     continue
                 if obj.get("error"):
                     self._failed(obj["error"])
+                if isinstance(obj.get("timings"), dict):
+                    written = obj["timings"].get("predicted_n") or written
                 if isinstance(obj.get("timings"), dict) and obj["timings"].get("predicted_per_second"):
                     # llama-server's own count: writing speed, without the time spent reading the prompt
                     measured = obj["timings"]["predicted_per_second"]
@@ -281,6 +285,7 @@ class Backend:
                     c["name"] += fn.get("name") or ""
                     c["arguments"] += fn.get("arguments") or ""
                     yield "tool_delta", fn.get("arguments") or fn.get("name") or ""
+        self.full = self.cut and 0 < written < max_tokens
         dt = time.time() - t0
         if measured:
             self.last_tok_s = measured

@@ -1,4 +1,5 @@
 """An agent job longer than the context: the conversation is fitted, never refused by the server."""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -21,7 +22,23 @@ class Fit(unittest.TestCase):
         msgs = job(15, 6000)               # what failed live: 8348 tokens against 8192
         self.assertGreater(context.tokens(msgs), 8192)
         context.fit(msgs, 8192)
-        self.assertLessEqual(context.tokens(msgs), 8192 - context.REPLY_ROOM - 1200)
+        self.assertLessEqual(context.tokens(msgs), 8192 - context.reply_room(8192) - 1200)
+
+    def test_files_the_model_wrote_are_trimmed_too(self):
+        # on 27 December a job on a server filled 32768 tokens with the files it had written: only results were
+        # trimmed, so nothing got shorter and the job ended
+        msgs = job(0, 0)
+        for i in range(30):
+            args = json.dumps({"path": f"m{i}.py", "content": "x = 1\n" * 700})
+            msgs += [{"role": "assistant", "content": "", "tool_calls": [{"id": str(i), "function": {"name": "write_file", "arguments": args}}]},
+                     {"role": "tool", "tool_call_id": str(i), "content": "wrote 4200 bytes"}]
+        self.assertGreater(context.tokens(msgs), 32768)
+        context.fit(msgs, 32768)
+        self.assertLessEqual(context.tokens(msgs), 32768 - context.reply_room(32768) - 1200)
+        written = [json.loads(m["tool_calls"][0]["function"]["arguments"]) for m in msgs if m["role"] == "assistant"]
+        self.assertEqual([a["path"] for a in written], [f"m{i}.py" for i in range(30)])
+        self.assertEqual(written[-1]["content"], "x = 1\n" * 700)
+        self.assertRegex(written[0]["content"], context.TRIM_MARK)
 
     def test_task_and_newest_result_stay_whole(self):
         msgs = job(15, 6000)

@@ -2,13 +2,17 @@
 
 A long job adds a file or a test log at every step, and the server refuses a request bigger than its
 context. Before each call the conversation is fitted: the system prompt, the task and the latest steps
-stay whole, and older tool results shrink to their first and last lines, oldest first.
+stay whole, and older tool results, and the files the model wrote in older calls, shrink to their first and
+last lines, oldest first.
 """
 from __future__ import annotations
 
+import json
+import re
+
 CHARS_PER_TOKEN = 3.2   # measured on code and logs with the Qwen tokenizers; errs on the side of more tokens
 KEEP_LAST = 6           # the most recent messages are never shrunk
-REPLY_ROOM = 1536       # tokens kept free for the model's own reply and tool call
+REPLY_ROOM = 4096       # tokens kept free for the model's own reply and tool call, on a context that has them to spare
 SHRUNK_HEAD, SHRUNK_TAIL = 600, 400
 REFIT = 0.6             # once over the budget, shrink to this share of it, so the next steps only append
 
@@ -21,6 +25,10 @@ def model_ctx(spec: dict, default: int = 32768) -> int:
         except (IndexError, ValueError):
             pass
     return default
+
+
+def reply_room(ctx: int) -> int:
+    return min(REPLY_ROOM, ctx * 3 // 16)
 
 
 def tokens(msgs: list[dict]) -> int:
@@ -36,18 +44,48 @@ def shrink(text: str) -> str:
     if len(text) <= SHRUNK_HEAD + SHRUNK_TAIL + 80:
         return text
     cut = len(text) - SHRUNK_HEAD - SHRUNK_TAIL
-    return f"{text[:SHRUNK_HEAD]}\n[... {cut} characters of this older result trimmed to fit the context ...]\n{text[-SHRUNK_TAIL:]}"
+    return f"{text[:SHRUNK_HEAD]}\n[... {cut} characters of this older text trimmed to fit the context ...]\n{text[-SHRUNK_TAIL:]}"
+
+
+TRIM_MARK = re.compile(r"\[\.\.\. \d+ characters of this older text trimmed to fit the context \.\.\.\]|"
+                       r"\[older text removed to fit the context; it began: ")
+
+
+def _cut_message(m: dict, cut) -> bool:
+    """Shorten one tool result, or the long texts inside one tool call, in place. Whether anything got shorter."""
+    def shorter(text):
+        if not isinstance(text, str) or text.startswith(STUB):
+            return text
+        new = cut(text)
+        return new if len(new) < len(text) else text
+
+    if m.get("role") == "tool":
+        old = str(m.get("content", ""))
+        m["content"] = shorter(old)
+        return m["content"] != old
+    changed = False
+    for call in m.get("tool_calls") or []:
+        fn = call["function"]
+        try:
+            args = json.loads(fn["arguments"] or "{}")
+        except ValueError:
+            continue
+        new = {k: shorter(v) for k, v in args.items()} if isinstance(args, dict) else args
+        if new != args:
+            fn["arguments"] = json.dumps(new, ensure_ascii=False)
+            changed = True
+    return changed
 
 
 def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200) -> int:
-    """Shrink older tool results in place until the request fits. Returns how many were shrunk.
+    """Shrink older tool results and calls in place until the request fits. Returns how many were shrunk.
 
     Once over the budget it shrinks down to REFIT of it, not just under it. The server reuses its
     cache for the unchanged start of the conversation, and any edit to an old message makes it
     read everything after that message again: on the 180B, 5000 tokens at 25 tok/s, over three
     minutes. Shrinking a little at every step would pay that at every step; this pays it once and
     leaves room for several steps that only append."""
-    limit = budget = ctx - REPLY_ROOM - tools_tokens
+    limit = budget = ctx - reply_room(ctx) - tools_tokens
     if tokens(msgs) <= budget:
         return 0
     budget = int(budget * REFIT)
@@ -61,16 +99,11 @@ def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200) -> int:
         for m in window:
             if tokens(msgs) <= goal:
                 return shrunk
-            text = str(m.get("content", ""))
-            if m.get("role") == "tool" and not text.startswith(STUB):
-                new = cut(text)
-                if new != text:
-                    m["content"] = new
-                    shrunk += 1
+            shrunk += _cut_message(m, cut)
     return shrunk
 
 
-STUB = "[older result removed to fit the context"
+STUB = "[older text removed to fit the context"
 
 
 def _stub(text: str) -> str:

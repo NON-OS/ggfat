@@ -322,7 +322,13 @@ class Agent:
                             if kind == "text":
                                 reply += piece
                             self.emit(job, "token", part="tool" if kind == "tool_delta" else kind, text=piece)
-                        break
+                        if not BACKEND.full or attempt == 3:
+                            break
+                        # the conversation left no room to answer: that is not the model's doing, so make room and ask again
+                        reply, native = "", []
+                        budget_ctx = shrink_budget(budget_ctx, ContextOverflow("context full"), ctx)
+                        log(f"agent {job['id']}: no room to answer in the context; trimming to {budget_ctx}")
+                        self.emit(job, "trim", tokens=0, context=ctx)
                     except ContextOverflow as over:
                         if attempt == 3 or reply or native:
                             raise
