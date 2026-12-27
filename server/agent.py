@@ -9,13 +9,16 @@ import time
 import uuid
 from pathlib import Path
 
+import agent_checks
+import gate
+import memory_store
 import power
 import skills
 from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, KEEP_GOING, LAST_STEPS, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK,
+from prompts import (AGENT_SYSTEM, GATE_BEFORE, GATE_FAILED, KEEP_GOING, LAST_STEPS, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK,
                      SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
@@ -183,6 +186,36 @@ class Agent:
         jobstore.save(job)
         return f"restored the folder to before step {step}"
 
+    def _tests_failed(self, job: dict, step: int, cps: Checkpoints, room: int, may_retry: bool) -> str:
+        """Runs the project's tests. What to tell the model when it must go on, else ""."""
+        verdict, cmd, out = agent_checks.run_tests(job, step, cps, self.emit)
+        retry = verdict == "fail" and may_retry and job["gates"] < gate.ROUNDS
+        job["gates"] += retry
+        job["verified"] = {"pass": "passed", "fail": "failed"}.get(verdict, "not run")
+        self.emit(job, "gate", verdict=verdict, command=cmd, text=out[-4000:], round=job["gates"])
+        if not retry:
+            return ""
+        job["phase"] = "stuck" if job["gates"] > 1 else None    # a second failure goes to the brain
+        told = GATE_FAILED.format(cmd=cmd, n=job["gates"], most=gate.ROUNDS, before=GATE_BEFORE[job.get("baseline", "none")])
+        return fence("run", f"command={cmd}", out[-room:]) + "\n" + told
+
+    def _receipt(self, job: dict, final: str) -> None:
+        if not SIGNER:
+            return
+        nets = job["nets"]
+        offline = all(n.get("offline") is True for n in nets) if nets else None
+        r = sign_receipt({"kind": "agent", "model": model_record(job["model"]), "input": job["task"],
+                          "input_sha256": receipt.sha256_text(job["task"]),
+                          "output": final, "output_sha256": receipt.sha256_text(final),
+                          "agent": {"auto": job["auto"], "steps": job["trace"], "sandbox": str(job["root"]),
+                                    "net": job["net"], "tainted": job["tainted"], "taint_reason": job["taint_reason"],
+                                    "sandbox_profile_sha256": receipt.sha256_text(jail_description(job["net"], job["root"]))},
+                          "inference_network": {"offline": offline, "snapshots": len(nets),
+                                                "sockets": sorted({s for n in nets for s in n.get("sockets", [])})}})
+        if r:
+            self.emit(job, "receipt", id=r["id"], model=r["model"]["fingerprint"][:12], offline=offline,
+                      steps=len(job["trace"]))
+
     def _pin(self, job: dict) -> str:
         plan = "\n".join(job["plan"]) if job["plan"] else "(no plan yet; call plan to make one on a multi-step task)"
         notes = "\n".join(f"- {n}" for n in job["notes"]) if job["notes"] else "(none yet)"
@@ -208,7 +241,9 @@ class Agent:
         ctx = model_ctx(MODELS.get(job["model"], {}))
         budget_ctx = ctx   # lowered when the server counts more tokens than fit() estimated
         msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"], skills=skills.catalog())},
-                {"role": "user", "content": followup(job["task"], job.get("prior"))}]
+                {"role": "user", "content": followup(job["task"], job.get("prior"))
+                 + agent_checks.briefing(job, ctx, self.emit)}]
+        job["gates"], job["verified"] = 0, "not run"
         nudges = 0
         # with the internet off the web tool is not even offered; run_tool refuses it as well
         tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
@@ -260,8 +295,10 @@ class Agent:
                 for attempt in range(4):
                     fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active: BACKEND.count_tokens(k, m, tools)))
                     try:
-                        for kind, piece in BACKEND.stream(active, msgs, max_tokens=4096, temperature=0.2,
-                                                          stop_flag=job["stop"], tools=tools, think=False,
+                        # the hard moments (stuck, reviewing, tests failing again) get reasoning; plain steps stay fast
+                        hard = bool(job["phase"])
+                        for kind, piece in BACKEND.stream(active, msgs, max_tokens=8192 if hard else 4096, temperature=0.2,
+                                                          stop_flag=job["stop"], tools=tools, think=hard,
                                                           purpose="agent"):
                             if kind == "tool_calls":
                                 native = piece
@@ -297,6 +334,9 @@ class Agent:
                         msgs.append({"role": "user", "content": REVIEW})
                         continue
                     if self._read_inbox(job, msgs):     # the user wrote while it was finishing: answer that first
+                        continue
+                    if "DONE:" in reply and wrote and (told := self._tests_failed(job, step, cps, result_cap(ctx) // 2, step < cap)):
+                        msgs.append({"role": "user", "content": told})
                         continue
                     if "DONE:" in reply or nudges >= 3:
                         self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() if "DONE:" in reply else reply)
@@ -361,6 +401,8 @@ class Agent:
                         job["snaps"].append((step, cps.snap(f"before step {step}: {name}")))
                     except Exception as e:
                         log(f"checkpoint failed: {e}")
+                if name in ("write_file", "edit_file") and "baseline" not in job:
+                    job["baseline"] = agent_checks.baseline(job, self.emit)
                 key = name + json.dumps(args, sort_keys=True)
                 if failed.get(key, 0) >= 2:
                     result = "ERROR: this exact call already failed twice. Do not repeat it: try something else, or finish with DONE:."
@@ -421,20 +463,12 @@ class Agent:
             self.emit(job, "error", text=str(e))
         finally:
             finals = [e["text"] for e in job["events"] if e["kind"] == "final"]
-            if SIGNER:
-                nets = job["nets"]
-                offline = all(n.get("offline") is True for n in nets) if nets else None
-                r = sign_receipt({"kind": "agent", "model": model_record(job["model"]), "input": job["task"],
-                                  "input_sha256": receipt.sha256_text(job["task"]),
-                                  "output": finals[-1] if finals else "", "output_sha256": receipt.sha256_text(finals[-1] if finals else ""),
-                                  "agent": {"auto": job["auto"], "steps": job["trace"], "sandbox": str(job["root"]),
-                                            "net": job["net"], "tainted": job["tainted"], "taint_reason": job["taint_reason"],
-                                            "sandbox_profile_sha256": receipt.sha256_text(jail_description(job["net"], job["root"]))},
-                                  "inference_network": {"offline": offline, "snapshots": len(nets),
-                                                        "sockets": sorted({s for n in nets for s in n.get("sockets", [])})}})
-                if r:
-                    self.emit(job, "receipt", id=r["id"], model=r["model"]["fingerprint"][:12], offline=offline,
-                              steps=len(job["trace"]))
+            if finals and not job["tainted"] and job["trace"]:
+                memory_store.remember(job["root"], job["task"], finals[-1], job["notes"], job["verified"])
+            try:
+                self._receipt(job, finals[-1] if finals else "")
+            except Exception as e:          # a job must always end, receipt or not
+                log(f"agent receipt failed: {e}")
             job["done"] = True
             self.emit(job, "done")
             for k in ("root", "net", "jid", "seen"):
