@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import subprocess
+import sys
 import time
 import urllib.request
+from pathlib import Path
 
 from config import HOME
 
@@ -22,13 +25,25 @@ def engine_binary(m: dict) -> str:
 
 
 def moe_cache_mib(spec: dict) -> int:
-    """How much of the GPU's memory the expert cache gets, from this Mac's RAM.
+    """How much of the GPU's memory the expert cache gets, from this machine's memory.
     Metal lets the GPU use about three quarters of RAM; the rest of the model, the context
     and macOS need `reserve_gb` of that. Measured on 24 GB: 9 to 10 GB is fastest, 12 GB
     starts to squeeze RAM and 14 GB swaps. Never more than all the experts."""
-    ram_gb = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) / 2**30
-    gb = ram_gb * 0.75 - spec.get("reserve_gb", 12)
+    if sys.platform == "darwin":
+        ram_gb = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) / 2**30
+        gb = ram_gb * 0.75 - spec.get("reserve_gb", 12)
+    else:
+        gb = gpu_free_gb(HOME / "engine" / "bin" / "llama-server") - spec.get("reserve_gb", 12)
     return int(max(1, min(gb, spec.get("experts_gb", gb))) * 1024)
+
+
+def gpu_free_gb(binary: Path) -> float:
+    """Free memory of the largest GPU the engine itself sees, in GiB; the cache has to fit there. 0 without a GPU."""
+    try:
+        out = subprocess.run([str(binary), "--list-devices"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return 0.0
+    return max((int(m) / 1024 for m in re.findall(r"\(\d+ MiB, (\d+) MiB free\)", out.stdout + out.stderr)), default=0.0)
 
 
 WARM_PROMPT = ("Explain in a few sentences how a lighthouse keeper would prepare for a storm, "

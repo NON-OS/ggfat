@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Builds the NØNOS engine: llama.cpp with fast expert reads for models bigger than your RAM.
 #
 # Mixture-of-experts models keep most of their weights on the SSD. When the experts a token
@@ -12,11 +12,15 @@
 #   + 10 GB cache, MTP draft, no residency sets: 16.1 to 16.7 tok/s
 #
 # Usage: engine/build.sh [--tor]  builds into ~/local-ai/engine/bin/llama-server
-# Needs: Xcode Command Line Tools, cmake and ninja (brew install cmake ninja)
+# Needs git, cmake, ninja and:
+#   macOS   Xcode Command Line Tools, Apple Silicon (brew install cmake ninja)
+#   Linux   a C++ compiler, and CUDA (nvcc) or the Vulkan SDK (glslc, libvulkan-dev, spirv-headers) for the GPU.
+#           Windows: the same inside WSL2.
 set -euo pipefail
 
 COMMIT=1579b0254                      # llama.cpp 1.1.1, the version the patch is written for
-HERE=${0:A:h}
+HERE=$(cd "$(dirname "$0")" && pwd)
+OS=$(uname -s)
 HOME_DIR=${NONOS_LOCAL_HOME:-$HOME/local-ai}
 SRC=$HOME_DIR/src/llama.cpp
 OUT=$HOME_DIR/engine/bin
@@ -32,37 +36,56 @@ if [[ ${1:-} == --tor || -e $HOME_DIR/tor-only || ${NONOS_LOCAL_TOR_ONLY:-} == 1
 fi
 
 for tool in git cmake ninja; do
-  command -v $tool >/dev/null || { echo "missing $tool: brew install cmake ninja"; exit 1; }
+  command -v $tool >/dev/null || { echo "missing $tool: install git, cmake and ninja"; exit 1; }
 done
-[[ $(uname -m) == arm64 ]] || { echo "Apple Silicon only"; exit 1; }
+case $OS in
+  Darwin) [[ $(uname -m) == arm64 ]] || { echo "on a Mac this needs Apple Silicon"; exit 1; } ;;
+  Linux) ;;
+  *) echo "not supported on $OS (on Windows, use WSL2)"; exit 1 ;;
+esac
 
 if [[ ! -d $SRC/.git ]]; then
-  mkdir -p ${SRC:h}
-  git "${git_net[@]}" clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git $SRC
+  mkdir -p "$(dirname "$SRC")"
+  git ${git_net[@]+"${git_net[@]}"} clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git $SRC
 fi
 cd $SRC
-git "${git_net[@]}" fetch -q origin $COMMIT 2>/dev/null || true
+git ${git_net[@]+"${git_net[@]}"} fetch -q origin $COMMIT 2>/dev/null || true
 git checkout -q --force $COMMIT
 git apply --check $HERE/moe-fast-read.patch
 git apply $HERE/moe-fast-read.patch
 
-# The newest SDK that ships with the Command Line Tools can be ahead of the OS and fail to link.
-# Use the SDK that matches this macOS when there is one.
-os=$(sw_vers -productVersion | cut -d. -f1,2)
-sdk=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX[0-9]*.[0-9]*.sdk 2>/dev/null |
-  sed -E 's/.*MacOSX([0-9]+)\.([0-9]+)\.sdk/\1 \2 &/' |
-  awk -v os=$os 'BEGIN { split(os, v, ".") } $1 < v[1] || ($1 == v[1] && $2 <= v[2])' |
-  sort -k1,1n -k2,2n | tail -1 | cut -d' ' -f3)
-[[ -n $sdk ]] || sdk=$(xcrun --show-sdk-path)
-export SDKROOT=$sdk
+if [[ $OS == Darwin ]]; then
+  # The newest SDK that ships with the Command Line Tools can be ahead of the OS and fail to link.
+  # Use the SDK that matches this macOS when there is one.
+  os=$(sw_vers -productVersion | cut -d. -f1,2)
+  sdk=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX[0-9]*.[0-9]*.sdk 2>/dev/null |
+    sed -E 's/.*MacOSX([0-9]+)\.([0-9]+)\.sdk/\1 \2 &/' |
+    awk -v os=$os 'BEGIN { split(os, v, ".") } $1 < v[1] || ($1 == v[1] && $2 <= v[2])' |
+    sort -k1,1n -k2,2n | tail -1 | cut -d' ' -f3)
+  [[ -n $sdk ]] || sdk=$(xcrun --show-sdk-path)
+  export SDKROOT=$sdk
+  gpu=(-DCMAKE_OSX_SYSROOT=$sdk -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON)
+  jobs=$(sysctl -n hw.perflevel0.physicalcpu)
+else
+  jobs=$(nproc)
+  if command -v nvcc >/dev/null; then gpu=(-DGGML_CUDA=ON); echo "GPU: CUDA"
+  elif command -v glslc >/dev/null; then gpu=(-DGGML_VULKAN=ON); echo "GPU: Vulkan"
+  else
+    echo "no nvcc and no glslc: the expert cache lives on the GPU, so this needs CUDA or the Vulkan SDK"
+    echo "Debian and Ubuntu: sudo apt install build-essential cmake ninja-build glslc libvulkan-dev spirv-headers"
+    exit 1
+  fi
+fi
 
 # the engine runs with --no-webui: never download llama.cpp's prebuilt chat UI at build time
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_SYSROOT=$sdk \
-  -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${gpu[@]}" \
+  -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
   -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
-cmake --build build --target llama-server -j $(sysctl -n hw.perflevel0.physicalcpu)
+cmake --build build --target llama-server -j "$jobs"
 
 mkdir -p $OUT
-cp build/bin/llama-server $OUT/llama-server
+# the engine you had stays next to it: to go back, copy llama-server.previous over llama-server
+[[ ! -f $OUT/llama-server ]] || cp "$OUT/llama-server" "$OUT/llama-server.previous"
+cp build/bin/llama-server "$OUT/llama-server"
 git checkout -q --force $COMMIT      # leave the clone clean; the patch lives in this repo
 echo "built $OUT/llama-server"

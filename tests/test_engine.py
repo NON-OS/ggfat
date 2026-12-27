@@ -21,6 +21,7 @@ def ram(gb):
     return mock.patch.object(engine.subprocess, "run", return_value=out)
 
 
+@mock.patch("engine.sys.platform", "darwin")
 class CacheSize(unittest.TestCase):
     spec = {"reserve_gb": 8, "experts_gb": 33}
 
@@ -41,6 +42,19 @@ class CacheSize(unittest.TestCase):
             self.assertEqual(backend.moe_cache_mib(self.spec), 4 * 1024)
         with ram(8):
             self.assertEqual(backend.moe_cache_mib(self.spec), 1024)
+
+
+@mock.patch("engine.sys.platform", "linux")
+class CacheSizeOnACard(unittest.TestCase):
+    def size(self, stdout):
+        with mock.patch("engine.subprocess.run", return_value=mock.Mock(stdout=stdout, stderr="")):
+            return backend.moe_cache_mib({"reserve_gb": 8, "experts_gb": 33})
+
+    def test_uses_the_biggest_cards_free_memory(self):
+        self.assertEqual(self.size("  CUDA0: a (8192 MiB, 7000 MiB free)\n  CUDA1: b (24576 MiB, 23552 MiB free)\n"), 15 * 1024)
+
+    def test_no_card_gets_the_smallest_cache(self):
+        self.assertEqual(self.size("Available devices:\n  (none)\n"), 1024)
 
 
 class Binary(unittest.TestCase):
