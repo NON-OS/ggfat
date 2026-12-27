@@ -2,6 +2,7 @@
 import { api, clock } from "./api.js";
 import { $, state } from "./dom.js";
 import { esc, md } from "./markdown.js";
+import { loadSessions, onOpenSession } from "./sessions.js";
 import { enterSends } from "./tabs.js";
 
 export const ACT = {
@@ -12,6 +13,10 @@ export const ACT = {
   write_file: (a) => ["CREATE", `${short(a.path)}  ${(a.content || "").split("\n").length} lines`],
   run: (a) => ["RUN", a.command],
   web_fetch: (a) => ["FETCH", a.url],
+  find_symbol: (a) => ["FIND", a.name],
+  outline: (a) => ["OUTLINE", short(a.path)],
+  list_dir: (a) => ["LIST", short(a.path)],
+  skill: (a) => ["SKILL", a.name],
 };
 export function short(p) {
   const folder = $("#aFolder").value.trim().replace(/^~/, "");
@@ -63,10 +68,33 @@ export function addCard(cls, html) {
 }
 
 $("#aFolder").value = localStorage.getItem("nl.folder") || "";
-$("#agentLog").innerHTML = `<div class="idle-card"><h2>It works<br>while you watch.</h2>
-  <p class="dim">Point it at a folder and say what you want done.</p>
-  <ul><li>Locked to that folder by the macOS kernel</li><li>No internet at all unless you pick Tor</li>
-  <li>Anything it reads from the web makes it ask you again</li><li>One click undoes every change</li></ul></div>`;
+// Starting points that make a small model do well: one goal, a way to check it, and what to leave alone.
+// Text in [brackets] is for you to fill in; it is selected when you pick one.
+const STARTERS = [
+  ["Fix failing tests", "Run the tests, find out why they fail and fix the cause in the code. Do not change the tests unless one is plainly wrong; if so, say which and why."],
+  ["Fix a bug", "Bug: [what happens, and what should happen instead]. First write a test that shows the bug, then fix it. Keep the change small."],
+  ["Add a feature", "Add this feature: [what it does, and one example of using it]. Follow the style of the code around it, cover it with tests and update the README if users will notice."],
+  ["Understand the project", "Explain this project to a new developer: what it does, the main parts and how they talk to each other, how to run and test it, and the three riskiest places to change. Change no files."],
+  ["Review the code", "Review [file or folder] for real bugs: wrong results, crashes, races, security holes. For each one give the file and line, the input that triggers it, and the fix. Change no files."],
+  ["Clean up", "Refactor [file or folder] so it is easier to read, without changing what it does. Work in small steps and run the tests after each one."],
+];
+function idle() {
+  $("#agentBar").hidden = $("#planPin").hidden = $("#taint").hidden = true;
+  $("#agentUndo").hidden = true;
+  $("#agentLog").innerHTML = `<div class="idle-card"><h2>It works<br>while you watch.</h2>
+    <p class="dim">Pick a folder, then start from one of these or write your own.</p>
+    <div class="sugg">${STARTERS.map(([name]) => `<button type="button">${esc(name)}</button>`).join("")}</div>
+    <ul><li>Done means your own tests pass: NØNOS runs them itself</li><li>Its commands are locked to that folder by the system's kernel</li>
+    <li>No internet at all unless you pick Tor</li><li>Every change can be undone</li></ul></div>`;
+  $("#agentLog").querySelectorAll(".sugg button").forEach((b, i) => (b.onclick = () => {
+    const box = $("#agentIn"), text = STARTERS[i][1], from = text.indexOf("[");
+    box.value = text;
+    box.rows = 4;
+    box.focus();
+    if (from >= 0) box.setSelectionRange(from, text.indexOf("]") + 1);
+  }));
+}
+idle();
 $("#aNet").value = localStorage.getItem("nl.net") || "off";
 
 let lastTask = "", followId = "";
@@ -89,7 +117,33 @@ function offerFollowUp(id, folder) {
   $("button", followBar).onclick = () => { followId = ""; followBar.hidden = true; $("#agentIn").focus(); };
 }
 
+let events = null;                       // the open event stream: only one session is on screen
+let ticker = 0;
+function leave() {
+  events?.close();
+  events = null;
+  clearInterval(ticker);
+}
+$("#sessNew").onclick = () => {
+  if (state.job) return void addCard("error", "A task is running. Stop it first, or write to it below.");
+  leave();
+  followId = "";
+  followBar.hidden = true;
+  state.lastJob = null;
+  idle();
+  loadSessions();
+  $("#agentIn").focus();
+};
+onOpenSession((s) => {
+  if (state.job && state.job !== s.id) return void addCard("error", "A task is running. Open another session when it is done.");
+  if (state.job === s.id) return;
+  taskCard(s.task, s.folder, s.net, false);
+  watch(s.id, performance.now() - (s.ended - s.started) * 1000, s.folder, false);
+  loadSessions();
+});
+
 function taskCard(task, folder, net, isFollowUp) {
+  $("#planPin").hidden = true;
   $("#agentLog").innerHTML = ""; setFollow(true);
   $("#taint").hidden = true;
   return addCard("task", `<div class="lbl">${isFollowUp ? "FOLLOW-UP" : "TASK"} // <span class="where">${esc(home(folder) || "new folder")}</span>${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
@@ -115,6 +169,7 @@ $("#agentForm").onsubmit = async (e) => {
   const brain = $("#aDeep").checked ? "qwen38fn" : "";
   const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net, follow: prior, brain });
   if (r.error) return void addCard("error", esc(r.error));
+  $("#agentIn").rows = 2;
   lastTask = task;                       // the task now sits in the log; the box is free for the next one
   $("#agentIn").value = "";
   followBar.hidden = true;
@@ -137,7 +192,9 @@ api("/api/agent/current").then((c) => {
 });
 
 function watch(id, t0, folder, live = true) {
+  leave();
   state.lastJob = id;
+  loadSessions();
   if (live) {
     state.job = id;
     $("#agentGo").textContent = "SEND";
@@ -145,22 +202,24 @@ function watch(id, t0, folder, live = true) {
     $("#agentKill").hidden = false;
   }
   $("#agentUndo").hidden = true;
-  let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, planCard = null;
+  let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
   const bar = $("#agentBar");
   bar.hidden = false;
   const paint = (live = true) => {
     bar.innerHTML = `${live ? '<span class="pulse"></span>' : ""}<b>STEP ${step || "-"}</b><span class="act">${esc(action)}</span>
-      <span>${edits} edits · ${runs} runs</span><span>${clock((performance.now() - t0) / 1000)}</span>`;
+      ${checked}<span>${edits} edits · ${runs} runs</span><span>${clock((performance.now() - t0) / 1000)}</span>`;
   };
-  const ticker = setInterval(paint, 500);
-  paint();
+  ticker = setInterval(paint, 500);
+  paint(live);
+  if (!live) clearInterval(ticker);
 
-  const es = new EventSource("/api/agent/events/" + id);
+  const es = events = new EventSource("/api/agent/events/" + id);
   es.onmessage = (m) => {
     const x = JSON.parse(m.data);
     switch (x.kind) {
       case "step":
         step = x.n;
+        if (step === 1 && live) loadSessions();
         tStep = performance.now();
         action = "thinking";
         card = addCard("step", `<div class="hd"><span class="n">${x.n}</span><span class="what">thinking…</span><span class="time"></span></div>`);
@@ -205,6 +264,7 @@ function watch(id, t0, folder, live = true) {
         const why = x.why === "tainted" ? `<div class="why">asking because this task read outside content: ${esc(x.taint || "web page")}</div>` : "";
         const d = addCard("approve", `<b>ALLOW ${esc(x.name.toUpperCase())}?</b>${why}<pre>${esc(argsText(x.name, x.args)).slice(0, 2000)}</pre>
           <div class="row"><button class="yes">ALLOW</button><button class="ghost no">refuse</button></div>`);
+        if (!live) { $(".row", d).remove(); break; }      // an old session: that question is long answered
         const answer = (ok) => {
           api("/api/agent/approve", { id, approval: x.id, ok });
           $(".row", d).textContent = ok ? "allowed" : "refused";
@@ -237,9 +297,11 @@ function watch(id, t0, folder, live = true) {
           const done = /^\s*\[x\]/i.test(t);
           return `<div class="plan-item ${done ? "done" : ""}">${done ? "\u2713" : "\u25a1"} ${esc(t.replace(/^\s*\[[ x]\]\s*/i, ""))}</div>`;
         }).join("");
-        const html = `<div class="lbl">PLAN</div>${items}`;
-        if (planCard && planCard.isConnected) planCard.innerHTML = html;
-        else planCard = addCard("plan", html);
+        const pin = $("#planPin"), n = (x.steps || []).filter((t) => /^\s*\[x\]/i.test(t)).length;
+        $("summary", pin).innerHTML = `PLAN <b>${n} / ${(x.steps || []).length}</b>`;
+        $("div", pin).innerHTML = items;
+        pin.hidden = !items;
+        pin.open = live;
         card = thought = null;
         break;
       }
@@ -247,6 +309,23 @@ function watch(id, t0, folder, live = true) {
         if (x.text) addCard("note", `<div class="lbl">NOTE</div>${esc(x.text)}`);
         card = thought = null;
         break;
+      case "briefing":
+        addCard("note", `<div class="lbl">READ IN</div>${esc(x.files)} source files mapped${x.sessions ? `, ${x.sessions} earlier session${x.sessions === 1 ? "" : "s"} in this folder remembered` : ""}`);
+        break;
+      case "verifying":
+        action = "running your tests";
+        addCard("note", `<div class="lbl">${x.before ? "BEFORE THE FIRST CHANGE" : "CHECKING ITS WORK"}</div>running your project's own tests`);
+        break;
+      case "gate": {
+        const say = { pass: ["ok", "TESTS PASS", "NØNOS ran them itself"], fail: ["bad", "TESTS FAIL", live ? "sent back to the agent to fix" : ""],
+          skipped: ["", "NOT CHECKED", "you approve every command in this task, so the tests were not run"],
+          none: ["", "NOT CHECKED", "no tests found in this project"] }[x.verdict];
+        checked = `<span class="gate ${x.verdict}">${say[1]}</span>`;
+        const c = addCard(`gate ${say[0]}`, `<div class="lbl">${say[1]}</div>${esc(say[2])}`);
+        if (x.text) c.insertAdjacentHTML("beforeend", `<details class="res"><summary>output</summary><pre>${esc(x.text)}</pre></details>`);
+        card = thought = null;
+        break;
+      }
       case "escalate":
         addCard("escalate", `<div class="lbl">THINKING HARDER</div>loading the 180B for this ${x.phase === "review" ? "review" : "hard step"}, then back to the fast model`);
         action = "thinking harder (180B)";
@@ -256,8 +335,9 @@ function watch(id, t0, folder, live = true) {
         addCard("changes", `<div class="lbl">STILL GOING</div>more work to do, carrying on autonomously`);
         break;
       case "ask_continue": {
+        if (!live) break;
         const c = addCard("ask", `<div class="lbl">${x.steps} STEPS DONE</div>Not finished yet. Keep going?<div class="row"><button type="button" class="go">KEEP GOING</button><button type="button" class="ghost">STOP HERE</button></div>`);
-        const ans = (ok) => { api("/api/agent/approve", { id: x.id, ok }); c.querySelector(".row").innerHTML = ok ? "carrying on" : "stopped"; };
+        const ans = (ok) => { api("/api/agent/approve", { id, approval: x.id, ok }); c.querySelector(".row").innerHTML = ok ? "carrying on" : "stopped"; };
         c.querySelector(".go").onclick = () => ans(true);
         c.querySelector(".ghost").onclick = () => ans(false);
         break;
@@ -270,7 +350,7 @@ function watch(id, t0, folder, live = true) {
         action = "reviewing";
         break;
       case "cool":
-        addCard("changes", `<div class="lbl">COOLING</div>the Mac is hot: resting ${x.seconds} s before the next step`);
+        addCard("changes", `<div class="lbl">COOLING</div>the machine is hot: resting ${x.seconds} s before the next step`);
         break;
       case "redacted":
         addCard("changes", `<div class="lbl">SECRETS HIDDEN</div>${x.count} secret${x.count === 1 ? "" : "s"} in ${esc(x.name)} output masked before the model saw them`);
@@ -288,9 +368,10 @@ function watch(id, t0, folder, live = true) {
         addCard("error", "stopped by you");
         break;
       case "done":
-        es.close();
-        clearInterval(ticker);
+        leave();
+        loadSessions();
         state.job = null;
+        $("#planPin").open = false;
         $("#agentGo").textContent = "START";
         $("#agentIn").placeholder = idlePlaceholder;
         $("#agentKill").hidden = true;

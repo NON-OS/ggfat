@@ -118,8 +118,17 @@
   </section>
 
   <section id="tab-agent" class="tab">
-    <p class="help">Give it a task and a folder. It maps the project, edits, runs the tests and fixes what breaks, until it is done. <b>It cannot touch anything outside that folder</b>, every change can be undone, and it has no internet unless you allow Tor.</p>
+    <p class="help">Give it a task and a folder. It maps the project, edits, and is only done when your project's own tests pass. <b>It cannot touch anything outside that folder</b>, every change can be undone, and it has no internet unless you allow Tor.</p>
+   <div class="chatgrid">
+    <aside class="history sessions box">
+      <span class="legend">[ SESSIONS ]</span>
+      <button type="button" id="sessNew" class="ghost wide">+ new task</button>
+      <input id="sessFind" placeholder="search tasks" aria-label="search tasks" spellcheck="false">
+      <ul id="sessList"></ul>
+    </aside>
+    <div class="chatcol">
     <div id="agentBar" class="agentbar" hidden></div>
+    <details id="planPin" class="planpin" open hidden><summary></summary><div></div></details>
     <div id="taint" class="taint" hidden><div><b>CAREFUL</b><span id="taintWhy"></span></div></div>
     <div id="agentLog" class="log term"></div>
     <form id="agentForm" class="composer" data-label="TASK">
@@ -134,6 +143,8 @@
         <span class="actions"><button type="button" id="agentUndo" class="ghost" hidden>undo</button><button type="button" id="agentKill" class="danger" hidden>KILL</button><button id="agentGo">START</button></span>
       </div>
     </form>
+    </div>
+   </div>
   </section>
 
   <section id="tab-setup" class="tab">
