@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import secrets
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,7 @@ from config import MODELS, SANDBOX
 import jobstore
 import sysinfo
 from sandbox import jailed
+from tools import run_env
 
 TASKS = ROOT / "bench" / "agent_tasks"
 TASK_LIMIT_SECONDS = 45 * 60
@@ -37,12 +39,17 @@ POLL_SECONDS = 1
 def check(task: Path, project: Path) -> str:
     """An empty string when the hidden check passes, else the last line it printed. It runs the agent's code, so it
     runs in the agent's sandbox. PermissionError when this machine has no sandbox."""
-    command = jailed(["python3", "-c", (task / "check.py").read_text()], "off", project)
+    passed = secrets.token_hex(16)          # said last, so code that ends the check early does not count as passing
+    program = (f"import sys\nsys.path.append({str(project)!r})\n{(task / 'check.py').read_text()}\nprint({passed!r})")
+    command = jailed(["python3", "-I", "-c", program], "off", project)
     try:
-        r = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=CHECK_LIMIT_SECONDS)
+        r = subprocess.run(command, cwd=project, env=run_env("off", ""), capture_output=True, text=True,
+                           timeout=CHECK_LIMIT_SECONDS)
     except subprocess.TimeoutExpired:
         return f"the check took over {CHECK_LIMIT_SECONDS} s"
-    return "" if r.returncode == 0 else (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+    if r.returncode == 0 and r.stdout.strip().endswith(passed):
+        return ""
+    return (r.stderr.strip().splitlines() or [f"exit {r.returncode}, and the check did not finish"])[-1]
 
 
 def run(task: Path, model: str, brain: str) -> dict:
