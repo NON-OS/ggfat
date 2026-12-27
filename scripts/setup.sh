@@ -73,6 +73,20 @@ need=$("${PLAN[@]}" files "${id_list[@]}" | while IFS=$'\t' read -r _ _ dir name
   f="$HOME_DIR/$dir/$name"
   if [ -f "$f" ] && [ "$(stat -f %z "$f")" = "$bytes" ]; then echo 0; else echo "$bytes"; fi
 done | LC_ALL=C awk '{s+=$1} END {printf "%.1f", s/1e9}')
+
+# each model is checked against its own folder's disk: the folder can be a link to an external one
+for id in "${id_list[@]}"; do
+  folder="$HOME_DIR/$("${PLAN[@]}" files "$id" | head -1 | cut -f3)"
+  left=$("${PLAN[@]}" files "$id" | while IFS=$'\t' read -r _ _ _ name bytes _; do
+    [ -f "$folder/$name" ] && [ "$(wc -c < "$folder/$name" | tr -d ' ')" = "$bytes" ] || echo "$bytes"
+  done | LC_ALL=C awk '{s+=$1} END {printf "%.0f", s/1e9}')
+  while [ ! -d "$folder" ]; do folder=$(dirname "$folder"); done
+  free=$(df -Pk "$folder" | LC_ALL=C awk 'NR == 2 {printf "%.0f", $4*1024/1e9}')
+  if [ "$left" -gt "$free" ]; then
+    [ $dry = 1 ] || die "$id needs $left GB more, and the disk of $folder has $free GB free"
+    warn "$id needs $left GB more, and the disk of $folder has $free GB free"
+  fi
+done
 n=${#id_list[@]}; models="models"; [ "$n" = 1 ] && models="model"
 
 if [ "$need" = "0.0" ]; then
