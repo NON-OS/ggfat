@@ -156,7 +156,7 @@ On a Mac `install.sh` installs Python 3.12, llama.cpp and Tor from Homebrew, and
 
 The agent can run shell commands and read untrusted text, so it is fenced in layers. Details and the threat model are in [docs/SAFETY.md](docs/SAFETY.md).
 
-1. **Kernel sandbox.** Every command runs under `sandbox-exec`. Writes outside the workspace fail in the kernel; reads of `~/.ssh`, `~/.gnupg`, keychains, browser profiles, Mail and Messages fail too. Add your own folders with `NONOS_LOCAL_PROTECT`. A command that slips past the text filter still hits this wall.
+1. **Kernel sandbox.** Every command runs under `sandbox-exec` on a Mac and bubblewrap on Linux. Writes outside the workspace fail in the kernel; reads of `~/.ssh`, `~/.gnupg`, keychains, browser profiles, Mail and Messages fail too. Add your own folders with `NONOS_LOCAL_PROTECT`. A command that slips past the text filter still hits this wall.
 2. **Command filter.** `sudo`, disk and boot tools, `launchctl`, `curl | sh`, key files and more are refused before they run.
 3. **No network unless you pick Tor.** The kernel profile denies every outbound connection from commands, and the web tool refuses to run. Pick "tor" and commands may reach only the Tor port on 127.0.0.1, and web pages come through Tor, never direct.
 4. **Taint.** After a web fetch, or after reading text that looks like an instruction, every command and edit needs your click again, even in no-asking mode.

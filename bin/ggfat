@@ -27,6 +27,13 @@ show() {
   if [ -n "$app" ] && open -Ra "$app" 2>/dev/null; then open -a "$app" "$URL"; else open "$URL"; fi
 }
 
+# the dashboard's process, or nothing: after a restart the saved number can belong to another program
+dashboard_pid() {
+  local pid
+  pid="$(cat "$PIDFILE" 2>/dev/null)" || return 0
+  case "$(ps -ww -p "$pid" -o args= 2>/dev/null)" in *server/nonos_local.py*) echo "$pid" ;; esac
+}
+
 up() { curl -sf "$URL/api/status" >/dev/null 2>&1; }
 
 case "${1:-start}" in
@@ -40,7 +47,9 @@ case "${1:-start}" in
     echo "GGFAT: $URL"
     show ;;
   stop)
-    if [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null; then rm -f "$PIDFILE"; echo "stopped"
+    pid="$(dashboard_pid)"
+    rm -f "$PIDFILE"
+    if [ -n "$pid" ] && kill "$pid" 2>/dev/null; then echo "stopped"
     else pkill -f "$REPO/server/nonos_local.py" && echo "stopped" || echo "not running"; fi ;;
   status)
     if up; then curl -s "$URL/api/status" | "$PY" -m json.tool; else echo "not running"; fi ;;
