@@ -19,8 +19,8 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, KEEP_GOING, LAST_STEPS, NO_REPORT, NUDGE,
-                     OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
+from prompts import (AGENT_SYSTEM, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GOING_ROUND, KEEP_GOING, LAST_STEPS,
+                     NO_PYTEST, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, jail_description, project_folder
@@ -266,7 +266,7 @@ class Agent:
             offered = {t["function"]["name"] for t in tools}
             failed: dict[str, int] = {}
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
-            repeats = 0
+            repeats, told_pytest = 0, False
             cap = max_steps
             step = 0
             while True:
@@ -478,10 +478,12 @@ class Agent:
                          "search": "pattern", "run": "command", "web_fetch": "url"}.get(name, "")
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
                 msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:result_cap(ctx)])})
+                if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):
+                    told_pytest = True
+                    msgs.append({"role": "user", "content": NO_PYTEST})
                 if repeats >= 3:
                     repeats = 0
-                    msgs.append({"role": "user", "content": "You are repeating checks that already passed and changing "
-                                 "nothing. Stop checking. If the task is done, reply DONE: with the report now."})
+                    msgs.append({"role": "user", "content": GOING_ROUND})
             try:
                 changed = cps.git("diff", "--stat", start_commit).strip()
                 cps.snap("agent end")

@@ -46,7 +46,19 @@ class NoCircles(unittest.TestCase):
         tool_out = [m["content"] for m in msgs if m["role"] == "tool"]
         self.assertNotIn("NOTE: you already made this exact call", tool_out[0])
         self.assertTrue(all("NOTE: you already made this exact call" in t for t in tool_out[1:]))
-        self.assertTrue(any(m["role"] == "user" and "Stop checking" in m["content"] for m in msgs))
+        self.assertTrue(any(m["role"] == "user" and "You keep making the same call" in m["content"] for m in msgs))
+
+    def test_a_missing_pytest_is_explained_once(self):
+        # on 27 December a job on a server spent over 80 steps searching the disk for pytest
+        for said in ("/usr/bin/python3: No module named pytest", "sh: 1: pytest: not found", "bash: pytest: command not found"):
+            msgs = self.drive([("run", {"command": f"echo '{said}'; echo {i}"}) for i in range(2)])
+            told = [m["content"] for m in msgs if m["role"] == "user" and "pytest is not installed" in m["content"]]
+            self.assertEqual(len(told), 1, said)
+            self.assertIn("python3 -m unittest", told[0])
+
+    def test_pytest_that_works_is_left_alone(self):
+        msgs = self.drive([("run", {"command": "echo 'pytest: 3 passed'"})])
+        self.assertFalse(any("pytest is not installed" in m["content"] for m in msgs if m["role"] == "user"))
 
     def test_an_edit_in_between_makes_a_rerun_fresh(self):
         msgs = self.drive([("run", {"command": "echo ok"}), ("write_file", {"path": "a.txt", "content": "x"}),

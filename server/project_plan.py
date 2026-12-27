@@ -27,7 +27,8 @@ Split the goal into milestones, in the order they must be built.
 - The first one of a new project is the smallest version that works from end to end, with its first test.
 - Say in "task" exactly what to build: behaviour, names, file places, formats, limits and errors. Decide what the goal
   leaves open. Later milestones must use the same names.
-- Say in "check" what can be run or tested to prove it.
+- Say in "check" what can be run or tested to prove it. Python tests run with python3 -m unittest, unless the project
+  already uses pytest.
 - The last one runs the whole thing the way a user would, fixes what is wrong and brings the README up to date.
 - Use as few as the goal needs, and never more than {most}.
 

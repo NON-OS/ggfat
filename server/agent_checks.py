@@ -1,6 +1,7 @@
 """What the harness does for the agent itself: the briefing it starts from, and running the project's tests."""
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +19,7 @@ from tools import run_tool
 BRIEFING_SHARE = 10           # the briefing takes one part in this many of the context
 MEMORY_SHARE = 3              # and memory at most one part in this many of the briefing
 MAX_TRACE_CHARS = 4000
+NO_PYTEST_HERE = re.compile(r"No module named ['\"]?pytest\b|\bpytest: (?:command )?not found")
 
 Emit = Callable[..., None]    # (job, kind, **data)
 
