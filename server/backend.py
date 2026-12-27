@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from governor import GOVERNOR
 from engine import engine_binary, moe_cache_mib, warm_up
 from sysinfo import footprint_gb, memory, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
@@ -104,6 +105,7 @@ class Backend:
             self._stop_locked()
 
     def _stop_locked(self) -> None:
+        GOVERNOR.stop()
         if self.proc and self.proc.poll() is None:
             os.killpg(self.proc.pid, signal.SIGTERM)
             try:
@@ -153,6 +155,7 @@ class Backend:
                         self.state = "warming"
                         log(f"{key} loaded in {time.time() - t0:.0f} s, warmed in {warm_up(BACKEND_PORT, key):.0f} s")
                     self.state = "ready"
+                    GOVERNOR.start(self.proc.pid)
                     log(f"{key} ready in {time.time() - t0:.0f} s")
                     return
                 time.sleep(1)

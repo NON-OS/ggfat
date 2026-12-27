@@ -114,7 +114,7 @@
           <div class="kv"><span>Memory it holds</span><b><span id="rss">--</span> GB</b></div>
           <button type="button" id="unload" class="ghost">Unload the model</button></div>
         <div class="stack">
-          <div class="box" id="powerStat" hidden><h3>Power <small id="powerProf">--</small></h3><div class="big" id="powerTxt">--</div><div class="meter"><i id="powerBar"></i></div><p id="powerSub">--</p></div>
+          <div class="box" id="powerStat" hidden><h3>Power <small id="powerProf">--</small></h3><div class="big" id="powerTxt">--</div><div class="meter"><i id="powerBar"></i></div><p id="powerSub">--</p><label class="toggle" title="The whole Mac, screen included. While it draws more, the model pauses for part of every half second. Same answers, slower.">Power limit <select id="wattLimit"><option value="0">None, full speed</option><option value="15">15 W</option><option value="12">12 W, cooler</option><option value="9">9 W, coolest</option></select></label></div>
           <div class="box"><h3>Tor</h3>
             <label class="toggle"><input type="checkbox" id="torOn"> Route the web through Tor</label>
             <label class="toggle" title="Nothing NØNOS LOCAL sends leaves this Mac except through Tor: links, the agent, model downloads, the engine build. If Tor is down, it waits instead of going direct."><input type="checkbox" id="torOnly"> Tor only, never direct</label>

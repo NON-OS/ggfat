@@ -12,6 +12,7 @@ from project import PROJECTS
 from backend import BACKEND, memory
 from chat_routes import ChatRoutes
 import chats
+import governor
 import power
 from chats import chat_vault
 from config import DEFAULT_MODEL, HOME, MODELS, SANDBOX, WEB, receipt, TOR_ONLY_FILE, tor_only
@@ -80,7 +81,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 "model": BACKEND.model, "state": BACKEND.state, "error": BACKEND.error,
                 "model_rss_gb": round(BACKEND.rss_gb(), 1), "tok_s": round(BACKEND.last_tok_s, 1),
                 "memory": memory(), "tor": TOR.status(), "sandbox": str(SANDBOX),
-                "chats_key": chats.STORE.key_where, "power": power.cached_status(),
+                "chats_key": chats.STORE.key_where, "power": power.cached_status(), "watt_limit": governor.limit(),
             })
         if path == "/api/models":
             out = {}
@@ -148,6 +149,12 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
             if path == "/api/load":
                 BACKEND.ensure(body["model"])
                 return self._json({"ok": True, "model": BACKEND.model})
+            if path == "/api/power":
+                try:
+                    governor.set_limit(int(body.get("watts") or 0))
+                except (TypeError, ValueError) as e:
+                    return self._json({"error": str(e)}, 400)
+                return self._json({"watts": governor.limit()})
             if path == "/api/unload":
                 BACKEND.stop()
                 return self._json({"ok": True})

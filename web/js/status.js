@@ -97,6 +97,7 @@ export async function poll() {
       $("#torIp").className = s.tor.ok && s.tor.is_tor ? "ok" : "bad";
     }
     paintPower(s.power);
+    if (document.activeElement !== $("#wattLimit")) $("#wattLimit").value = String(s.watt_limit || 0);
     const route = s.tor.enabled && s.tor.running ? "through Tor" : "direct, Tor is off";
     $("#cWebTxt").textContent = s.tor.enabled && s.tor.running ? "Read links via Tor" : "Read links, direct";
     $("#cWeb").parentElement.title = `Reads any link or domain you mention, ${route}. Sites see your IP when it is direct.`;
@@ -125,6 +126,11 @@ export async function torStatus() {
   if (!t.control_port && t.bootstrap == null) { $("#torBoot").textContent = "no control port"; $("#torBoot").className = "warn"; $("#torBoot").title = "Add ControlPort 9051 and CookieAuthentication 1 to torrc to see build progress and exit country"; }
   $("#torIso").className = t.isolation ? "ok" : "warn";
 }
+$("#wattLimit").onchange = async (e) => {
+  const answer = await api("/api/power", { watts: Number(e.target.value) });
+  if (answer.error) $("#powerSub").textContent = answer.error;
+  poll();
+};
 $("#unload").onclick = () => api("/api/unload", {});
 $("#torOn").onchange = (e) => api("/api/tor", { enabled: e.target.checked });
 $("#torOnly").onchange = (e) => api("/api/tor", { tor_only: e.target.checked }).then(poll);

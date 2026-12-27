@@ -21,6 +21,8 @@ The dashboard at `http://127.0.0.1:7777` is also an API. Requests must come from
 
 `POST /api/unload` frees the memory.
 
+`POST /api/power` `{"watts": 12}` keeps the whole machine under that draw while a model writes, by pausing the model for part of every half second. `0` takes the limit away. Refused on a machine that does not report its power draw.
+
 ## Chat
 
 `POST /api/chat` (stream)
