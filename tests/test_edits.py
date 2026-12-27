@@ -1,0 +1,43 @@
+"""The agent's edits: land despite wrong indentation, never guess, and report a file that no longer parses."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+from project_folder import ProjectFolder  # first: it points the server at throwaway folders
+import edits
+import nonos_local as nl
+import sandbox
+
+
+class Edits(ProjectFolder):
+    SRC = "class A:\n    def go(self):\n        x = 1\n        return x\n"
+
+    def test_wrong_indentation_lands_where_it_belongs(self):
+        out, line = edits.indent_match(self.SRC, "x = 1\nreturn x", "x = 2\nif x:\n    return x")
+        self.assertEqual(line, 3)
+        self.assertEqual(out, "class A:\n    def go(self):\n        x = 2\n        if x:\n            return x\n")
+
+    def test_never_guesses(self):
+        self.assertIsNone(edits.indent_match("  a\n  b\n  a\n", "a", "c"))                       # two places
+        self.assertIsNone(edits.indent_match(self.SRC, "x = 9", "x = 2"))                        # no place
+        self.assertIsNone(edits.indent_match(self.SRC, "\n\n", "x"))                             # nothing to look for
+        self.assertIsNone(edits.indent_match("if a:\n        b\n", "if a:\n    b", "if a:\n    c"))   # different shape
+        self.assertIsNone(edits.indent_match(self.SRC, "    x = 1", "y = 1"))                    # leaves its block
+
+    def test_a_missed_edit_shows_the_real_lines(self):
+        src = "a = 1\ntext = text.strip().replace(\",\", \"\")\nb = 2\n"
+        self.assertEqual(edits.closest(src, "text = text.strip().replace(',', '')\nb = 3"), 'text = text.strip().replace(",", "")\nb = 2')
+        self.assertEqual(edits.closest(src, "import socket"), "")
+
+    def test_a_broken_file_is_reported_at_once(self):
+        sandbox._LOCAL.root = self.dir
+        self.addCleanup(sandbox._LOCAL.__dict__.pop, "root", None)
+        self.assertIn("no longer parses", nl.run_tool("write_file", {"path": "a.py", "content": "def f(:\n"}))
+        self.assertNotIn("WARNING", nl.run_tool("write_file", {"path": "a.py", "content": self.SRC}))
+        self.assertIn("indentation adjusted", nl.run_tool("edit_file", {"path": "a.py", "old": "x = 1\nreturn x", "new": "return 1"}))
+        self.assertIn("no longer parses", nl.run_tool("write_file", {"path": "a.json", "content": "{,}"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

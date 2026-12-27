@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config import FORBIDDEN_CMD, SANDBOX
 from safety import FetchRefused, check_fetch_url
+import edits
 from sandbox import SHELL, _LOCAL, inside_sandbox, jailed, path_allowed, root
 from tor import TOR, tor_proxy_for
 
@@ -97,21 +98,30 @@ def run_tool(name: str, args: dict) -> str:
         path = inside_sandbox(args["path"])
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(args.get("content", ""))
-        return f"wrote {len(args.get('content', ''))} bytes to {path.relative_to(os.path.realpath(base))}"
+        return (f"wrote {len(args.get('content', ''))} bytes to {path.relative_to(os.path.realpath(base))}"
+                + edits.syntax_note(path, args.get("content", "")))
     if name == "edit_file":
         path = inside_sandbox(args["path"])
         text = path.read_text(errors="replace")
         old, new = args["old"], args.get("new", "")
         count = text.count(old)
         if count == 0:
+            near = edits.indent_match(text, old, new)
+            if near:                         # right lines, wrong indentation or trailing spaces: put them where they belong
+                path.write_text(near[0])
+                return (f"edited {path.relative_to(os.path.realpath(base))} at line {near[1]}, indentation adjusted to the file's"
+                        + edits.syntax_note(path, near[0]))
             if "[REDACTED" in old:
                 raise ValueError("old text includes a secret that was hidden from you; edit lines around it instead")
+            if like := edits.closest(text, old):
+                raise ValueError(f"old text not found. The closest lines in the file are, exactly:\n{like}\nCopy those into old and try again.")
             raise ValueError("old text not found; read_file the exact lines and copy them exactly, including indentation")
         if count > 1 and not args.get("all"):
             raise ValueError(f"old text appears {count} times; include more surrounding lines to make it unique, or pass \"all\": true")
-        path.write_text(text.replace(old, new) if args.get("all") else text.replace(old, new, 1))
+        after = text.replace(old, new) if args.get("all") else text.replace(old, new, 1)
+        path.write_text(after)
         line = text[: text.find(old)].count("\n") + 1
-        return f"edited {path.relative_to(os.path.realpath(base))} at line {line}: -{old.count(chr(10)) + 1} +{new.count(chr(10)) + 1} lines" + (f" ({count} places)" if count > 1 else "")
+        return f"edited {path.relative_to(os.path.realpath(base))} at line {line}: -{old.count(chr(10)) + 1} +{new.count(chr(10)) + 1} lines" + (f" ({count} places)" if count > 1 else "") + edits.syntax_note(path, after)
     if name == "search":
         pattern = args["pattern"]
         where = inside_sandbox(args.get("path", "."))
