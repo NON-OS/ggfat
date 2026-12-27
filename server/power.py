@@ -1,4 +1,4 @@
-"""Battery and power for NØNOS LOCAL, read without sudo.
+"""Battery and power for GGFAT, read without sudo.
 
 macOS publishes the battery controller's telemetry through IOKit (ioreg). SystemLoad is
 what the whole Mac draws right now in milliwatts, on battery and on the charger alike, so

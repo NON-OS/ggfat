@@ -1,4 +1,4 @@
-// NØNOS LOCAL dashboard entry point. Plain browser JavaScript modules: no framework, no CDN, no build step.
+// GGFAT dashboard entry point. Plain browser JavaScript modules: no framework, no CDN, no build step.
 // Everything the page needs is served by server/nonos_local.py from 127.0.0.1.
 // The panels register their own handlers when imported.
 import "./theme.js";

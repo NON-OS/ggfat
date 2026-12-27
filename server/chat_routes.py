@@ -50,7 +50,7 @@ class ChatRoutes:
             sources: list[dict] = []
             answer = ""
             label = MODELS.get(body.get("model", DEFAULT_MODEL), {}).get("label", "")
-            grounding = (f"You are {label}, running in NØNOS LOCAL. " if label else "") + CHAT_RULES
+            grounding = (f"You are {label}, running in GGFAT. " if label else "") + CHAT_RULES
             isolation = "nonos-chat-" + uuid.uuid4().hex[:12]       # own Tor circuit per chat request
             if body.get("web", True) and messages and messages[-1].get("role") == "user":
                 pages, failed = [], []

@@ -1,4 +1,4 @@
-"""`nonos-local fit`: can this machine run a model, and how fast at best. Asked before the download."""
+"""`ggfat fit`: can this machine run a model, and how fast at best. Asked before the download."""
 from __future__ import annotations
 
 import argparse
@@ -46,7 +46,7 @@ def _positive(text: str) -> float:
 
 
 def _arguments(argv: list[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="nonos-local fit", description="Can this machine run a model, and how fast "
+    parser = argparse.ArgumentParser(prog="ggfat fit", description="Can this machine run a model, and how fast "
                                      "at best? Reads only the file headers.")
     parser.add_argument("model", help="a Hugging Face repo (owner/name), or a .gguf file on this machine")
     parser.add_argument("file", nargs="?", help="which build in the repo; without it, the builds are listed")
@@ -67,7 +67,7 @@ def _answer(asked: argparse.Namespace) -> str:
         builds = sorted(list_builds(asked.model).items(), key=lambda build: build[1])
         if not builds:
             raise ValueError("it has no GGUF files")
-        return "\n".join([f"Builds in {asked.model}. Check one with: nonos-local fit {asked.model} FILE",
+        return "\n".join([f"Builds in {asked.model}. Check one with: ggfat fit {asked.model} FILE",
                           *(f"  {size / GB:7.1f} GB  {file}" for file, size in builds)])
     else:
         title, sources = asked.file.rpartition("/")[2], open_repo(asked.model, asked.file)

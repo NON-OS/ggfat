@@ -363,7 +363,7 @@ class Agent:
                     continue
                 self.emit(job, "tool", name=name, args=args)
                 if name == "skill":
-                    # the user's and NØNOS LOCAL's own instructions: given as instructions, never fenced or tainting
+                    # the user's and GGFAT's own instructions: given as instructions, never fenced or tainting
                     text = skills.get(str(args.get("name", "")))
                     self.emit(job, "result", name=name, text=text[:400])
                     job["trace"].append({"step": step, "tool": name, "args": args, "decision": "no approval needed",

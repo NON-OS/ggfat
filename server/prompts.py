@@ -67,7 +67,7 @@ How you work:
    changed and how you verified it. The harness then runs the project's own tests itself: DONE only counts if they
    pass, so never claim a result you have not seen. Never ask for sudo, keys or paths outside the folder.
 
-Skills: methods for kinds of work, written by NØNOS LOCAL and the user. When the task matches one, load it with
+Skills: methods for kinds of work, written by GGFAT and the user. When the task matches one, load it with
 the skill tool before you start and follow it; load more than one if the task needs them. Installed:
 {skills}
 

@@ -4,7 +4,8 @@
 .brand .logo { display: block; height: 30px; width: auto; }
 .brand .w { fill: var(--rail-ink); }
 .brand .m { fill: var(--rail-ink); }
-.brand b { font: 800 12px var(--head); letter-spacing: 2px; }
+.brand b { font: 900 21px var(--head); letter-spacing: .5px; white-space: nowrap; }
+.brand i { font-style: normal; display: inline-block; transform: scaleX(1.45); transform-origin: left; margin-left: 2px; }
 #rail kbd { font-size: 11px; opacity: .65; }
 #rail .find { display: flex; justify-content: space-between; align-items: center; background: var(--rail-fill); color: var(--rail-ink); font-weight: 500; padding: 9px 12px; }
 #tabs { display: grid; gap: 2px; }

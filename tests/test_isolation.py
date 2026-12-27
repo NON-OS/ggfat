@@ -1,4 +1,4 @@
-"""What a project's files, a model's reply or another program's page can make NØNOS LOCAL do: nothing outside its fences."""
+"""What a project's files, a model's reply or another program's page can make GGFAT do: nothing outside its fences."""
 import http.client
 import http.server
 import os

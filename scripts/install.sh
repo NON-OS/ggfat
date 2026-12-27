@@ -1,5 +1,5 @@
 #!/bin/bash
-# Install the runtimes NØNOS LOCAL needs, each from a source you can check.
+# Install the runtimes GGFAT needs, each from a source you can check.
 #
 #   - Python 3.12 and llama.cpp from Homebrew
 #   - LookAtMyQuant runtime pinned to an audited commit (see docs/SAFETY.md)
@@ -36,7 +36,7 @@ nc -z 127.0.0.1 9050 && say "Tor listening on 127.0.0.1:9050" || say "Tor not up
 
 say "Command on your PATH"
 mkdir -p "$HOME/.local/bin"
-ln -sf "$REPO/bin/nonos-local" "$HOME/.local/bin/nonos-local"
+for name in ggfat nonos-local; do ln -sf "$REPO/bin/$name" "$HOME/.local/bin/$name"; done   # the second is the old name
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *)
   echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.zshrc"
   say "added ~/.local/bin to PATH in ~/.zshrc (open a new terminal)";;
@@ -45,4 +45,4 @@ esac
 say "Safety tests"
 (cd "$REPO" && "$HOME_DIR/venv/bin/python" -m unittest discover -s tests) || die "safety tests failed; do not run the agent"
 
-say "Done. Next: scripts/get-models.sh, then: nonos-local"
+say "Done. Next: scripts/get-models.sh, then: ggfat"

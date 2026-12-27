@@ -1,4 +1,4 @@
-# Formal model of the NONOS Local safety policy
+# Formal model of the GGFAT safety policy
 
 This folder is a Lean 4 project. It states the agent's safety policy as
 small functions, proves properties of those functions, and builds an

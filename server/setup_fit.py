@@ -79,9 +79,9 @@ def plan(hw: dict, catalog: dict) -> dict:
 
     min_macos = catalog.get("min_macos", "14.0")
     if hw.get("os") != "Darwin":
-        out["refused"] = f"NØNOS LOCAL runs on macOS with Apple Silicon. This machine runs {hw.get('os') or 'something else'}."
+        out["refused"] = f"GGFAT runs on macOS with Apple Silicon. This machine runs {hw.get('os') or 'something else'}."
     elif not hw.get("apple_silicon"):
-        out["refused"] = "This is an Intel Mac. NØNOS LOCAL needs Apple Silicon (M1 or newer): the models run on its GPU and unified memory."
+        out["refused"] = "This is an Intel Mac. GGFAT needs Apple Silicon (M1 or newer): the models run on its GPU and unified memory."
     elif _version(hw.get("macos")) < _version(min_macos):
         out["refused"] = (f"macOS {hw.get('macos') or 'unknown'} is too old for current llama.cpp builds. "
                           f"Update to macOS {min_macos} or newer.")

@@ -218,7 +218,7 @@ function watch(id, t0, folder, live = true) {
   let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
   const bar = $("#agentBar");
   bar.hidden = false;
-  const title = (mark) => { if (live) document.title = mark ? `${mark} NØNOS LOCAL` : "NØNOS LOCAL"; };
+  const title = (mark) => { if (live) document.title = mark ? `${mark} GGFAT` : "GGFAT"; };
   const paint = (live = true) => {
     bar.innerHTML = `${live ? '<span class="pulse"></span>' : ""}<b>Step ${step || "–"}</b><span class="act">${esc(action)}</span>
       ${checked}<span>${edits} edits · ${runs} runs</span><span>${clock((performance.now() - t0) / 1000)}</span>`;
@@ -334,7 +334,7 @@ function watch(id, t0, folder, live = true) {
         addCard("note", `<div class="lbl">${x.before ? "Before the first change" : "Checking its work"}</div>running your project's own tests`);
         break;
       case "gate": {
-        const say = { pass: ["ok", "Tests pass", "NØNOS ran them itself"], fail: ["bad", "Tests fail", live ? "sent back to the agent to fix" : ""],
+        const say = { pass: ["ok", "Tests pass", "GGFAT ran them itself"], fail: ["bad", "Tests fail", live ? "sent back to the agent to fix" : ""],
           skipped: ["", "Not checked", "you approve every command in this task, so the tests were not run"],
           none: ["", "Not checked", "no tests found in this project"] }[x.verdict];
         showChecked(x.verdict, say[1], say[2]);

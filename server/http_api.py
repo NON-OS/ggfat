@@ -24,7 +24,7 @@ from v1 import V1Routes, v1_models
 
 def set_tor_only(on: bool) -> None:
     if on:
-        TOR_ONLY_FILE.write_text("Everything NØNOS LOCAL sends goes through Tor. Delete this file to allow direct.\n")
+        TOR_ONLY_FILE.write_text("Everything GGFAT sends goes through Tor. Delete this file to allow direct.\n")
         TOR.enabled = True
     else:
         TOR_ONLY_FILE.unlink(missing_ok=True)

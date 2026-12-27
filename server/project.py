@@ -99,7 +99,7 @@ class Projects:
         """The newest project, or None. One left open by a restart reads as stopped."""
         project = project_store.newest()
         if project and project["status"] in OPEN and project["id"] not in self._stops:
-            project.update(status="stopped", why="NØNOS LOCAL was restarted")
+            project.update(status="stopped", why="GGFAT was restarted")
         return project
 
     def _refuse_second(self) -> None:

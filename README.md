@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/banner.png" alt="NØNOS LOCAL" width="100%"></p>
+<p align="center"><img src="assets/banner.png" alt="GGFAT" width="100%"></p>
 
 <p align="center">
 <a href="https://github.com/NON-OS/nonos-local-ai/actions/workflows/ci.yml"><img src="https://github.com/NON-OS/nonos-local-ai/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
@@ -8,8 +8,13 @@
 </p>
 
 <p align="center">
-<b>Your own AI, on your own machine, answering to nobody.</b><br>
-Models bigger than your memory, picked to fit what you have, and an agent that is only done when your tests pass.
+<b>Fat models. Thin laptops.</b><br>
+Runs AI models bigger than your memory, with a coding agent that is only done when your tests pass.<br>
+On your machine. No cloud, no account, no bill.
+</p>
+
+<p align="center">
+<a href="#pick-by-your-memory">Pick a model</a> · <a href="#how-fast">Speed</a> · <a href="#install">Install</a> · <a href="docs/SAFETY.md">Safety</a> · <a href="#honest-limits">Honest limits</a>
 </p>
 
 <p align="center"><img src="assets/agent.png" alt="The agent page: sessions on the left, the steps in the middle, milestones, tests and changed files on the right" width="100%"></p>
@@ -41,17 +46,19 @@ One machine is measured so far, a fanless MacBook Air M5 with 24 GB. More memory
 
 DeepSeek V4.1-Flash has no measured speed yet. Logs and scripts are in [bench/](bench/). [How it works](#the-nønos-engine-a-180b-model-on-a-24-gb-mac), [what it cannot do](#honest-limits).
 
+## Start
+
 ```bash
 git clone https://github.com/NON-OS/nonos-local-ai.git
 cd nonos-local-ai
 scripts/install.sh        # runtimes, Tor, safety tests
 scripts/setup.sh          # reads your Mac, shows what fits, downloads on your yes
-nonos-local               # opens http://127.0.0.1:7777
+ggfat                     # opens http://127.0.0.1:7777
 ```
 
 ## What you get
 
-**An agent for real projects.** It maps your code, looks up who uses a function before changing it, and works in small steps you can watch. When it says it is done, NØNOS runs your project's own tests and sends it back if they fail. One click undoes a change.
+**An agent for real projects.** It maps your code, looks up who uses a function before changing it, and works in small steps you can watch. When it says it is done, GGFAT runs your project's own tests and sends it back if they fail. One click undoes a change.
 
 **Big projects.** Give it a goal too big for one sitting. It splits the goal into milestones, starts each with an empty conversation, and goes on only when the tests pass. Stop it, restart the machine, carry on.
 
@@ -67,7 +74,7 @@ nonos-local               # opens http://127.0.0.1:7777
 
 **Also in the box.** Council mode, where one model drafts and a stronger one checks. Encrypted chat history. Tor for what goes online, with a lock that lets nothing go direct. Defences against instructions hidden in files and web pages: taint tracking, masked secrets, checked web addresses. Signed receipts of what the agent did.
 
-> NØNOS LOCAL is a free tool from the NØNOS team, not NØNOS itself. NØNOS is our own operating system. We made this one so anyone can feel the difference today between AI under your rules and AI under someone else's.
+> **Why the name?** GGUF is the file format local models come in. Ours are the fat ones. GGFAT is a free tool made by the NØNOS team, who build an operating system of their own. The engine inside is the NØNOS engine; the command used to be `nonos-local`, and that still works.
 
 ## Where it runs
 
@@ -264,7 +271,7 @@ What did not help, so it is not in the patch:
 **Will it fit?** Ask before you download. This reads only the file's header, a few MB:
 
 ```bash
-nonos-local fit AtomicChat/DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-GGUF
+ggfat fit AtomicChat/DeepSeek-V4.1-Flash-1214-Uncensored-GSQ-RCO-GGUF
 ```
 
 It lists the builds; add a file name to see how much stays in RAM, how much streams from your SSD, and the speed nobody can beat on your machine. `--ram 64 --ssd 7` plans for another one.
@@ -387,7 +394,7 @@ The agent can run shell commands and read untrusted text, so it is fenced in lay
 6. **Exfiltration guard.** Web fetches to private addresses, or carrying long encoded strings or text the agent read from your files, are refused.
 7. **Proofs.** [formal/](formal/) proves the path, approval and network rules in Lean 4 and checks them against the Python on thousands of cases. The proofs cover a model of the policy; [formal/README.md](formal/README.md) says exactly what is trusted.
 
-The dashboard refuses any request whose Host or Origin is not `127.0.0.1` or `localhost`, so a web page you visit cannot drive it. `nonos-local test` runs the 150 tests, including an attack suite built on a poisoned repository.
+The dashboard refuses any request whose Host or Origin is not `127.0.0.1` or `localhost`, so a web page you visit cannot drive it. `ggfat test` runs all the tests, including an attack suite built on a poisoned repository.
 
 Model files: only `.safetensors`, `.gguf` and raw tables that are memory-mapped, never pickles. `get-models.sh` deletes anything that could carry code.
 

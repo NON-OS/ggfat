@@ -111,7 +111,7 @@ scripts/get-models.sh
 scripts/get-models.sh deepseek
 
 # 5. Go
-nonos-local
+ggfat
 ```
 
 Everything lives in `~/local-ai`: the Python environment, the models, the agent's workspace and the logs. Set `NONOS_LOCAL_HOME` to put it somewhere else.
@@ -173,7 +173,7 @@ OPENAI_API_BASE=http://127.0.0.1:8801/v1 OPENAI_API_KEY=local \
 |---|---|
 | Mac slows to a crawl | Weights plus context too close to total RAM. Use a smaller model or close apps. |
 | Model stuck on loading | Read `~/local-ai/backend.log`. Usually a missing file: rerun `get-models.sh` for that model. |
-| `couldn't bind ... port 8801` | Another backend is still running: `nonos-local stop`, then start again. |
+| `couldn't bind ... port 8801` | Another backend is still running: `ggfat stop`, then start again. |
 | Tor shows not running | `brew services start tor`, wait ten seconds, press check exit. |
 | HTTP 429 while downloading over Tor | Hugging Face rate-limits Tor exits. Retry later, or download without `--tor`. |
 | Agent says a path is protected | It tried to leave the workspace or touch a private folder. That is the sandbox doing its job. |

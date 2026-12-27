@@ -1,4 +1,4 @@
-"""First-run setup for NØNOS LOCAL: look at the Mac, pick the models that fit.
+"""First-run setup for GGFAT: look at the Mac, pick the models that fit.
 
     python server/setup_plan.py detect     what this machine is
     python server/setup_plan.py plan       which models fit, and why

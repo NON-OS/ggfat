@@ -28,7 +28,7 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("NONOS_LOCAL_PORT", "7777"))
 BACKEND_PORT = int(os.environ.get("NONOS_LOCAL_BACKEND_PORT", "8801"))
 SANDBOX = Path(os.environ.get("NONOS_LOCAL_SANDBOX", HOME / "workspace")).resolve()
-# "Tor only": nothing NØNOS LOCAL sends may leave this Mac except through Tor, and the Tor
+# "Tor only": nothing GGFAT sends may leave this Mac except through Tor, and the Tor
 # switch stays on. Kept as a file so the download and build scripts honour it too.
 TOR_ONLY_FILE = HOME / "tor-only"
 

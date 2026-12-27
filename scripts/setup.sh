@@ -123,4 +123,4 @@ reg=("${PLAN[@]}" register)
 "${reg[@]}" "${id_list[@]}" | sed 's/^/    /'
 
 if [ $dry = 1 ]; then say "Dry run done. Nothing was downloaded or written."
-else say "Done. Start it with: nonos-local"; fi
+else say "Done. Start it with: ggfat"; fi

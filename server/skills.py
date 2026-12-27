@@ -5,7 +5,7 @@ method itself. The agent's system prompt lists only the names and those lines; t
 with the skill tool when the task calls for it, so a long method costs context only in the jobs that use it.
 
 Built-in skills ship in server/skills/. The user's own go in ~/local-ai/skills/<name>/SKILL.md and replace a
-built-in skill of the same name. Skills are the user's and NØNOS LOCAL's own instructions, so their text is
+built-in skill of the same name. Skills are the user's and GGFAT's own instructions, so their text is
 given to the model as instructions, not fenced as untrusted data like a web page or a file in the project."""
 from __future__ import annotations
 

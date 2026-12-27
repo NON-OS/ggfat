@@ -140,7 +140,7 @@ def seatbelt_profile(net: str = "off", folder: Path | None = None, history: Path
     """macOS kernel sandbox for agent commands: writes only inside the work
     folder (plus temp dirs compilers need), no reads of keys or private
     folders, and no network. net="tor" opens exactly one hole: the local
-    Tor SOCKS port. There is never direct outbound access. `history` is the undo history, for NØNOS LOCAL's own git
+    Tor SOCKS port. There is never direct outbound access. `history` is the undo history, for GGFAT's own git
     only: agent commands can neither read nor write it."""
     def q(p) -> str:
         return '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'

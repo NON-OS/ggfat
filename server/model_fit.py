@@ -79,7 +79,7 @@ def predict(model: dict, machine: dict) -> dict:
 
 
 def report(title: str, model: dict, fit: dict) -> str:
-    """The answer as printed by `nonos-local fit`."""
+    """The answer as printed by `ggfat fit`."""
     lines = [f"{title}: {model['total_gb']:.1f} GB on disk", f"  always in RAM   {model['dense_gb']:.1f} GB"]
     if model["tables_gb"]:
         lines.append(f"  lookup tables   {model['tables_gb']:.1f} GB, stay on the SSD")

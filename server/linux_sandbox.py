@@ -18,7 +18,7 @@ TOOLCHAINS = (".cargo/bin", ".rustup", ".local/bin", ".local/lib", ".local/share
 def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, workspace: Path, *,
                history: Path | None = None) -> list[str]:
     """cmd wrapped so that it can write only `folder` and see none of `hidden`. `history` is the undo history, which only
-    NØNOS LOCAL's own git may write."""
+    GGFAT's own git may write."""
     bw = shutil.which("bwrap")
     if not bw:
         raise PermissionError("agent commands need bubblewrap on Linux: install the package named bubblewrap")

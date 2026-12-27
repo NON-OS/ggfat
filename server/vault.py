@@ -31,7 +31,7 @@ def _keychain_get() -> bytes | None:
 
 def _keychain_put(key: bytes) -> bool:
     # `security -i` reads the command from stdin, so the key never appears in the process list.
-    cmd = f"add-generic-password -U -s {SERVICE} -a {ACCOUNT} -l \"NØNOS LOCAL chat history\" -w {key.hex()}\n"
+    cmd = f"add-generic-password -U -s {SERVICE} -a {ACCOUNT} -l \"GGFAT chat history\" -w {key.hex()}\n"
     r = subprocess.run(["security", "-i"], input=cmd, capture_output=True, text=True, timeout=20)
     return r.returncode == 0 and _keychain_get() == key
 

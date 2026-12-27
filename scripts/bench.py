@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible speed bench for NØNOS LOCAL.
+"""Reproducible speed bench for GGFAT.
 
 Starts its own llama-server on a spare port with the flags you give, runs three
 workloads and prints what llama-server itself measured (no wall-clock guessing):

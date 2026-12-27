@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NONOS Local: a private AI dashboard for one Mac.
+"""GGFAT: a private AI dashboard for one Mac.
 
 One process serves the dashboard on 127.0.0.1, starts and stops one model
 backend at a time (24 GB holds one big model, not two), streams chat, runs a
@@ -110,7 +110,7 @@ def main() -> None:
     threading.Thread(target=battery_watch, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
-    log(f"NONOS Local on http://{HOST}:{PORT}  (models in {HOME}, sandbox {SANDBOX})")
+    log(f"GGFAT on http://{HOST}:{PORT}  (models in {HOME}, sandbox {SANDBOX})")
     if FINGERPRINTS:
         FINGERPRINTS.warm([model_dir(k) for k in MODELS])   # hash the weights once, in the background
         log(f"receipts on, device key {SIGNER.pub_hex[:16]}…")

@@ -1,4 +1,4 @@
-/* NØNOS LOCAL: colours, type and controls. Four themes share every rule; only the variables change. */
+/* GGFAT: colours, type and controls. Four themes share every rule; only the variables change. */
 @font-face { font-family: "Orbitron"; src: url(../fonts/Orbitron.ttf) format("truetype"); font-weight: 400 900; font-display: swap; }
 
 :root {
