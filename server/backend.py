@@ -58,6 +58,8 @@ class Backend:
         self.state = "idle"  # idle, loading, ready, error
         self.error = ""
         self.last_tok_s = 0.0
+        self.last_net: dict | None = None
+        self.cut = False             # the last reply ended at its token limit, not where the model meant to stop
         self.holds_agent = False     # the conversation in the model is the agent's, not a chat
 
     def command(self, key: str) -> list[str]:
@@ -223,7 +225,7 @@ class Backend:
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
                                      data=body, headers={"content-type": "application/json"})
         t0, n, measured = time.time(), 0, 0.0
-        self.last_net = None
+        self.last_net, self.cut = None, False
         calls: dict[int, dict] = {}
         try:
             resp = open_local(req, timeout=1800)
@@ -256,9 +258,11 @@ class Backend:
                     # llama-server's own count: writing speed, without the time spent reading the prompt
                     measured = obj["timings"]["predicted_per_second"]
                 try:
-                    delta = obj["choices"][0].get("delta", {})
+                    choice = obj["choices"][0]
                 except (KeyError, IndexError):
                     continue
+                self.cut = self.cut or choice.get("finish_reason") == "length"
+                delta = choice.get("delta") or {}
                 if n == 1 and receipt and self.proc:
                     # evidence for the receipt: the sockets the model process holds mid-answer
                     self.last_net = receipt.sockets_of_group(self.proc.pid)

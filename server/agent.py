@@ -19,8 +19,8 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, GATE_BEFORE, GATE_FAILED, KEEP_GOING, LAST_STEPS, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, REVIEW,
-                     SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
+from prompts import (AGENT_SYSTEM, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, KEEP_GOING, LAST_STEPS, NO_REPORT, NUDGE,
+                     OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, jail_description, project_folder
@@ -30,6 +30,15 @@ from tools import run_tool
 
 
 HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks before going on
+
+
+def read_arguments(text: str) -> tuple[dict, str]:
+    """A tool call's arguments, and why they cannot be used, or an empty string."""
+    try:
+        args = json.loads(text or "{}")
+    except ValueError as e:
+        return {}, str(e)
+    return (args, "") if isinstance(args, dict) else ({}, "it is not an object")
 
 
 def followup(task: str, prior: dict | None) -> str:
@@ -327,9 +336,12 @@ class Agent:
                 if calls:
                     c0 = calls[0]
                     c0["id"] = c0["id"] or f"call_{step}"
+                    args, refused = read_arguments(c0["arguments"])
+                    # the server parses every call in the conversation again: one it cannot read makes it refuse all
+                    # later requests, so a broken call is kept without its arguments
                     msgs.append({"role": "assistant", "content": reply,
                                  "tool_calls": [{"id": c0["id"], "type": "function",
-                                                 "function": {"name": c0["name"], "arguments": c0["arguments"]}}]})
+                                                 "function": {"name": c0["name"], "arguments": "{}" if refused else c0["arguments"]}}]})
                 else:
                     msgs.append({"role": "assistant", "content": reply})
                 if not calls:
@@ -350,15 +362,16 @@ class Agent:
                         self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() or NO_REPORT)
                         break
                     nudges += 1
-                    msgs.append({"role": "user", "content": NUDGE})
+                    msgs.append({"role": "user", "content": CUT_OFF if BACKEND.cut else NUDGE})
                     continue
                 name = c0["name"]
-                try:
-                    args = json.loads(c0["arguments"] or "{}")
-                except ValueError as e:
-                    msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": f"ERROR: arguments are not valid JSON ({e})."})
+                if refused:
+                    told = CUT_OFF if BACKEND.cut else BAD_ARGUMENTS.format(why=refused)
+                    log(f"agent {job['id']}: step {step}, {name} not run: {'cut off' if BACKEND.cut else refused}")
+                    self.emit(job, "result", name=name, text=told)
+                    msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": told})
                     continue
-                if name not in offered or not isinstance(args, dict):
+                if name not in offered:
                     msgs.append({"role": "tool", "tool_call_id": c0["id"],
                                  "content": f"ERROR: there is no such tool. The tools are: {', '.join(sorted(offered))}."})
                     continue

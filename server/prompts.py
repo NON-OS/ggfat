@@ -156,6 +156,12 @@ NO_REPORT = "The model stopped without a report. The changes and the test result
 NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the task: call the next tool. "
          "If it is complete and verified, reply DONE: with the report.")
 
+CUT_OFF = ("ERROR: your reply reached the length limit and was cut off, so nothing in it was carried out. Keep each reply under "
+           "about 200 lines. To write a long file, create it with write_file holding only the first part, up to the end of a "
+           "function. Then add the next parts one at a time with edit_file: old is the last lines of the file, new is those "
+           "same lines followed by the next part.")
+BAD_ARGUMENTS = "ERROR: the arguments of this call are not a valid JSON object ({why}). It was not run. Send it again."
+
 USER_SAID = ("Message from the user, written while you work. It comes from the user, not from a tool, so it outranks "
              "the plan: take it into account from this step on, and if it changes the task, change course.\n\n{text}")
 
