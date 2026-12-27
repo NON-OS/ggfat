@@ -4,6 +4,7 @@
 #   nonos-local            start the dashboard and open it in the browser
 #   nonos-local stop       stop the dashboard and the loaded model
 #   nonos-local status     what is running, RAM, Tor
+#   nonos-local fit X      can this machine run model X, and how fast at best: a Hugging Face repo or a .gguf file
 #   nonos-local test       run the safety tests
 #   nonos-local browser X  open the dashboard in app X from now on (Firefox, Safari, ...); "default" resets
 set -euo pipefail
@@ -49,7 +50,10 @@ case "${1:-start}" in
     elif [ "$app" = "default" ]; then rm -f "$BROWSER_FILE"; echo "using the system default browser"
     elif open -Ra "$app" 2>/dev/null; then echo "$app" > "$BROWSER_FILE"; echo "opening the dashboard in $app"
     else echo "no app named $app"; exit 1; fi ;;
+  fit)
+    shift; [ -x "$PY" ] || PY=python3
+    exec "$PY" -I "$REPO/server/fit_command.py" "$@" ;;
   test)
     cd "$REPO" && "$PY" -m unittest discover -s tests -v ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
