@@ -57,8 +57,8 @@ export function paintPower(pw) {
   const b = pw && pw.battery;
   $("#powerStat").hidden = !b;
   if (!b) return;
-  const heat = pw.thermal_name ? ` // ${pw.thermal_name.toUpperCase()}` : "";
-  $("#powerProf").textContent = ({ plugged: "CHARGER", battery: "BATTERY", saver: "SAVER" }[pw.profile] || "--") + heat;
+  const heat = pw.thermal_name ? `, ${pw.thermal_name}` : "";
+  $("#powerProf").textContent = ({ plugged: "charger", battery: "battery", saver: "saver" }[pw.profile] || "--") + heat;
   $("#powerProf").dataset.heat = pw.thermal ?? "";
   $("#powerTxt").innerHTML = unit(b.percent ?? "--", "%") + (b.watts ? ` <small>${b.watts} W</small>` : "");
   $("#powerBar").style.width = (b.percent || 0) + "%";
@@ -76,33 +76,32 @@ export async function poll() {
     const s = await api("/api/status");
     const pct = Math.min(100, (s.memory.used_gb / s.memory.total_gb) * 100);
     $("#ramBar").style.width = pct + "%";
-    $("#ramTxt").innerHTML = unit(`${s.memory.used_gb} / ${s.memory.total_gb}`, "GB");
+    $("#ramTxt").innerHTML = `${s.memory.used_gb} of ${s.memory.total_gb} GB`;
     $("#rss").textContent = s.model_rss_gb ? s.model_rss_gb : "--";
     $("#toks").textContent = s.tok_s ? s.tok_s : "--";
     $("#state").textContent = s.model ? `${s.model} · ${s.state}` : "idle";
     $("#state").className = { ready: "ok", error: "bad", loading: "warn", warming: "warn" }[s.state] || "";
     $("#sandbox").textContent = s.sandbox.replace(/^\/Users\/[^/]+/, "~");
-    $("#aFolder").placeholder = "empty = a new folder for this task";
+    $("#aFolder").placeholder = "Project folder, or empty for a new one";
     $("#sandbox").title = s.sandbox;
-    $("#footState").textContent = `127.0.0.1 // ${s.model ? s.model.toUpperCase() + " " + s.state.toUpperCase() : "NO MODEL LOADED"}`;
+    $("#footState").textContent = s.model ? `${state.models[s.model]?.label || s.model}${s.state === "ready" ? "" : `, ${s.state}`}` : "No model loaded";
 
     $("#torOn").checked = s.tor.enabled;
     $("#torOn").disabled = !!s.tor.tor_only;
     $("#torOnly").checked = !!s.tor.tor_only;
     $("#torRun").textContent = s.tor.running ? "running" : "not running";
     $("#torRun").className = s.tor.running ? "ok" : "bad";
-    $("#torBadge").textContent = !s.tor.running ? "OFF" : s.tor.enabled ? "ON" : "STANDBY";
-    $("#torBadge").className = "badge" + (s.tor.running && s.tor.enabled ? "" : " next");
+    $("#torBadge").textContent = !s.tor.running ? "Tor off" : s.tor.enabled ? "Tor on" : "Tor standby";
     if (s.tor.at && !torDetail) {
       $("#torIp").textContent = s.tor.ok ? `${s.tor.ip}${s.tor.is_tor ? "" : " NOT TOR"}` : "check failed";
       $("#torIp").className = s.tor.ok && s.tor.is_tor ? "ok" : "bad";
     }
     paintPower(s.power);
     const route = s.tor.enabled && s.tor.running ? "through Tor" : "direct, Tor is off";
-    $("#cWebTxt").textContent = s.tor.enabled && s.tor.running ? "read links · tor" : "read links · direct";
+    $("#cWebTxt").textContent = s.tor.enabled && s.tor.running ? "Read links via Tor" : "Read links, direct";
     $("#cWeb").parentElement.title = `Reads any link or domain you mention, ${route}. Sites see your IP when it is direct.`;
     const hb = $("#histBadge");
-    if (hb && s.chats_key === "file") { hb.textContent = "KEY IN A FILE"; hb.title = "The Keychain refused the key, so it is in ~/local-ai/chats.key. Chats are encrypted, but the key sits next to them."; }
+    if (hb && s.chats_key === "file") { hb.textContent = "Encrypted, but the key is in a file"; hb.title = "The Keychain refused the key, so it is in ~/local-ai/chats.key. Chats are encrypted, but the key sits next to them."; }
     paintModels(s);
   } catch {
     $("#state").textContent = "dashboard offline";

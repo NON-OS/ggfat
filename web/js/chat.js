@@ -10,17 +10,18 @@ export const SUGGESTIONS = [
   "Read nonos.software and tell me what it is",
   "Roast my monthly AI subscriptions",
 ];
+const modelName = (key) => state.models[key]?.label || key || "AI";
 export function bubble(role, html, label) {
   $(".empty", $("#log"))?.remove();
   const d = document.createElement("div");
   d.className = "msg " + role;
   d.innerHTML = `<div class="who"><span>${esc(label)}</span><span class="stamp">${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>${
-    role === "ai" ? '<button class="copy" type="button">copy</button>' : ""
+    role === "ai" ? '<button class="copy" type="button">Copy</button>' : ""
   }</div><div class="body">${html}</div>`;
   $(".copy", d)?.addEventListener("click", (e) => {
     navigator.clipboard.writeText(d.dataset.raw || $(".body", d).innerText);
-    e.target.textContent = "copied";
-    setTimeout(() => (e.target.textContent = "copy"), 1200);
+    e.target.textContent = "Copied";
+    setTimeout(() => (e.target.textContent = "Copy"), 1200);
   });
   $("#log").appendChild(d);
   $("#log").scrollTop = $("#log").scrollHeight;
@@ -30,14 +31,14 @@ export function renderChat() {
   const log = $("#log");
   log.innerHTML = "";
   if (!state.chat.length) {
-    log.innerHTML = `<div class="empty"><h2>Your AI.<br>Your machine.</h2>
+    log.innerHTML = `<div class="hero empty"><h1>Your AI.<br>Your machine.</h1>
       <p>Nothing you type here leaves this Mac. Ask anything.</p>
-      <div class="sugg">${SUGGESTIONS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div></div>`;
-    $$(".sugg button", log).forEach((b) => (b.onclick = () => { $("#chatIn").value = b.textContent; $("#chatIn").focus(); }));
+      <div class="starters">${SUGGESTIONS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div></div>`;
+    $$(".starters button", log).forEach((b) => (b.onclick = () => { $("#chatIn").value = b.textContent; $("#chatIn").focus(); }));
     return;
   }
   for (const m of state.chat) {
-    const d = bubble(m.role === "user" ? "user" : "ai", md(m.content), m.role === "user" ? "YOU" : (m.model || "AI").toUpperCase());
+    const d = bubble(m.role === "user" ? "user" : "ai", md(m.content), m.role === "user" ? "You" : modelName(m.model));
     d.dataset.raw = m.content;
   }
 }
@@ -53,7 +54,7 @@ export async function saveChat() {
 }
 export async function loadHistory() {
   const r = await api("/api/chats").catch(() => null);
-  if (!r || r.missing) return ($(".history").hidden = true);
+  if (!r || r.missing) return ($("#chatHistory").hidden = true);
   state.chats = r.chats;
   renderHistory();
 }
@@ -67,7 +68,7 @@ export function renderHistory() {
   const q = $("#histFind").value.trim().toLowerCase();
   const list = state.chats.filter((c) => !q || c.title.toLowerCase().includes(q));
   const ul = $("#histList");
-  ul.innerHTML = list.length ? "" : `<li class="none">${q ? "no match" : "nothing saved yet"}</li>`;
+  ul.innerHTML = list.length ? "" : `<li class="none">${q ? "No match" : "Nothing saved yet"}</li>`;
   for (const c of list) {
     const li = document.createElement("li");
     li.className = c.id === state.chatId ? "on" : "";
@@ -136,10 +137,10 @@ $("#chatForm").onsubmit = async (e) => {
   $("#chatIn").value = "";
   $("#chatStop").hidden = false;
   state.chat.push({ role: "user", content: text });
-  bubble("user", md(text), "YOU");
+  bubble("user", md(text), "You");
 
   const model = state.current;
-  const d = bubble("ai", "", model.toUpperCase());
+  const d = bubble("ai", "", modelName(model));
   const body = $(".body", d);
   d.classList.add("streaming");
   let answer = "", think = "", thinkEl = null, srcEl = null, n = 0, t0 = 0;
@@ -164,7 +165,7 @@ $("#chatForm").onsubmit = async (e) => {
         thinkEl = document.createElement("details");
         thinkEl.className = "think";
         thinkEl.open = true;
-        thinkEl.innerHTML = "<summary>REASONING</summary><div></div>";
+        thinkEl.innerHTML = "<summary>Reasoning</summary><div></div>";
         d.insertBefore(thinkEl, body);
       }
       const box = $("div", thinkEl);

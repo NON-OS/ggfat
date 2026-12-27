@@ -1,0 +1,72 @@
+/* NØNOS LOCAL: colours, type and controls. Four themes share every rule; only the variables change. */
+@font-face { font-family: "Orbitron"; src: url(../fonts/Orbitron.ttf) format("truetype"); font-weight: 400 900; font-display: swap; }
+
+:root {
+  --head: "Orbitron", "Arial Black", sans-serif;
+  --body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --round: 14px;
+}
+:root, :root[data-theme="rosa"] {
+  color-scheme: light;
+  --rail: #ff4fc8; --rail-ink: #14000d; --rail-soft: rgba(20,0,13,.72); --rail-fill: rgba(255,255,255,.26); --rail-on: #14000d; --rail-on-ink: #fff;
+  --bg: #fff8fc; --card: #fff; --ink: #1c0a15; --ink2: #6f5866; --line: #f2d9e8; --fill: #fdeaf5;
+  --accent: #d4189a; --accent-ink: #fff; --code: #1c0a15; --code-ink: #ffe9f7;
+  --add: #0b6b3a; --add-bg: #e2f6ea; --del: #a3203a; --del-bg: #fde6ea;
+}
+:root[data-theme="white"] {
+  color-scheme: light;
+  --rail: #f4f3f1; --rail-ink: #141414; --rail-soft: #66625f; --rail-fill: #e8e6e2; --rail-on: #141414; --rail-on-ink: #fff;
+  --bg: #fff; --card: #fff; --ink: #141414; --ink2: #66625f; --line: #e6e3df; --fill: #f5f4f2;
+}
+:root[data-theme="dark"], :root[data-theme="black"] {
+  color-scheme: dark;
+  --rail: #1b151b; --rail-ink: #f7eef4; --rail-soft: #b3a2ae; --rail-fill: #2b222a; --rail-on: #ff4fc8; --rail-on-ink: #14000d;
+  --bg: #131013; --card: #1d181d; --ink: #f7eef4; --ink2: #b3a2ae; --line: #352b34; --fill: #241d23;
+  --accent: #ff4fc8; --accent-ink: #14000d; --code: #0c090c; --code-ink: #f7e3f0;
+  --add: #7ee2a8; --add-bg: #14301f; --del: #ff9aab; --del-bg: #3a171f;
+}
+:root[data-theme="black"] { --rail: #000; --bg: #000; --card: #0d090c; --rail-fill: #1f1019; --fill: #170d13; --line: #351d2b; --ink: #ffc4ea; --rail-ink: #ff4fc8; }
+
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); display: grid; grid-template-columns: 272px minmax(0, 1fr); overflow: hidden; -webkit-font-smoothing: antialiased; }
+main { min-height: 0; display: flex; }
+.tab { display: none; flex: 1; min-height: 0; }
+.tab.on { display: flex; }
+h1, h2, h3, p, ul { margin: 0; }
+h1 { font: 800 34px/1.1 var(--head); }
+h3 { font-size: 15px; font-weight: 650; }
+h3 small { font-weight: 400; color: var(--ink2); margin-left: 6px; }
+code, pre, kbd { font-family: var(--mono); }
+.dim, .fine, .status { color: var(--ink2); }
+.fine { font-size: 13px; line-height: 1.45; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-thumb { background: var(--line); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+
+button, .chip, select, input, textarea { font: inherit; color: inherit; }
+button { font-weight: 600; font-size: 14px; border: 0; border-radius: 10px; padding: 8px 16px; background: var(--accent); color: var(--accent-ink); cursor: pointer; transition: filter .12s, background .12s; }
+button:hover { filter: brightness(1.08); }
+button.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+button.ghost:hover { background: var(--fill); filter: none; }
+button.danger { background: var(--del-bg); color: var(--del); }
+button:disabled { opacity: .45; cursor: default; }
+:is(button, input, select, textarea, summary, a):focus-visible, .chip:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, select, textarea { background: transparent; border: 1px solid var(--line); border-radius: 9px; padding: 6px 10px; }
+input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+::placeholder { color: var(--ink2); opacity: .85; }
+select { max-width: 210px; font-size: 13px; }
+select option { background: var(--card); color: var(--ink); }
+
+.chip { display: inline-flex; align-items: center; font-size: 13px; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--line); color: var(--ink2); cursor: pointer; user-select: none; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip em { font-style: normal; }
+.chip:hover { background: var(--fill); }
+.chip:has(:checked) { background: var(--fill); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+.meter { display: block; height: 6px; border-radius: 9px; background: var(--fill); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .4s; }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: var(--round); padding: 18px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -4,6 +4,7 @@
 import "./theme.js";
 import "./council.js";
 import "./agent.js";
+import "./palette.js";
 import { loadHistory, migrateOldChat, openChat, renderChat, startNewChat } from "./chat.js";
 import { state } from "./dom.js";
 import { loadModels, poll, torStatus } from "./status.js";

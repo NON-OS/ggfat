@@ -9,6 +9,8 @@ let all = [];
 let open = () => {};
 
 export function onOpenSession(fn) { open = fn; }
+export const sessions = () => all;
+export const openSession = (s) => open(s);
 export async function loadSessions() {
   try {
     const answer = await api("/api/agent/sessions");
@@ -27,7 +29,7 @@ function render() {
     ? rows.map((s) => `<li><button type="button" data-id="${esc(s.id)}" class="${s.id === state.lastJob ? "on" : ""}" title="${esc(s.task)}">
         <span class="t">${esc(s.task)}</span>
         <span class="m"><i class="st ${esc(s.status)}">${LABEL[s.status] || esc(s.status)}</i><span>${esc(project(s.folder))}</span><span>${ago(s.started)}</span></span></button></li>`).join("")
-    : `<li class="none">${all.length ? "no match" : "your tasks will be listed here"}</li>`;
+    : `<li class="none">${all.length ? "No match" : "Your tasks will be listed here"}</li>`;
   $$("#sessList button").forEach((b) => (b.onclick = () => open(all.find((s) => s.id === b.dataset.id))));
 }
 $("#sessFind").addEventListener("input", render);

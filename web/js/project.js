@@ -4,8 +4,8 @@ import { $, state } from "./dom.js";
 import { esc } from "./markdown.js";
 
 const POLL_MS = 2000;
-const MARK = { open: "□", running: "▶", done: "✓", untested: "✓", failed: "✕", stopped: "■" };
-const SAY = { planning: "PLANNING", running: "RUNNING", done: "DONE", failed: "STUCK", stopped: "STOPPED" };
+const MARK = { open: "", running: "•", done: "✓", untested: "✓", failed: "✕", stopped: "■" };
+const SAY = { planning: "planning", running: "running", done: "done", failed: "stuck", stopped: "stopped" };
 let shown = null;
 let timer = 0;
 let follow = () => {};
@@ -18,13 +18,13 @@ function render() {
   pin.hidden = !shown;
   if (!shown) return;
   const stones = shown.milestones, n = stones.filter((m) => m.status === "done" || m.status === "untested").length;
-  $("summary", pin).innerHTML = `PROJECT <b>${stones.length ? `${n} / ${stones.length}` : ""}</b> ${SAY[shown.status]}`;
+  $("summary", pin).innerHTML = `Project <b>${stones.length ? `${n} / ${stones.length}` : ""}</b> ${SAY[shown.status]}`;
   $(".stones", pin).innerHTML = `<p>${esc(shown.goal)}</p>`
     + (shown.why ? `<p class="why">${esc(shown.why)}</p>` : "")
-    + stones.map((m) => `<div class="stone ${esc(m.status)}" title="${esc(m.check)}"><i>${MARK[m.status]}</i>${esc(m.title)}${m.status === "untested" ? " <small>not tested</small>" : ""}</div>`).join("");
+    + stones.map((m) => `<div class="stone ${esc(m.status)}" title="${esc(m.check)}"><i>${MARK[m.status]}</i><span>${esc(m.title)}${m.status === "untested" ? " <small>(not tested)</small>" : ""}</span></div>`).join("");
   const go = $(".go", pin);
   go.hidden = shown.status === "done";
-  go.textContent = projectRunning() ? "stop project" : "carry on";
+  go.textContent = projectRunning() ? "Stop project" : "Carry on";
   $("#agentGo").disabled = shown.status === "planning";
 }
 

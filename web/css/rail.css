@@ -1,0 +1,73 @@
+/* The rail: where you are, what you did before, how the machine is doing. And the command palette. */
+#rail { background: var(--rail); color: var(--rail-ink); display: flex; flex-direction: column; gap: 14px; padding: 18px 14px 14px; min-height: 0; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+.brand .logo { display: block; height: 30px; width: auto; }
+.brand .w { fill: var(--rail-ink); }
+.brand .m { fill: var(--rail-ink); }
+.brand b { font: 800 12px var(--head); letter-spacing: 2px; }
+#rail kbd { font-size: 11px; opacity: .65; }
+#rail .find { display: flex; justify-content: space-between; align-items: center; background: var(--rail-fill); color: var(--rail-ink); font-weight: 500; padding: 9px 12px; }
+#tabs { display: grid; gap: 2px; }
+#tabs button { display: flex; justify-content: space-between; align-items: center; background: transparent; color: var(--rail-ink); text-align: left; padding: 8px 12px; font-size: 15px; }
+#tabs button:hover { background: var(--rail-fill); filter: none; }
+#tabs button.on { background: var(--rail-on); color: var(--rail-on-ink); }
+.list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+#rail:not(:has(.list:not([hidden]))) #pulse { margin-top: auto; }
+.listhead { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 0 12px; }
+.listhead h2 { font-size: 13px; font-weight: 650; color: var(--rail-soft); }
+#rail .plus { font-size: 13px; padding: 4px 11px; background: var(--rail-on); color: var(--rail-on-ink); }
+.list input { border-color: transparent; background: var(--rail-fill); font-size: 13px; }
+.list ::placeholder { color: var(--rail-ink); opacity: .7; }
+.list ul { list-style: none; padding: 0; overflow-y: auto; flex: 1; min-height: 0; }
+.list .none { padding: 8px 12px; font-size: 13px; color: var(--rail-soft); cursor: default; }
+.list .fine { color: var(--rail-soft); padding: 0 12px; }
+#sessList button { display: block; width: 100%; text-align: left; background: transparent; color: var(--rail-ink); padding: 8px 12px; font-weight: 500; }
+#sessList button:hover, #histList li:hover:not(.none), #sessList button.on, #histList li.on { background: var(--rail-fill); filter: none; }
+#sessList button.on, #histList li.on { box-shadow: inset 0 0 0 1.5px var(--rail-ink); }
+#sessList .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+#sessList .m { display: flex; gap: 8px; font-size: 12px; color: var(--rail-soft); }
+#sessList .m span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st { font-style: normal; white-space: nowrap; }
+.st::before { content: "●"; margin-right: 5px; font-size: 9px; vertical-align: 1px; }
+.st.verified::before { content: "✓"; font-size: 12px; }
+.st.failed::before, .st.error::before { content: "✕"; font-size: 11px; }
+.st.stopped::before { content: "■"; }
+.st.running::before { animation: breathe 1.2s ease-in-out infinite; }
+#histList li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; font-size: 14px; cursor: pointer; }
+#histList .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#histList .d { font-size: 12px; color: var(--rail-soft); }
+#histList .x { padding: 0 6px; font-size: 12px; background: transparent; color: inherit; opacity: 0; }
+#histList li:hover .x, #histList .x:focus-visible, #histList .x.sure { opacity: 1; }
+#histList .x.sure { background: var(--rail-on); color: var(--rail-on-ink); }
+.machine { display: grid; gap: 7px; background: var(--rail-fill); color: var(--rail-ink); padding: 11px 12px; font-size: 12.5px; font-weight: 500; }
+.machine:hover { filter: none; box-shadow: inset 0 0 0 1.5px var(--rail-ink); }
+.machine .line { display: flex; justify-content: space-between; gap: 10px; white-space: nowrap; }
+.machine b { overflow: hidden; text-overflow: ellipsis; }
+.machine .meter { background: var(--rail-fill); }
+.machine .meter i { background: var(--rail-ink); }
+.themes { display: flex; align-items: center; gap: 8px; padding: 0 6px; font-size: 12px; color: var(--rail-soft); }
+.themes span { margin-left: auto; }
+.themes button { width: 18px; height: 18px; padding: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--rail-soft); }
+.themes button.on { box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--rail-ink); }
+.themes [data-theme=rosa] { background: #ff4fc8; } .themes [data-theme=white] { background: #fff; }
+.themes [data-theme=dark] { background: #2b222a; } .themes [data-theme=black] { background: #000; }
+#railOpen { display: none; }
+
+#palette { width: min(620px, calc(100vw - 32px)); margin-top: 14vh; padding: 0; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: 0 30px 90px rgba(0,0,0,.35); overflow: hidden; }
+#palette::backdrop { background: rgba(10,0,7,.4); }
+#palette input { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 18px 20px; font-size: 18px; outline: 0; }
+#paletteList { list-style: none; padding: 8px; max-height: 50vh; overflow-y: auto; }
+#paletteList li { display: flex; gap: 12px; padding: 10px 12px; border-radius: 10px; cursor: pointer; }
+#paletteList li span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#paletteList li small { color: var(--ink2); }
+#paletteList li[aria-selected=true] { background: var(--accent); color: var(--accent-ink); }
+#paletteList li[aria-selected=true] small { color: inherit; }
+
+@media (max-width: 860px) {
+  body { grid-template-columns: minmax(0, 1fr); }
+  #rail { position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 5; transform: translateX(-102%); visibility: hidden; transition: transform .18s, visibility .18s; }
+  body.rail #rail { transform: none; visibility: visible; box-shadow: 0 0 0 100vw rgba(10,0,7,.4); }
+  #railOpen { display: block; position: fixed; top: 10px; left: 10px; z-index: 4; width: 44px; height: 44px; padding: 0; font-size: 18px; background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+  body.rail #railOpen { left: auto; right: 10px; z-index: 6; }
+  main { padding-top: 58px; }
+}

@@ -21,8 +21,8 @@ POLL_SECONDS = 1.0
 OPEN = ("planning", "running")
 WRITES = ("write_file", "edit_file")
 
-BRIEF = ("This is milestone {n} of {total} of a bigger project.\nThe goal of the whole project: {goal}\n\n"
-         "All milestones:\n{board}\n\nDo only milestone {n} now: {title}\n{task}\n\nIt is done when: {check}\n"
+BRIEF = ("{title}\n\nThis is milestone {n} of {total} of a bigger project.\nThe goal of the whole project: {goal}\n\n"
+         "All milestones:\n{board}\n\nDo only milestone {n} now.\n{task}\n\nIt is done when: {check}\n"
          "Write tests that show it. Leave the later milestones alone.")
 RETRY = "\n\nThe last attempt at this milestone did not finish: {why}. See what is there, then complete it."
 

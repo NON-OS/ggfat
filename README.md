@@ -24,7 +24,7 @@ Most "run AI locally" guides stop at a chat window. This one goes further:
 - **Uncensored models**, measured on an Apple M5 with 24 GB: a 35B for real work, a 9B for quick answers, and a 180B that is nearly three times bigger than the Mac's memory.
 - **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 19 tok/s on a cool Mac, averages 15 tok/s over a 1000-token answer on a cool Mac, drops to 7 to 11 once the Mac is hot, and edits code at 19. On long answers that was 48% faster than llama.cpp master of 13 December 2026 (two runs each, 14 to 20% on short ones), which has since added its own expert cache. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
 - **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
-- **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
+- **Battery aware.** Live watts and battery on the Machine page, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
 - **First-run setup** that reads your Mac (chip, memory, free disk) and downloads only the models that fit, from 8 GB to 128 GB.
 - **Council mode.** A fast uncensored model writes a draft, a stronger model checks it and writes the final answer.

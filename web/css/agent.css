@@ -1,0 +1,82 @@
+/* The agent at work: a timeline of steps, and beside it the project, the plan, the checks and the files. */
+#agentLog { gap: 6px; }
+.card { padding: 4px 0; font-size: 14px; }
+.card .lbl { font-size: 13px; font-weight: 600; color: var(--ink2); margin-bottom: 2px; }
+.card.task { background: var(--fill); border-radius: var(--round); padding: 14px 18px; margin-block: 0 10px; font-size: 16px; white-space: pre-wrap; }
+.card.task .where { font-family: var(--mono); font-size: 12px; font-weight: 400; }
+.card.step { position: relative; padding-left: 36px; }
+.card.step::before { content: ""; position: absolute; left: 11px; top: 30px; bottom: -10px; width: 1.5px; background: var(--line); }
+.card.step:last-child::before { display: none; }
+.card .n { position: absolute; left: 0; top: 4px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; font-size: 11px; font-weight: 650; background: var(--fill); color: var(--ink2); }
+.card.step:last-child:not(.ok, .done, .bad) .n { background: var(--accent); color: var(--accent-ink); animation: breathe 1.4s ease-in-out infinite; }
+.card.bad .n { background: var(--del-bg); color: var(--del); }
+.card .hd { display: flex; align-items: baseline; gap: 10px; min-height: 24px; }
+.card .what { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .what code { font-size: 12.5px; }
+.card .time { font-size: 12px; color: var(--ink2); }
+.verb { display: inline-block; font-weight: 650; text-transform: lowercase; margin-right: 6px; }
+.verb::first-letter { text-transform: uppercase; }
+.thought { white-space: pre-wrap; margin: 2px 0; }
+.thought.dim { font-size: 13px; max-height: 140px; overflow-y: auto; }
+.res summary { cursor: pointer; font-size: 13px; color: var(--ink2); }
+.res.bad summary { color: var(--del); font-weight: 600; }
+.card pre { background: var(--code); color: var(--code-ink); border-radius: 10px; padding: 12px 14px; margin: 6px 0; font-size: 12.5px; line-height: 1.5; max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card pre.diff { background: var(--card); color: var(--ink2); border: 1px solid var(--line); padding: 8px 0; }
+.diff span { display: block; padding: 0 14px; }
+.diff .add { background: var(--add-bg); color: var(--add); }
+.diff .del { background: var(--del-bg); color: var(--del); }
+.diff .file { color: var(--ink); font-weight: 650; padding-top: 6px; }
+.card.final { background: var(--card); border: 1px solid var(--line); border-radius: var(--round); padding: 18px 20px; margin-block: 12px; font-size: 15px; }
+.card.final .lbl { color: var(--add); font-size: 14px; margin-bottom: 8px; }
+.card.approve, .card.ask { border: 2px solid var(--accent); border-radius: var(--round); padding: 14px 18px; margin-block: 8px; }
+.card .row { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.card .why { font-size: 13px; color: var(--del); }
+.card.error { color: var(--del); font-weight: 600; }
+.card.gate.ok .lbl { color: var(--add); }
+.card.gate.bad .lbl { color: var(--del); }
+.card:is(.note, .changes, .escalate, .gate, .error) { padding-left: 36px; }
+
+.agentbar { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--ink2); padding: 0 14px; }
+.agentbar b { color: var(--ink); }
+.agentbar .act { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agentbar .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: breathe 1.2s ease-in-out infinite; }
+.agentbar .gate { font-weight: 650; }
+.agentbar .gate.pass { color: var(--add); }
+.agentbar .gate.fail { color: var(--del); }
+.followbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; color: var(--ink2); padding: 6px 8px 4px 14px; }
+.followbar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.followbar button { flex: none; padding: 3px 11px; font-size: 13px; }
+.taint { background: var(--del-bg); color: var(--del); border-radius: var(--round); padding: 10px 16px; margin-top: 14px; font-size: 14px; }
+
+#inspector { width: 320px; flex: none; overflow-y: auto; border-left: 1px solid var(--line); padding: 26px 20px; display: flex; flex-direction: column; gap: 22px; }
+.pin { font-size: 14px; }
+.pin summary, .pin h3 { cursor: pointer; font-size: 14px; font-weight: 650; }
+.pin h3 { cursor: default; }
+.pin summary b { color: var(--accent); margin-left: 4px; }
+.pin summary + * { margin-top: 8px; }
+.pin.project summary { font-size: 16px; }
+.pin.project p { color: var(--ink2); margin-bottom: 8px; }
+.pin.project .why { color: var(--del); }
+.pin.project .go { margin-top: 12px; }
+.stone, .plan-item { display: flex; gap: 9px; padding: 4px 0; line-height: 1.4; }
+.stone i, .plan-item i { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; font: 700 10px/18px var(--body); text-align: center; box-shadow: inset 0 0 0 1.5px var(--line); }
+:is(.stone.done, .stone.untested, .plan-item.done) { color: var(--ink2); }
+:is(.stone.done, .stone.untested, .plan-item.done) i { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.stone.running { font-weight: 650; }
+.stone.running i { box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent); animation: breathe 1.4s ease-in-out infinite; }
+.stone.failed i { background: var(--del-bg); color: var(--del); box-shadow: none; }
+#checkPin.pass h3 { color: var(--add); }
+#checkPin.fail h3 { color: var(--del); }
+#filePin ul { list-style: none; padding: 0; }
+#filePin button { display: flex; width: 100%; gap: 8px; padding: 5px 8px; margin-inline: -8px; font: 12.5px var(--mono); background: transparent; color: var(--ink); text-align: left; }
+#filePin button:hover { background: var(--fill); filter: none; }
+#filePin button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#filePin .plus { color: var(--add); } #filePin .minus { color: var(--del); }
+#filePin em { font-style: normal; }
+#inspector:has(.pin:not([hidden])) #inspectorIdle { display: none; }
+
+@media (max-width: 1160px) {
+  #tab-agent { flex-direction: column-reverse; }
+  #inspector { width: auto; max-height: 24vh; border: 0; border-bottom: 1px solid var(--line); padding: 14px 24px; gap: 12px; }
+  #inspector:not(:has(.pin:not([hidden]))) { display: none; }
+}

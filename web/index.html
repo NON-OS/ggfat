@@ -5,159 +5,137 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NØNOS LOCAL</title>
 <link rel="icon" href="brand/favicon.svg">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/rail.css">
+<link rel="stylesheet" href="css/talk.css">
+<link rel="stylesheet" href="css/agent.css">
+<link rel="stylesheet" href="css/machine.css">
 </head>
 <body>
-<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-
-<header class="runhead">
-  <span>NØNOS // LOCAL 0.5.0</span>
-  <span class="dim">PRIVATE AI // ON YOUR MAC</span>
-  <span class="grow"></span>
+<aside id="rail">
+  <div class="brand"><span class="logo" data-logo="logo" aria-label="NØNOS"></span><b>LOCAL</b></div>
+  <button type="button" id="paletteOpen" class="find"><span>Search or run anything</span><kbd>⌘K</kbd></button>
+  <nav id="tabs" aria-label="panels">
+    <button data-tab="agent" class="on">Agent<kbd>⌘1</kbd></button>
+    <button data-tab="chat">Chat<kbd>⌘2</kbd></button>
+    <button data-tab="council">Council<kbd>⌘3</kbd></button>
+    <button data-tab="setup">Machine<kbd>⌘4</kbd></button>
+  </nav>
+  <section class="list" data-for="agent">
+    <div class="listhead"><h2>Sessions</h2><button type="button" id="sessNew" class="plus">New task</button></div>
+    <input id="sessFind" placeholder="Search tasks" aria-label="search tasks" spellcheck="false">
+    <ul id="sessList"></ul>
+  </section>
+  <section class="list" id="chatHistory" data-for="chat" hidden>
+    <div class="listhead"><h2>Chats</h2><button type="button" id="histNew" class="plus">New chat</button></div>
+    <input id="histFind" placeholder="Search titles" aria-label="search chats" spellcheck="false">
+    <ul id="histList"></ul>
+    <p class="fine" id="histBadge" title="Saved on this Mac, encrypted with AES-256-GCM. The key is in your macOS Keychain.">Encrypted on this Mac</p>
+  </section>
+  <button type="button" id="pulse" class="machine" title="Open the machine panel">
+    <span class="line"><b id="footState">No model loaded</b><span><span id="toks">--</span> tok/s</span></span>
+    <span class="meter"><i id="ramBar"></i></span>
+    <span class="line"><span id="ramTxt">--</span><span id="torBadge">Tor --</span></span>
+  </button>
   <div class="themes" role="group" aria-label="theme">
-    <button data-theme="rosa">ROSA</button><button data-theme="white">WHITE</button><button data-theme="dark">DARK</button><button data-theme="black">BLACK</button>
-  </div>
-</header>
-
-<aside id="side">
-  <div class="brand">
-    <span class="logo" data-logo="logo" aria-label="NØNOS"></span>
-    <span class="sub"><b>LOCAL</b>AI // OFFLINE</span>
-  </div>
-
-  <div class="hazard" aria-hidden="true"></div>
-
-  <div class="stats">
-    <div class="stat"><span class="legend">SPEED</span><div class="big" id="toks">--</div><p>tok/s, last answer</p></div>
-    <div class="stat"><span class="legend">MODEL</span><div class="big" id="rss">--</div><p>GB in memory</p></div>
-    <div class="stat wide"><span class="legend">MEMORY</span><div class="big" id="ramTxt">--</div><div class="meter"><i id="ramBar"></i></div></div>
-    <div class="stat wide" id="powerStat" hidden><span class="legend">POWER // <span id="powerProf">--</span></span><div class="big" id="powerTxt">--</div><div class="meter"><i id="powerBar"></i></div><p id="powerSub">--</p></div>
-  </div>
-
-  <div class="box">
-    <span class="legend">[ 01 // MODELS ]</span>
-    <div id="models"></div>
-    <div class="kv" style="margin-top:12px"><span>backend</span><b id="state">--</b></div>
-    <div class="btnrow"><button id="unload" class="ghost">unload</button></div>
-  </div>
-
-  <div class="box">
-    <span class="legend">[ 02 // TOR ]</span>
-    <span class="badge" id="torBadge">--</span>
-    <label class="switch"><input type="checkbox" id="torOn"><span></span> route the web through Tor</label>
-    <label class="switch" title="Nothing NØNOS LOCAL sends leaves this Mac except through Tor: links, the agent, model downloads, the engine build. If Tor is down, it waits instead of going direct."><input type="checkbox" id="torOnly"><span></span> tor only, never direct</label>
-    <div style="margin-top:10px">
-      <div class="kv"><span>daemon</span><b id="torRun">--</b></div>
-      <div class="kv"><span>circuit</span><b id="torBoot">--</b></div>
-      <div class="kv"><span>exit</span><b id="torIp">--</b></div>
-      <div class="kv"><span>isolation</span><b id="torIso">--</b></div>
-    </div>
-    <div class="btnrow">
-      <button id="torCheck" class="ghost">check exit</button>
-      <button id="torLeak" class="ghost">leak test</button>
-      <button id="torNew" class="ghost" title="Ask Tor for fresh circuits">new identity</button>
-    </div>
-    <ul class="checks" id="torLeakOut"></ul>
-  </div>
-
-  <div class="box ink">
-    <div class="lbl">// STAYS HERE</div>
-    <p>Listens on 127.0.0.1 only. No accounts, no telemetry. The agent is locked to one folder by the macOS kernel.</p>
-    <div class="kv" style="margin-top:10px"><span style="color:inherit;opacity:.75">workspace</span><b id="sandbox">--</b></div>
+    <button type="button" data-theme="rosa" title="Rosa" aria-label="Rosa theme"></button><button type="button" data-theme="white" title="White" aria-label="White theme"></button><button type="button" data-theme="dark" title="Dark" aria-label="Dark theme"></button><button type="button" data-theme="black" title="Black" aria-label="Black theme"></button>
+    <span>Private. 127.0.0.1 only.</span>
   </div>
 </aside>
+<button type="button" id="railOpen" aria-label="open the menu">☰</button>
 
 <main>
-  <nav id="tabs">
-    <button data-tab="chat" class="on"><i>01</i>CHAT</button>
-    <button data-tab="council"><i>02</i>COUNCIL</button>
-    <button data-tab="agent"><i>03</i>AGENT</button>
-    <button data-tab="setup"><i>04</i>MACHINE</button>
-    <span class="grow"></span>
-  </nav>
-
-  <section id="tab-chat" class="tab on">
-   <div class="chatgrid">
-    <aside class="history box">
-      <span class="legend">[ CHATS ]</span>
-      <span class="badge" title="Saved on this Mac, encrypted with AES-256-GCM. The key is in your macOS Keychain.">ENCRYPTED</span>
-      <button type="button" id="histNew" class="ghost wide">+ new chat</button>
-      <input id="histFind" placeholder="search titles" spellcheck="false">
-      <ul id="histList"></ul>
-    </aside>
-    <div class="chatcol">
-    <div id="log" class="log"></div>
-    <form id="chatForm" class="composer" data-label="ASK">
-      <textarea id="chatIn" rows="3" placeholder="Ask anything. Enter sends, Shift+Enter makes a new line."></textarea>
-      <div class="row">
-        <label class="switch" title="Off: answers straight away. On: the model reasons first. Slower, better on hard problems."><input type="checkbox" id="cThink"><span></span> deep think</label>
-        <label class="switch" title="Reads any link or domain you mention. Through Tor when Tor is on."><input type="checkbox" id="cWeb" checked><span></span> <em id="cWebTxt">read links</em></label>
-        <span id="chatStatus" class="status"></span>
-        <span class="actions"><button type="button" id="chatStop" class="ghost" hidden>stop</button><button>SEND</button></span>
-      </div>
-    </form>
+  <section id="tab-agent" class="tab on">
+    <div class="work">
+      <div id="taint" class="taint" hidden><b>Careful</b> <span id="taintWhy"></span></div>
+      <div id="agentLog" class="log"></div>
+      <div id="agentBar" class="agentbar" hidden></div>
+      <form id="agentForm" class="composer">
+        <textarea id="agentIn" rows="2" aria-label="task" placeholder="Describe the work. Enter starts it."></textarea>
+        <div class="row">
+          <input id="aFolder" class="folder" aria-label="project folder" placeholder="Project folder, or empty for a new one" spellcheck="false">
+          <select id="aModel" aria-label="model"></select>
+          <label class="chip" title="For a goal too big for one sitting. The agent plans milestones, starts each one with a clear head, and goes on only when your tests pass."><input type="checkbox" id="aBig">Big project</label>
+          <label class="chip" title="Commands and edits run without a click. Anything read from the web switches asking back on."><input type="checkbox" id="aAuto" checked>No asking</label>
+          <label class="chip" title="On a hard step the agent swaps in the 180B to think, then back to the fast model. Each swap pauses about 30 s."><input type="checkbox" id="aDeep">Deep (180B)</label>
+          <select id="aNet" aria-label="internet" title="What the agent's commands may reach. Off means no network at all, enforced by the kernel."><option value="off">Internet off</option><option value="tor">Internet via Tor</option></select>
+          <span class="actions"><button type="button" id="agentUndo" class="ghost" hidden>Undo</button><button type="button" id="agentKill" class="danger" hidden>Stop</button><button id="agentGo">Start</button></span>
+        </div>
+      </form>
     </div>
-   </div>
+    <aside id="inspector" aria-label="progress">
+      <details id="projectPin" class="pin project" open hidden><summary></summary><div class="stones"></div><button type="button" class="ghost go"></button></details>
+      <details id="planPin" class="pin" open hidden><summary></summary><div></div></details>
+      <section id="checkPin" class="pin" hidden></section>
+      <details id="filePin" class="pin" open hidden><summary></summary><ul></ul></details>
+      <p class="fine" id="inspectorIdle">The plan, the files it touches and your test results show up here while it works.</p>
+    </aside>
+  </section>
+
+  <section id="tab-chat" class="tab">
+    <div class="work">
+      <div id="log" class="log"></div>
+      <form id="chatForm" class="composer">
+        <textarea id="chatIn" rows="2" aria-label="message" placeholder="Ask anything. Shift+Enter makes a new line."></textarea>
+        <div class="row">
+          <label class="chip" title="Off: answers straight away. On: the model reasons first. Slower, better on hard problems."><input type="checkbox" id="cThink">Deep think</label>
+          <label class="chip" title="Reads any link or domain you mention. Through Tor when Tor is on."><input type="checkbox" id="cWeb" checked><em id="cWebTxt">read links</em></label>
+          <span id="chatStatus" class="status"></span>
+          <span class="actions"><button type="button" id="chatStop" class="ghost" hidden>Stop</button><button>Send</button></span>
+        </div>
+      </form>
+    </div>
   </section>
 
   <section id="tab-council" class="tab">
-    <p class="help">A fast model writes a draft. A stronger one checks it and writes the final answer. <b>Only one model fits in memory at a time</b>, so expect a short pause while they swap.</p>
-    <div class="flow" id="cFlow"><b data-s="draft">01 draft</b><span>▶</span><b data-s="swap">02 swap</b><span>▶</span><b data-s="judge">03 judge</b></div>
-    <div class="cols">
-      <div class="box"><span class="legend">DRAFT // <span id="cDrafterName">deepseek</span></span><div id="cDraft" class="pane"></div></div>
-      <div class="box"><span class="legend">FINAL // <span id="cJudgeName">qwen4u</span></span><div id="cFinal" class="pane"></div></div>
-    </div>
-    <form id="councilForm" class="composer" data-label="QUESTION">
-      <textarea id="councilIn" rows="2" placeholder="Something worth a second opinion"></textarea>
-      <div class="row">
-        <label>drafter <select id="cDrafter"></select></label>
-        <label>judge <select id="cJudge"></select></label>
-        <span id="councilStatus" class="status"></span><span class="actions"><button>RUN</button></span>
+    <div class="work wide">
+      <div class="flow" id="cFlow"><b data-s="draft">Draft</b><b data-s="swap">Swap models</b><b data-s="judge">Final answer</b></div>
+      <div class="cols">
+        <div class="box"><h3>Draft <small id="cDrafterName"></small></h3><div id="cDraft" class="pane"></div></div>
+        <div class="box"><h3>Final <small id="cJudgeName"></small></h3><div id="cFinal" class="pane"></div></div>
       </div>
-    </form>
-  </section>
-
-  <section id="tab-agent" class="tab">
-    <p class="help">Give it a task and a folder. It maps the project, edits, and is only done when your project's own tests pass. <b>It cannot touch anything outside that folder</b>, every change can be undone, and it has no internet unless you allow Tor.</p>
-   <div class="chatgrid">
-    <aside class="history sessions box">
-      <span class="legend">[ SESSIONS ]</span>
-      <button type="button" id="sessNew" class="ghost wide">+ new task</button>
-      <input id="sessFind" placeholder="search tasks" aria-label="search tasks" spellcheck="false">
-      <ul id="sessList"></ul>
-    </aside>
-    <div class="chatcol">
-    <div id="agentBar" class="agentbar" hidden></div>
-    <details id="projectPin" class="planpin project" hidden><summary></summary><div class="stones"></div><button type="button" class="ghost go"></button></details>
-    <details id="planPin" class="planpin" open hidden><summary></summary><div></div></details>
-    <div id="taint" class="taint" hidden><div><b>CAREFUL</b><span id="taintWhy"></span></div></div>
-    <div id="agentLog" class="log term"></div>
-    <form id="agentForm" class="composer" data-label="TASK">
-      <textarea id="agentIn" rows="2" placeholder="e.g. the tests fail, find the bug and fix it. Up arrow brings back the last task."></textarea>
-      <div class="row">
-        <label>model <select id="aModel"></select></label>
-        <input id="aFolder" class="folder" placeholder="project folder, e.g. ~/code/myproject" spellcheck="false">
-        <label title="What the agent's commands may reach. Off means no network at all, enforced by the kernel.">internet <select id="aNet"><option value="off">off</option><option value="tor">tor only</option></select></label>
-        <label class="switch" title="Commands and edits run without a click. Anything read from the web switches asking back on."><input type="checkbox" id="aAuto" checked><span></span> no asking</label>
-        <label class="switch" title="On a hard step the agent swaps in the 180B to think, then back to the fast model. Each swap pauses about 30 s."><input type="checkbox" id="aDeep"><span></span> deep (180B)</label>
-        <label class="switch" title="For a goal too big for one sitting. The agent plans milestones, starts each one with a clear head, and goes on only when your tests pass."><input type="checkbox" id="aBig"><span></span> big project</label>
-        <span id="agentStatus" class="status"></span>
-        <span class="actions"><button type="button" id="agentUndo" class="ghost" hidden>undo</button><button type="button" id="agentKill" class="danger" hidden>KILL</button><button id="agentGo">START</button></span>
-      </div>
-    </form>
+      <form id="councilForm" class="composer">
+        <textarea id="councilIn" rows="2" aria-label="question" placeholder="Something worth a second opinion. One model drafts, a stronger one checks it."></textarea>
+        <div class="row">
+          <label>Drafter <select id="cDrafter"></select></label>
+          <label>Judge <select id="cJudge"></select></label>
+          <span id="councilStatus" class="status"></span><span class="actions"><button>Run</button></span>
+        </div>
+      </form>
     </div>
-   </div>
   </section>
 
   <section id="tab-setup" class="tab">
-    <div class="setup" id="setup"></div>
+    <div class="sheet">
+      <h1>Your machine</h1>
+      <div class="split">
+        <div class="box"><h3>Models</h3><div id="models"></div>
+          <div class="kv"><span>Backend</span><b id="state">--</b></div>
+          <div class="kv"><span>Memory it holds</span><b><span id="rss">--</span> GB</b></div>
+          <button type="button" id="unload" class="ghost">Unload the model</button></div>
+        <div class="stack">
+          <div class="box" id="powerStat" hidden><h3>Power <small id="powerProf">--</small></h3><div class="big" id="powerTxt">--</div><div class="meter"><i id="powerBar"></i></div><p id="powerSub">--</p></div>
+          <div class="box"><h3>Tor</h3>
+            <label class="toggle"><input type="checkbox" id="torOn"> Route the web through Tor</label>
+            <label class="toggle" title="Nothing NØNOS LOCAL sends leaves this Mac except through Tor: links, the agent, model downloads, the engine build. If Tor is down, it waits instead of going direct."><input type="checkbox" id="torOnly"> Tor only, never direct</label>
+            <div class="kv"><span>Daemon</span><b id="torRun">--</b></div>
+            <div class="kv"><span>Circuit</span><b id="torBoot">--</b></div>
+            <div class="kv"><span>Exit</span><b id="torIp">--</b></div>
+            <div class="kv"><span>Isolation</span><b id="torIso">--</b></div>
+            <div class="btnrow"><button type="button" id="torCheck" class="ghost">Check exit</button><button type="button" id="torLeak" class="ghost">Leak test</button><button type="button" id="torNew" class="ghost" title="Ask Tor for fresh circuits">New identity</button></div>
+            <ul class="checks" id="torLeakOut"></ul></div>
+          <div class="box"><h3>Stays here</h3><p>Listens on 127.0.0.1 only. No accounts, no telemetry. The agent is locked to one folder by the macOS kernel.</p><div class="kv"><span>Workspace</span><b id="sandbox">--</b></div></div>
+        </div>
+      </div>
+      <div class="setup" id="setup"></div>
+    </div>
   </section>
 </main>
 
-<footer class="runfoot">
-  <span>NØNOS LOCAL</span><span class="dim">FREE // OPEN SOURCE // A GIFT FROM THE NØNOS TEAM</span>
-  <span class="grow"></span><span id="footState" class="dim">127.0.0.1</span>
-</footer>
+<dialog id="palette" aria-label="command palette">
+  <input id="paletteIn" placeholder="Type a command, a session or a chat" aria-label="command" spellcheck="false" autocomplete="off">
+  <ul id="paletteList" role="listbox"></ul>
+</dialog>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
