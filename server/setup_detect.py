@@ -1,5 +1,5 @@
 """Setup, part one: the catalog, the sizing rules, and what this machine is.
-detect() also runs on Linux, so the tests run anywhere."""
+A fact this machine does not tell is None."""
 
 from __future__ import annotations
 
@@ -75,6 +75,19 @@ def _existing(p: Path) -> Path:
     return p
 
 
+def linux_processor(cpuinfo: Path = Path("/proc/cpuinfo")) -> tuple[str | None, int | None]:
+    """The processor's name and its real cores: two threads of one core count once."""
+    try:
+        lines = [line.split(":", 1) for line in cpuinfo.read_text().splitlines() if ":" in line]
+    except OSError:
+        return None, os.cpu_count()
+    facts = [(name.strip().lower(), value.strip()) for name, value in lines]
+    chip = next((value for name, value in facts if name in ("model name", "hardware")), None)
+    sockets = [value for name, value in facts if name == "physical id"]
+    cores = [value for name, value in facts if name == "core id"]
+    return chip, len(set(zip(sockets, cores, strict=False))) or os.cpu_count()
+
+
 def detect(models_home: Path | None = None, catalog: dict | None = None) -> dict:
     """What this machine is. Missing facts are None, never an exception."""
     h = Path(models_home) if models_home else home()
@@ -97,16 +110,9 @@ def detect(models_home: Path | None = None, catalog: dict | None = None) -> dict
         m = re.search(r'"gpu-core-count"\s*=\s*(\d+)', out or "")
         hw["gpu_cores"] = int(m.group(1)) if m else None
     else:
-        try:
-            for line in Path("/proc/cpuinfo").read_text().splitlines():
-                if line.lower().startswith(("model name", "hardware")):
-                    hw["chip"] = line.split(":", 1)[1].strip()
-                    break
-        except OSError:
-            pass
+        hw["chip"], hw["p_cores"] = linux_processor()
         with contextlib.suppress(ValueError, OSError, AttributeError):
             hw["mem_bytes"] = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-        hw["p_cores"] = os.cpu_count()
     with contextlib.suppress(OSError):
         hw["disk_free_bytes"] = shutil.disk_usage(_existing(h)).free
     hw["llama_server"] = shutil.which("llama-server") or (

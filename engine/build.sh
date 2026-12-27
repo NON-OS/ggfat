@@ -14,7 +14,8 @@
 # Usage: engine/build.sh [--tor]  builds into ~/local-ai/engine/bin/llama-server
 # Needs git, cmake, ninja and:
 #   macOS   Xcode Command Line Tools, Apple Silicon (brew install cmake ninja)
-#   Linux   a C++ compiler, and CUDA (nvcc) or the Vulkan SDK (glslc, libvulkan-dev, spirv-headers) for the GPU.
+#   Linux   a C++ compiler; CUDA (nvcc) or the Vulkan SDK (glslc, libvulkan-dev, spirv-headers) for a GPU.
+#           Without a GPU it builds for the processor alone.
 #           Windows: the same inside WSL2.
 set -euo pipefail
 
@@ -71,9 +72,10 @@ else
   if command -v nvcc >/dev/null; then gpu=(-DGGML_CUDA=ON); echo "GPU: CUDA"
   elif command -v glslc >/dev/null; then gpu=(-DGGML_VULKAN=ON); echo "GPU: Vulkan"
   else
-    echo "no nvcc and no glslc: the expert cache lives on the GPU, so this needs CUDA or the Vulkan SDK"
-    echo "Debian and Ubuntu: sudo apt install build-essential cmake ninja-build glslc libvulkan-dev spirv-headers"
-    exit 1
+    gpu=()
+    echo "no nvcc and no glslc: building for the processor only. Models that fit in memory run;"
+    echo "the ones streamed from the SSD need a GPU for their expert cache. To build for one on Debian and Ubuntu:"
+    echo "sudo apt install glslc libvulkan-dev spirv-headers, then run this again"
   fi
 fi
 
@@ -85,7 +87,7 @@ if [[ -f $cache ]] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$(pwd -P)" "$ca
 fi
 
 # the engine runs with --no-webui: never download llama.cpp's prebuilt chat UI at build time
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "${gpu[@]}" \
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${gpu[@]+"${gpu[@]}"} \
   -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
   -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
 cmake --build build --target llama-server -j "$jobs"

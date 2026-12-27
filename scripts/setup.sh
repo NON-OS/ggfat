@@ -1,5 +1,5 @@
 #!/bin/bash
-# First-run setup: look at this Mac, offer the models that fit, download them
+# First-run setup: look at this machine, offer the models that fit, download them
 # after you say yes, check them and add them to server/models.json.
 #
 #   scripts/setup.sh                 detect, show the plan, ask, download
@@ -36,8 +36,7 @@ done
 # --- install checks ----------------------------------------------------------
 PY="$HOME_DIR/venv/bin/python"
 missing=()
-[ "$(uname -s)" = Darwin ] || missing+=("macOS")
-command -v brew >/dev/null || missing+=("Homebrew (https://brew.sh)")
+[ "$(uname -s)" != Darwin ] || command -v brew >/dev/null || missing+=("Homebrew (https://brew.sh)")
 command -v llama-server >/dev/null || missing+=("llama.cpp")
 command -v tor >/dev/null || missing+=("tor")
 [ -x "$PY" ] || missing+=("Python environment in $HOME_DIR/venv")
@@ -50,7 +49,7 @@ fi
 PLAN=("$PY" -I "$REPO/server/setup_plan.py")
 
 # --- machine and plan --------------------------------------------------------
-say "This Mac"
+say "This machine"
 "${PLAN[@]}" detect | sed 's/^/    /'
 echo
 say "Plan"
@@ -71,7 +70,7 @@ id_list=($ids)
 # how much is left to download
 need=$("${PLAN[@]}" files "${id_list[@]}" | while IFS=$'\t' read -r _ _ dir name bytes _; do
   f="$HOME_DIR/$dir/$name"
-  if [ -f "$f" ] && [ "$(stat -f %z "$f")" = "$bytes" ]; then echo 0; else echo "$bytes"; fi
+  if [ -f "$f" ] && [ "$(wc -c < "$f" | tr -d ' ')" = "$bytes" ]; then echo 0; else echo "$bytes"; fi
 done | LC_ALL=C awk '{s+=$1} END {printf "%.1f", s/1e9}')
 
 # each model is checked against its own folder's disk: the folder can be a link to an external one

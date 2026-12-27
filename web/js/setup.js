@@ -1,4 +1,4 @@
-// The machine panel: what this Mac can run and how to connect other apps.
+// The machine panel: what this machine can run and how to connect other apps.
 import { api, unit } from "./api.js";
 import { $, state } from "./dom.js";
 import { esc } from "./markdown.js";
@@ -26,14 +26,14 @@ export async function loadSetup() {
     <td>${m.disk_gb ?? fmt(m.disk_bytes)} GB</td><td>${m.tok_s ? (m.tok_s_measured ? "" : "~") + m.tok_s : "--"}</td><td class="dim">${esc(m.reason || m.why || "")}</td></tr>`;
   const maxTok = Math.max(1, ...chosen.map((m) => m.tok_s || 0));
   el.innerHTML = `
-    <div class="wide"><h2>${esc(hw.chip || "Your Mac")}</h2>${plan.refused ? `<p><b>${esc(plan.refused)}</b></p>` : ""}${(plan.warnings || []).map((w) => `<p class="dim">${esc(w)}</p>`).join("")}</div>
+    <div class="wide"><h2>${esc(hw.chip || "This machine")}</h2>${plan.refused ? `<p><b>${esc(plan.refused)}</b></p>` : ""}${(plan.warnings || []).map((w) => `<p class="dim">${esc(w)}</p>`).join("")}</div>
     <div class="stats wide">
-      <div class="box stat"><h3>Memory</h3><div class="big">${unit(fmt(hw.mem_bytes), "GB")}</div><p>unified memory</p></div>
-      <div class="box stat"><h3>Cores</h3><div class="big">${hw.p_cores ?? "--"}<small>+ ${hw.e_cores ?? "--"}</small></div><p>performance + efficiency</p></div>
+      <div class="box stat"><h3>Memory</h3><div class="big">${unit(fmt(hw.mem_bytes), "GB")}</div><p>${hw.apple_silicon ? "unified memory" : "for models and the system"}</p></div>
+      <div class="box stat"><h3>Cores</h3><div class="big">${hw.p_cores ?? "--"}${hw.e_cores == null ? "" : `<small>+ ${hw.e_cores}</small>`}</div><p>${hw.e_cores == null ? "real cores" : "performance + efficiency"}</p></div>
       <div class="box stat"><h3>Disk free</h3><div class="big">${unit(fmt(hw.disk_free_bytes), "GB")}</div><p>for models</p></div>
-      <div class="box stat"><h3>macOS</h3><div class="big">${esc(hw.macos || "--")}</div><p>${hw.apple_silicon === false ? "Apple Silicon needed" : "supported"}</p></div>
+      <div class="box stat"><h3>System</h3><div class="big">${esc(hw.macos || hw.os || "--")}</div><p>${plan.refused ? "not supported" : hw.macos ? "macOS" : esc(hw.arch || "")}</p></div>
     </div>
-    <div class="box wide"><h3>Recommended for this Mac</h3><p class="dim">${plan.download_gb ? plan.download_gb + " GB to download" : "All on disk"}</p>
+    <div class="box wide"><h3>Recommended for this machine</h3><p class="dim">${plan.download_gb ? plan.download_gb + " GB to download" : "All on disk"}</p>
       <div class="table"><table class="plan"><tr><th>model</th><th>ram</th><th>disk</th><th>tok/s</th><th>why</th></tr>
       ${chosen.map((m) => row(m)).join("")}${also.map((m) => row(m)).join("")}${no.map((m) => row(m, "no")).join("")}</table></div>
     </div>
@@ -46,7 +46,7 @@ export async function loadSetup() {
       <p class="dim" style="font-size:14px">Add <b>--tor</b> to download through Tor. Hugging Face sometimes refuses Tor exits.</p>
     </div>
     <div class="box wide"><h3>Speeds with ~ are estimates</h3>
-      <p>Only our three models are measured, on a 24 GB Apple M5. The rest are scaled from each chip's memory bandwidth. Ran one on your Mac? Tell us the chip, the model and the tok/s the page shows, and we will replace the estimate with your number.</p>
+      <p>Only our three models are measured, on a 24 GB Apple M5. The rest are scaled from each chip's memory bandwidth. Ran one on your machine? Tell us the chip, the model and the tok/s the page shows, and we will replace the estimate with your number.</p>
       <code class="cmd">github.com/NON-OS/ggfat/issues</code>
     </div>
     <div class="box wide"><h3>Connect your apps</h3>

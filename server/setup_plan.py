@@ -1,4 +1,4 @@
-"""First-run setup for GGFAT: look at the Mac, pick the models that fit.
+"""First-run setup for GGFAT: look at the machine, pick the models that fit.
 
     python server/setup_plan.py detect     what this machine is
     python server/setup_plan.py plan       which models fit, and why
@@ -12,7 +12,7 @@ Helpers used by scripts/setup.sh and scripts/get-models.sh:
     register [--dry-run] [--default <id>] <id>...
                               add entries to server/models.json (backup in models.json.bak)
 
-Standard library only. detect() also runs on Linux, so the tests run anywhere;
+Standard library only. Runs on macOS and Linux;
 plan() is a pure function of what detect() returns and the catalog.
 """
 
@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from setup_detect import (BANDWIDTH, CATALOG, DISK_HEADROOM_GB, GB, GIB, HEADROOM_GB,  # noqa: F401
                           HEADROOM_SMALL_GB, MAX_MODELS, MODELS_JSON, ROOT, VERIFIED, by_id, detect,
-                          home, installed, load_catalog)
+                          home, installed, linux_processor, load_catalog)
 from setup_fit import chip_family, disk_gb, format_detect, format_plan, plan, plan_json, speed  # noqa: F401
 from setup_models import merge_models, register, registry_entry, verify  # noqa: F401
 

@@ -32,7 +32,7 @@ Setup reads your chip, memory and disk, and offers what fits. All of these are u
 | **32 GB** | Qwen4 35B at 4 bits | the same two |
 | **48 GB and more** | Qwen4 35B at 8 bits | the same two, with a bigger cache |
 
-On Linux you choose and install the model yourself, see [where it runs](#where-it-runs).
+Linux gets the same picks by memory, except the 180B: setup does not size that one for a graphics card yet. No speed is promised there until someone has measured it.
 
 ## How fast
 
@@ -67,7 +67,7 @@ Stock llama.cpp gets those through page faults, 16 KB at a time, at 0.22 GB/s. T
 git clone https://github.com/NON-OS/ggfat.git
 cd ggfat
 scripts/install.sh        # runtimes, Tor, safety tests
-scripts/setup.sh          # reads your Mac, shows what fits, downloads on your yes
+scripts/setup.sh          # reads your machine, shows what fits, downloads on your yes
 ggfat                     # opens http://127.0.0.1:7777
 ```
 
@@ -96,7 +96,7 @@ ggfat                     # opens http://127.0.0.1:7777
 | | Dashboard and agent | NØNOS engine | One-command setup |
 |---|:---:|:---:|:---:|
 | **Mac**, Apple Silicon, macOS 14 or later | yes | yes, measured | yes |
-| **Linux** | yes | builds for CUDA and Vulkan, not tuned | not yet: [install by hand](#install) |
+| **Linux** | yes | builds for CUDA and Vulkan, not tuned | yes: apt, dnf or pacman; tried on Ubuntu 24.04 only |
 | **Windows** | inside WSL2, untested | inside WSL2, untested | not yet |
 
 ## The numbers
@@ -134,13 +134,13 @@ flowchart LR
 
 ## Install
 
-The one-command setup is for the Mac. On Linux the dashboard, the agent and the engine run, but you install Python, llama.cpp, bubblewrap and the models yourself.
-
 On a Mac you need an Apple Silicon Mac on macOS 14 or later and [Homebrew](https://brew.sh). Disk depends on what fits your Mac: about 3 GB on an 8 GB Mac, 32 GB on a 24 GB one.
 
-The five lines under [Start](#start) do it.
+On Linux you need Python 3.10, and user namespaces for the agent's sandbox. The installer asks for `sudo` once, for the packages of your distribution, and builds llama.cpp for your processor and graphics card.
 
-`install.sh` installs Python 3.12, llama.cpp and Tor from Homebrew, and the LookAtMyQuant runtime pinned to a commit we read line by line. It then runs the safety tests and stops if any fail.
+The five lines under [Start](#start) do it on both.
+
+On a Mac `install.sh` installs Python 3.12, llama.cpp and Tor from Homebrew, and the LookAtMyQuant runtime pinned to a commit we read line by line. On both it then runs the safety tests and stops if any fail.
 
 `scripts/setup.sh --dry-run` shows the plan without downloading. `--tor` downloads through Tor. Speeds marked `~` are estimates scaled from memory bandwidth; only our three models are measured. If you run one, [open an issue](https://github.com/NON-OS/ggfat/issues) with your chip, model and tok/s and we will put your number in.
 

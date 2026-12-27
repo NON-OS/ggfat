@@ -23,6 +23,11 @@ def mac(ram_gb, *, disk_gb=500, chip="Apple M5", macos="26.6", apple_silicon=Tru
     }
 
 
+def linux(ram_gb, **more):
+    return {**mac(ram_gb, chip="AMD Ryzen 9 7900 12-Core Processor", macos=None, apple_silicon=False, **more),
+            "os": "Linux", "arch": "x86_64"}
+
+
 def chosen(p):
     return [c["id"] for c in p["chosen"]]
 
@@ -146,10 +151,21 @@ class Plan(unittest.TestCase):
         self.assertIn("too old", p["refused"])
         self.assertTrue(sp.plan(mac(24, macos="14.0"), CATALOG)["ok"])
 
-    def test_linux_is_refused(self):
-        hw = mac(32)
-        hw["os"] = "Linux"
-        self.assertIn("macOS", sp.plan(hw, CATALOG)["refused"])
+    def test_linux_gets_a_model_and_no_invented_speed(self):
+        p = sp.plan(linux(24), CATALOG)
+        self.assertEqual(chosen(p), ["qwen4u", "deepseek"])
+        self.assertTrue(all(c["tok_s"] is None for c in p["chosen"]))
+        self.assertIn("not measured", sp.format_plan(p))
+
+    def test_linux_is_not_offered_the_models_streamed_from_the_ssd(self):
+        p = sp.plan(linux(128), CATALOG)
+        self.assertNotIn("qwen38fn", chosen(p) + [a["id"] for a in p["also_fits"]])
+
+    def test_linux_with_too_little_memory_is_refused(self):
+        self.assertIn("No model fits", sp.plan(linux(4), CATALOG)["refused"])
+
+    def test_windows_is_refused(self):
+        self.assertIn("WSL2", sp.plan({**linux(32), "os": "Windows"}, CATALOG)["refused"])
 
     def test_speed_scales_with_bandwidth(self):
         p = sp.plan(mac(64, chip="Apple M4 Max"), CATALOG)
@@ -172,6 +188,18 @@ class Plan(unittest.TestCase):
 
 
 class Detect(unittest.TestCase):
+    def test_two_threads_of_one_core_count_once(self):
+        threads = [f"processor : {n}\nmodel name : A Chip\nphysical id : 0\ncore id : {n % 6}\n" for n in range(12)]
+        with tempfile.TemporaryDirectory() as folder:
+            cpuinfo = Path(folder) / "cpuinfo"
+            cpuinfo.write_text("\n".join(threads))
+            self.assertEqual(sp.linux_processor(cpuinfo), ("A Chip", 6))
+
+    def test_no_cpuinfo_is_not_an_error(self):
+        chip, cores = sp.linux_processor(Path("/does/not/exist"))
+        self.assertIsNone(chip)
+        self.assertGreater(cores, 0)
+
     def test_detect_runs_here(self):
         with tempfile.TemporaryDirectory() as d:
             hw = sp.detect(Path(d) / "not-there-yet", CATALOG)

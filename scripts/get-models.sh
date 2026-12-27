@@ -9,7 +9,7 @@
 #                                     often rate-limits Tor exits: HTTP 429)
 #   scripts/get-models.sh --dry-run   show what would be downloaded, download nothing
 #
-# scripts/setup.sh picks the models that fit this Mac and calls this script.
+# scripts/setup.sh picks the models that fit this machine and calls this script.
 set -euo pipefail
 
 HOME_DIR="${NONOS_LOCAL_HOME:-$HOME/local-ai}"
@@ -36,7 +36,7 @@ done
 if [ $tor = 1 ]; then
   if [ $dry = 1 ]; then echo "would download through Tor (socks5h://127.0.0.1:9050)"
   else
-    nc -z 127.0.0.1 9050 || { echo "Tor is not running: brew services start tor"; exit 1; }
+    nc -z 127.0.0.1 9050 || { echo "Tor is not running: brew services start tor (Mac) or sudo systemctl start tor (Linux)"; exit 1; }
     export HTTPS_PROXY=socks5h://127.0.0.1:9050 HTTP_PROXY=socks5h://127.0.0.1:9050
     echo "downloading through Tor"
   fi

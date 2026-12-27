@@ -1,6 +1,7 @@
 #!/bin/bash
 # Install the runtimes GGFAT needs, each from a source you can check.
 #
+# On Linux this hands over to scripts/install-linux.sh. On a Mac:
 #   - Python 3.12 and llama.cpp from Homebrew
 #   - LookAtMyQuant runtime pinned to an audited commit (see docs/SAFETY.md)
 #   - Tor from Homebrew, as a local service on 127.0.0.1:9050
@@ -15,7 +16,8 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 say() { printf '\033[38;5;51m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[38;5;197mxx\033[0m %s\n' "$*"; exit 1; }
 
-[ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die "Apple Silicon Mac only"
+[ "$(uname -s)" != Linux ] || exec "$REPO/scripts/install-linux.sh"
+[ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die "needs an Apple Silicon Mac, or Linux"
 command -v brew >/dev/null || die "Homebrew is required: https://brew.sh"
 
 say "Homebrew packages: python@3.12 llama.cpp tor"
