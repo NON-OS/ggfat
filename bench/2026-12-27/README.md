@@ -94,3 +94,31 @@ No speed gain can be read from this: the two NØNOS runs differ by more than the
 
 `scripts/bench_engine.py` followed on the hot Mac: 11.0, 11.1 and 13.6 tok/s on the 300-word answer, 10.9 over 1000
 tokens at 16.5 W and 1.52 joules per token, and 75.0 tok/s reading a prompt of 2052 tokens.
+
+## The 35B on a processor alone
+
+AMD Ryzen 9 7900 with 12 cores and DDR5 memory that reads at 52 GB/s, 93 GiB of RAM, Linux, no graphics card. Qwen4 35B-A3B Uncensored at IQ2_XS, stock llama.cpp 1.2.0-dev (build 13735), 12 threads on the 12 real cores, temperature 0. The machine was not idle: other programs kept eight busy workers running, so reading speed moves a lot between runs. Two runs each, in tokens per second.
+
+Writing code from a 567-token prompt, 400 tokens out:
+
+| Drafting | Reading | Writing |
+|---|---:|---:|
+| none | 101 / 109 | 14.9 / 14.4 |
+| **MTP, 1 token ahead** | 102 / 79 | **18.7 / 18.5** |
+| MTP, 2 ahead | 102 / 67 | 17.3 / 16.6 |
+| MTP, 3 ahead | 89 / 86 | 14.4 / 15.3 |
+| MTP, 6 ahead | 90 / 86 | 9.9 / 10.2 |
+
+Writing a file back with one change, 16,384 tokens of context, at most 2,500 tokens out:
+
+| Drafting | Reading | Writing |
+|---|---:|---:|
+| none | 76 / 116 | 14.2 / 14.7 |
+| MTP, 1 token ahead | 91 / 100 | 17.7 / 19.6 |
+| **n-gram** | 103 / 102 | **55.3 / 58.1** |
+
+What did not help:
+
+- **More threads than cores.** 24 threads write 3.0 and 2.8 tok/s, against 14.9 and 14.4 with 12.
+- **Building without OpenMP.** The same speed without drafting (13.8 / 15.5), and 5.1 / 5.4 instead of 18.7 / 18.5 with MTP.
+- **Four requests at once.** 22.8 / 23.4 tok/s for all four together, so about 6 for each.

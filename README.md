@@ -32,17 +32,19 @@ Setup reads your chip, memory and disk, and offers what fits. All of these are u
 | **32 GB** | Qwen4 35B at 4 bits | the same two |
 | **48 GB and more** | Qwen4 35B at 8 bits | the same two, with a bigger cache |
 
-Linux gets the same picks by memory, except the 180B: setup does not size that one for a graphics card yet. No speed is promised there until someone has measured it.
+Linux gets the same picks by memory, except the 180B: setup does not size that one for a graphics card yet. On a processor alone, the 35B at 2 bits writes [18 tok/s on a 12-core Ryzen](bench/2026-12-27/README.md#the-35b-on-a-processor-alone); no graphics card is measured yet.
 
 ## How fast
 
-One machine is measured so far, a fanless MacBook Air M5 with 24 GB. More memory means a bigger cache and fewer reads. [Send us yours](https://github.com/NON-OS/ggfat/issues).
+These are from a fanless MacBook Air M5 with 24 GB. More memory means a bigger cache and fewer reads. [Send us yours](https://github.com/NON-OS/ggfat/issues).
 
 | | |
 |---|---|
 | **40 to 47 tok/s** | from the 35B, and 192 on code edits |
 | **15.2 tok/s** | from the 180B over a 1000-token answer, started cool: 68 GB of weights, nearly three times the memory. llama.cpp master of 13 December 2026: 10.2 with the same command line |
 | **31 times** | what the SSD gives when it is asked right: 6.9 GB/s with big parallel reads, 0.22 through page faults |
+
+The 35B also runs without a graphics card: on a 12-core Ryzen 9 7900 under Linux it writes **18 tok/s**, and **55** on code edits, with stock llama.cpp.
 
 DeepSeek V4.1-Flash has no measured speed yet. Logs and scripts are in [bench/](bench/). [What it cannot do](#honest-limits).
 
@@ -96,7 +98,7 @@ ggfat                     # opens http://127.0.0.1:7777
 | | Dashboard and agent | NØNOS engine | One-command setup |
 |---|:---:|:---:|:---:|
 | **Mac**, Apple Silicon, macOS 14 or later | yes | yes, measured | yes |
-| **Linux** | yes | builds for CUDA and Vulkan, not tuned | yes: apt, dnf or pacman; tried on Ubuntu 24.04 only |
+| **Linux** | yes | builds for CUDA, Vulkan or the processor alone, not tuned | yes: apt, dnf or pacman; tried on Ubuntu 24.04 only |
 | **Windows** | inside WSL2, untested | inside WSL2, untested | not yet |
 
 ## The numbers
