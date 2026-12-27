@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import threading
 from pathlib import Path
 
 from config import FORBIDDEN_PATHS, SANDBOX
+from linux_sandbox import bwrap_argv
 from tor import _tor_endpoint
 
 
@@ -139,3 +141,24 @@ def seatbelt_profile(net: str = "off", folder: Path | None = None) -> str:
             raise ValueError("net=tor needs Tor on the loopback address")
         prof += f'(allow network-outbound (remote ip "localhost:{port}"))\n'
     return prof
+
+
+def jailed(script: list[str], net: str = "off", folder: Path | None = None) -> list[str]:
+    """`script` wrapped in this system's kernel sandbox. On Linux commands never get a network, whatever `net` says:
+    the jail has no way to open only the Tor port, so it opens nothing. The web tool still works through Tor."""
+    if net not in NET_MODES:
+        raise ValueError(f"net must be one of {NET_MODES}")
+    where = folder or root()
+    if sys.platform.startswith("linux"):
+        return bwrap_argv(where, script, FORBIDDEN_PATHS, Path.home(), SANDBOX)
+    return ["/usr/bin/sandbox-exec", "-p", seatbelt_profile(net, where), *script]
+
+
+def jail_description(net: str, folder: Path) -> str:
+    """What the receipt hashes: the exact rules the commands ran under."""
+    if sys.platform.startswith("linux"):
+        return "\n".join(jailed(["true"], net, folder))
+    return seatbelt_profile(net, folder)
+
+
+SHELL = "/bin/zsh" if sys.platform == "darwin" else "/bin/bash"

@@ -18,6 +18,10 @@ BROWSER_FILE="$NONOS_LOCAL_HOME/browser"
 # the saved choice, else NONOS_LOCAL_BROWSER, else the system default browser
 show() {
   local app="${NONOS_LOCAL_BROWSER:-}"
+  if [ "$(uname -s)" != Darwin ]; then
+    { command -v "${app:-xdg-open}" >/dev/null && "${app:-xdg-open}" "$URL" >/dev/null 2>&1 & } || echo "open $URL"
+    return 0
+  fi
   [ -z "$app" ] && [ -f "$BROWSER_FILE" ] && app="$(cat "$BROWSER_FILE")"
   if [ -n "$app" ] && open -Ra "$app" 2>/dev/null; then open -a "$app" "$URL"; else open "$URL"; fi
 }

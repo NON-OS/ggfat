@@ -19,7 +19,7 @@ from prompts import (AGENT_SYSTEM, KEEP_GOING, LAST_STEPS, NUDGE, OUT_OF_STEPS, 
                      SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
-from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
+from sandbox import _LOCAL, NET_MODES, fresh_folder, jail_description, project_folder
 from signing import SIGNER, model_record, sign_receipt
 from tools import run_tool
 
@@ -397,7 +397,7 @@ class Agent:
                                   "output": finals[-1] if finals else "", "output_sha256": receipt.sha256_text(finals[-1] if finals else ""),
                                   "agent": {"auto": job["auto"], "steps": job["trace"], "sandbox": str(job["root"]),
                                             "net": job["net"], "tainted": job["tainted"], "taint_reason": job["taint_reason"],
-                                            "sandbox_profile_sha256": receipt.sha256_text(seatbelt_profile(job["net"], job["root"]))},
+                                            "sandbox_profile_sha256": receipt.sha256_text(jail_description(job["net"], job["root"]))},
                                   "inference_network": {"offline": offline, "snapshots": len(nets),
                                                         "sockets": sorted({s for n in nets for s in n.get("sockets", [])})}})
                 if r:

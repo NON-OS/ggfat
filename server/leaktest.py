@@ -9,17 +9,17 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sandbox import NET_MODES, seatbelt_profile
+from sandbox import NET_MODES, jailed
 from tools import run_env
 from tor import TOR
 
 
 def sandbox_probe(code: str, net: str = "off", timeout: int = 20) -> tuple[int, str]:
-    """Run a Python snippet under the same seatbelt profile and environment as
+    """Run a Python snippet in the same kernel sandbox and environment as
     agent `run` commands. Used by the leak test."""
     folder = Path(tempfile.mkdtemp(prefix="nl-probe-"))
     try:
-        p = subprocess.run(["/usr/bin/sandbox-exec", "-p", seatbelt_profile(net, folder), "/usr/bin/python3", "-c", code],
+        p = subprocess.run(jailed(["/usr/bin/python3", "-c", code], net, folder),
                            cwd=str(folder), env=run_env(net, "nonos-leaktest"), capture_output=True, text=True, timeout=timeout)
         return p.returncode, (p.stdout + p.stderr).strip()[-300:]
     finally:

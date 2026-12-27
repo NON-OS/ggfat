@@ -10,7 +10,7 @@ from pathlib import Path
 
 from config import FORBIDDEN_CMD, SANDBOX
 from safety import FetchRefused, check_fetch_url
-from sandbox import _LOCAL, inside_sandbox, path_allowed, root, seatbelt_profile
+from sandbox import SHELL, _LOCAL, inside_sandbox, jailed, path_allowed, root
 from tor import TOR, tor_proxy_for
 
 
@@ -63,7 +63,9 @@ def run_env(net: str, isolation: str) -> dict:
     proxy variable points at Tor with this job's isolation username."""
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(SANDBOX),
            "CARGO_HOME": str(SANDBOX / ".cargo"), "RUSTUP_HOME": os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup")),
-           "LANG": "en_US.UTF-8", "TERM": "dumb"}
+           "LANG": "en_US.UTF-8", "TERM": "dumb",
+           # a .pyc is matched by size and whole seconds: a quick same-size fix would run the old code again
+           "PYTHONDONTWRITEBYTECODE": "1"}
     if net == "tor":
         proxy = tor_proxy_for(isolation)
         for k in ("ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"):
@@ -125,7 +127,7 @@ def run_tool(name: str, args: dict) -> str:
             raise PermissionError("command refused by the safety filter")
         net = _job_local("net", "off")
         env = run_env(net, "nonos-" + _job_local("jid", "run"))
-        p = subprocess.run(["/usr/bin/sandbox-exec", "-p", seatbelt_profile(net), "/bin/zsh", "-c", cmd], cwd=base, env=env, capture_output=True,
+        p = subprocess.run(jailed([SHELL, "-c", cmd], net), cwd=base, env=env, capture_output=True,
                            text=True, timeout=int(args.get("timeout", 300)))
         out = (p.stdout + ("\n" + p.stderr if p.stderr else ""))[-20000:]
         return f"exit {p.returncode}\n{out}"

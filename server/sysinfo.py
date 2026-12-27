@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
+from pathlib import Path
 
 
 def other_model_servers(our_port: int) -> list[int]:
@@ -25,7 +27,15 @@ def other_model_servers(our_port: int) -> list[int]:
     return pids
 
 
+def _linux_memory() -> dict:
+    kb = dict(re.findall(r"^(\w+):\s+(\d+) kB", Path("/proc/meminfo").read_text(), re.M))
+    total, free = int(kb["MemTotal"]), int(kb["MemAvailable"])
+    return {"total_gb": round(total / 2**20, 1), "used_gb": round((total - free) / 2**20, 1)}
+
+
 def memory() -> dict:
+    if sys.platform.startswith("linux"):
+        return _linux_memory()
     total = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout)
     vm = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
     page = int(re.search(r"page size of (\d+)", vm).group(1))
