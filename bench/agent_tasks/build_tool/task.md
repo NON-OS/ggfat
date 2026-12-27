@@ -1,0 +1,1 @@
+Build a Python command-line tool, run as `python3 -m csvsum FILE COLUMN`, that prints the sum of a column of a CSV file with a header row, with two decimals. Empty cells count as 0. A missing file, a missing column or a cell that is not a number prints one line to stderr and exits with 1. Standard library only, with tests and a README.

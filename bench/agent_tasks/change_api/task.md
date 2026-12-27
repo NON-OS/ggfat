@@ -1,0 +1,1 @@
+`convert(value, unit)` in units/core.py always converts to metres. Change it to `convert(value, source, target)`, support m, km, cm and mi for both, and raise ValueError for an unknown unit. Update every caller and the tests. The report and the route must print the same text as now.
