@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import os
 import re
 import platform
 import statistics
@@ -113,6 +114,30 @@ def stream(prompt: str, tokens: int) -> dict:
             "thermal": power.THERMAL_NAMES[power.thermal_level() or 0]}
 
 
+def launch(cmd: list[str], log: Path, **env: str) -> subprocess.Popen:
+    """The engine, started the way the dashboard starts it (without Metal residency sets), once it answers."""
+    with open(log, "w") as f:
+        srv = subprocess.Popen(cmd, stdout=f, stderr=subprocess.STDOUT,
+                               env={**os.environ, "GGML_METAL_NO_RESIDENCY": "1", **env})
+    while True:
+        if srv.poll() is not None:
+            sys.exit(f"the engine stopped while loading, see {log}")
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2)
+            return srv
+        except OSError:                  # not listening yet, or still loading the model
+            time.sleep(1)
+
+
+def close(srv: subprocess.Popen) -> None:
+    srv.terminate()
+    try:
+        srv.wait(30)
+    except subprocess.TimeoutExpired:
+        srv.kill()
+        srv.wait()
+
+
 def context_memory(log: str) -> dict:
     """The context and cache sizes the engine itself printed while loading (needs -lv 4), in MiB."""
     mem: dict = {"n_ctx": None, "kv_mib": [], "recurrent_mib": None}
@@ -126,44 +151,46 @@ def context_memory(log: str) -> dict:
     return mem
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--heat", type=float, default=0, help="minutes of nonstop writing to measure throttling")
-    ap.add_argument("--cache-gb", type=float, help="expert cache size; default: sized from this Mac's RAM")
-    a = ap.parse_args()
-
+def engine_command(cache_gb: float | None = None) -> tuple[list[str], dict]:
+    """The command that serves the 180B as the dashboard does, and the record of the machine it runs on."""
     spec = json.loads((ROOT / "server/models.json").read_text())["qwen38fn"]
     model = HOME / spec["path"]
     gguf = model / spec["file"]
     binary = HOME / "engine/bin/llama-server"
     if not gguf.exists() or not binary.exists():
         sys.exit("needs the 180B (setup in the dashboard) and the engine (engine/build.sh)")
-    cache = int(a.cache_gb * 1024) if a.cache_gb else moe_cache_mib(spec["moe_cache"])
-    args = [a2.replace("{model}", str(model)) for a2 in spec["args"]]
-    ram = round(int(sysctl("hw.memsize")) / 2**30)
-    chip = sysctl("machdep.cpu.brand_string")
-    p0 = power.read() or {}
-    res = {"chip": chip, "ram_gb": ram, "macos": platform.mac_ver()[0], "cache_mib": cache,
-           "on_charger": p0.get("on_ac"), "thermal_at_start": power.THERMAL_NAMES[power.thermal_level() or 0],
-           "date": time.strftime("%Y-%m-%d %H:%M")}
-    print(f"{chip}, {ram} GB, macOS {res['macos']}, expert cache {cache / 1024:.1f} GB, "
+    cache = int(cache_gb * 1024) if cache_gb else moe_cache_mib(spec["moe_cache"])
+    supply = power.read() or {}
+    res = {"model": spec["file"], "chip": sysctl("machdep.cpu.brand_string"), "ram_gb": round(int(sysctl("hw.memsize")) / 2**30),
+           "macos": platform.mac_ver()[0], "cache_mib": cache, "on_charger": supply.get("on_ac"),
+           "thermal_at_start": power.THERMAL_NAMES[power.thermal_level() or 0], "date": time.strftime("%Y-%m-%d %H:%M")}
+    print(f"{res['chip']}, {res['ram_gb']} GB, macOS {res['macos']}, expert cache {cache / 1024:.1f} GB, "
           f"{'charger' if res['on_charger'] else 'battery'}, {res['thermal_at_start']}", flush=True)
+    args = [arg.replace("{model}", str(model)) for arg in spec["args"]]
+    return [str(binary), "-m", str(gguf), *args, "--moe-cache-mib", str(cache),
+            "--host", "127.0.0.1", "--port", str(PORT), "--no-webui", "-lv", "4"], res
 
-    out = ROOT / "bench" / f"engine-{chip.replace('Apple ', '').replace(' ', '')}-{ram}gb-{time.strftime('%Y%m%d-%H%M')}"
-    out.parent.mkdir(exist_ok=True)
-    with open(out.with_suffix(".log"), "w") as log:
-        srv = subprocess.Popen([str(binary), "-m", str(gguf), *args, "--moe-cache-mib", str(cache),
-                                "--host", "127.0.0.1", "--port", str(PORT), "--no-webui", "-lv", "4"], stdout=log, stderr=subprocess.STDOUT)
+
+def result_path(kind: str, res: dict) -> Path:
+    """Where a measurement is saved, without its suffix."""
+    chip = res["chip"].replace("Apple ", "").replace(" ", "")
+    folder = ROOT / "bench"
+    folder.mkdir(exist_ok=True)
+    return folder / f"{kind}-{chip}-{res['ram_gb']}gb-{time.strftime('%Y%m%d-%H%M')}"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--heat", type=float, default=0, help="minutes of nonstop writing to measure throttling")
+    ap.add_argument("--cache-gb", type=float, help="expert cache size; default: sized from this Mac's RAM")
+    a = ap.parse_args()
+
+    cmd, res = engine_command(a.cache_gb)
+    chip, ram, cache = res["chip"], res["ram_gb"], res["cache_mib"]
+    out = result_path("engine", res)
+    t0 = time.time()
+    srv = launch(cmd, out.with_suffix(".log"))
     try:
-        t0 = time.time()
-        while True:
-            if srv.poll() is not None:
-                sys.exit(f"the engine stopped while loading, see {out.with_suffix('.log')}")
-            try:
-                urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2)
-                break
-            except Exception:
-                time.sleep(1)
         res["load_s"] = round(time.time() - t0, 1)
         res["memory"] = context_memory(out.with_suffix(".log").read_text())
         print("context memory:", res["memory"], flush=True)
@@ -199,8 +226,7 @@ def main() -> None:
                                     "watts": s["watts"], "thermal": s["thermal"]})
                 print("heat:", res["heat"][-1], flush=True)
     finally:
-        srv.terminate()
-        srv.wait(30)
+        close(srv)
         out.with_suffix(".json").write_text(json.dumps(res, indent=1) + "\n")
 
     best = max(res["answer_300_words"])
