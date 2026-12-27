@@ -128,6 +128,7 @@
     </aside>
     <div class="chatcol">
     <div id="agentBar" class="agentbar" hidden></div>
+    <details id="projectPin" class="planpin project" hidden><summary></summary><div class="stones"></div><button type="button" class="ghost go"></button></details>
     <details id="planPin" class="planpin" open hidden><summary></summary><div></div></details>
     <div id="taint" class="taint" hidden><div><b>CAREFUL</b><span id="taintWhy"></span></div></div>
     <div id="agentLog" class="log term"></div>
@@ -139,6 +140,7 @@
         <label title="What the agent's commands may reach. Off means no network at all, enforced by the kernel.">internet <select id="aNet"><option value="off">off</option><option value="tor">tor only</option></select></label>
         <label class="switch" title="Commands and edits run without a click. Anything read from the web switches asking back on."><input type="checkbox" id="aAuto" checked><span></span> no asking</label>
         <label class="switch" title="On a hard step the agent swaps in the 180B to think, then back to the fast model. Each swap pauses about 30 s."><input type="checkbox" id="aDeep"><span></span> deep (180B)</label>
+        <label class="switch" title="For a goal too big for one sitting. The agent plans milestones, starts each one with a clear head, and goes on only when your tests pass."><input type="checkbox" id="aBig"><span></span> big project</label>
         <span id="agentStatus" class="status"></span>
         <span class="actions"><button type="button" id="agentUndo" class="ghost" hidden>undo</button><button type="button" id="agentKill" class="danger" hidden>KILL</button><button id="agentGo">START</button></span>
       </div>

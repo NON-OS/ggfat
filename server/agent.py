@@ -98,8 +98,9 @@ class Agent:
         return {"running": self.summary(running) if running else None, "last": self.summary(last) if last else None}
 
     def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 60, folder: str = "",
-              net: str = "off", follow: str = "", brain: str = "") -> str:
-        if SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
+              net: str = "off", follow: str = "", brain: str = "", work: Path | None = None) -> str:
+        """Starts a job and returns its id. `work` is a folder already checked by the caller, in place of `folder`."""
+        if work is None and SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
             SANDBOX.mkdir(parents=True, exist_ok=True)
             job = self.new_job(task, model, auto, SANDBOX, net)
             self.emit(job, "final", text=SMALL_TALK_REPLY)
@@ -114,10 +115,12 @@ class Agent:
         except KeyError:
             prev = None
         if prev and (not prev["done"] or prev["root"] == SANDBOX
-                     or (folder and project_folder(folder) != prev["root"])):
+                     or (folder and project_folder(folder) != prev["root"]) or (work and work != prev["root"])):
             prev = None                   # a follow-up continues a finished job's project, nothing else
         if prev:
             work, fresh = prev["root"], False
+        elif work:
+            fresh = False
         else:
             work = project_folder(folder) if folder else fresh_folder(task)
             fresh = not folder

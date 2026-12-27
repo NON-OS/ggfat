@@ -1,0 +1,63 @@
+// A big project: its milestones, how each one ended, and the buttons to stop it or carry on.
+import { api } from "./api.js";
+import { $, state } from "./dom.js";
+import { esc } from "./markdown.js";
+
+const POLL_MS = 2000;
+const MARK = { open: "□", running: "▶", done: "✓", untested: "✓", failed: "✕", stopped: "■" };
+const SAY = { planning: "PLANNING", running: "RUNNING", done: "DONE", failed: "STUCK", stopped: "STOPPED" };
+let shown = null;
+let timer = 0;
+let follow = () => {};
+
+export const projectRunning = () => Boolean(shown) && (shown.status === "planning" || shown.status === "running");
+export function onProjectJob(fn) { follow = fn; }
+
+function render() {
+  const pin = $("#projectPin");
+  pin.hidden = !shown;
+  if (!shown) return;
+  const stones = shown.milestones, n = stones.filter((m) => m.status === "done" || m.status === "untested").length;
+  $("summary", pin).innerHTML = `PROJECT <b>${stones.length ? `${n} / ${stones.length}` : ""}</b> ${SAY[shown.status]}`;
+  $(".stones", pin).innerHTML = `<p>${esc(shown.goal)}</p>`
+    + (shown.why ? `<p class="why">${esc(shown.why)}</p>` : "")
+    + stones.map((m) => `<div class="stone ${esc(m.status)}" title="${esc(m.check)}"><i>${MARK[m.status]}</i>${esc(m.title)}${m.status === "untested" ? " <small>not tested</small>" : ""}</div>`).join("");
+  const go = $(".go", pin);
+  go.hidden = shown.status === "done";
+  go.textContent = projectRunning() ? "stop project" : "carry on";
+  $("#agentGo").disabled = shown.status === "planning";
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  const answer = await api("/api/project/current").catch((e) => ({ error: e.message }));
+  if (answer.error) {
+    if (projectRunning()) timer = setTimeout(refresh, POLL_MS);     // the server is restarting: ask again
+    return;
+  }
+  shown = answer.project || null;
+  render();
+  const now = shown?.milestones.find((m) => m.status === "running");
+  if (projectRunning() && now?.job && !state.job && now.job !== state.lastJob) follow(now, shown);
+  if (projectRunning()) timer = setTimeout(refresh, POLL_MS);
+}
+
+// Returns an error message, or "" when the project has started.
+export async function startProject(request) {
+  const answer = await api("/api/project/start", request);
+  if (answer.error) return answer.error;
+  $("#projectPin").open = true;
+  await refresh();
+  return "";
+}
+export async function stopProject() {
+  await api("/api/project/stop", { id: shown.id });
+  await refresh();
+}
+$("#projectPin .go").onclick = async () => {
+  if (projectRunning()) return stopProject();
+  const answer = await api("/api/project/resume", { id: shown.id });
+  await refresh();
+  if (answer.error) $(".stones", $("#projectPin")).insertAdjacentHTML("afterbegin", `<p class="why">${esc(answer.error)}</p>`);
+};
+refresh();

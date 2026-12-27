@@ -1,0 +1,142 @@
+"""A big project: planned once, one fresh job per milestone, and on to the next only when the tests pass."""
+import json
+import sys
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+from project_folder import ScriptedAgent, write  # first: it points the server at throwaway folders
+import agent
+import nonos_local as nl
+import project
+import project_plan
+import project_store
+
+PLAN = json.dumps([{"title": "Add", "task": "write add", "check": "2 + 2 is 4"},
+                   {"title": "Readme", "task": "write the readme", "check": "it is there"}])
+WAIT_SECONDS = 60
+
+
+class Plan(unittest.TestCase):
+    def test_reads_a_plan_with_talk_around_it(self):
+        rows = project_plan.parse(f"Here it is:\n```json\n{PLAN}\n```")
+        self.assertEqual([r["title"] for r in rows], ["Add", "Readme"])
+        self.assertEqual(rows[0]["status"], "open")
+
+    def test_refuses_what_is_not_a_plan(self):
+        for bad in ("", "no list", "[]", "[{]", '["x"]', '[{"title": "a", "task": "b"}]',
+                    '[{"title": "a", "task": " ", "check": "c"}]', json.dumps(json.loads(PLAN) * 13)):
+            with self.subTest(bad=bad[:40]), self.assertRaises(ValueError):
+                project_plan.parse(bad)
+
+
+class Store(unittest.TestCase):
+    def test_an_id_never_becomes_a_path_and_a_damaged_file_is_none(self):
+        self.assertIsNone(project_store.load("../../etc/passwd"))
+        project_store.DIR.mkdir(parents=True, exist_ok=True)
+        broken = project_store.DIR / "aaaaaaaaaaaa.json"
+        broken.write_text("{")
+        self.addCleanup(broken.unlink)
+        self.assertIsNone(project_store.load("aaaaaaaaaaaa"))
+
+
+class Run(ScriptedAgent):
+    def setUp(self):
+        super().setUp()
+        write(self.dir, {"calc.py": self.BAD, "tests/test_calc.py": self.TEST})
+        self.projects = project.Projects()
+        self.asked = []
+        for patch in (mock.patch.object(project, "project_folder", lambda _: self.dir),
+                      mock.patch.object(agent.power, "cool_pause", lambda *a: 0),
+                      mock.patch.object(agent, "SIGNER", None),
+                      mock.patch.object(nl.BACKEND, "last_net", None, create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def model(self, *replies):
+        left = iter(replies)
+
+        def stream(key, msgs, **kw):
+            self.asked.append([dict(m) for m in msgs])
+            reply = next(left, "DONE: done")
+            if isinstance(reply, tuple):
+                yield "tool_calls", [{"id": "c", "name": reply[0], "arguments": json.dumps(reply[1])}]
+            else:
+                yield "text", reply
+        patch = mock.patch.object(nl.BACKEND, "stream", stream)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def finish(self, pid):
+        end = time.monotonic() + WAIT_SECONDS
+        while pid in self.projects._stops:
+            self.assertLess(time.monotonic(), end, "the project never ended")
+            time.sleep(0.02)
+        return project_store.load(pid)
+
+    def go(self, **kw):
+        return self.projects.start("a calculator", "driver", **{"auto": True, "folder": "x", "net": "off", "brain": "", **kw})
+
+    def test_every_milestone_starts_fresh_and_knows_the_goal(self):
+        self.model(PLAN, ("write_file", {"path": "calc.py", "content": self.GOOD}), "DONE: add works", "DONE: reviewed",
+                   ("write_file", {"path": "README.md", "content": "calc"}), "DONE: readme", "DONE: reviewed")
+        done = self.finish(self.go()["id"])
+        self.assertEqual((done["status"], [m["status"] for m in done["milestones"]]), ("done", ["done", "done"]), done)
+        second = next(m for m in self.asked if "milestone 2 of 2" in m[1]["content"])
+        self.assertEqual(len(second), 2)                       # nothing of the first conversation is carried
+        self.assertIn("a calculator", second[1]["content"])
+        self.assertIn("1. [x] Add", second[1]["content"])
+        with self.assertRaises(ValueError):
+            self.projects.resume(done["id"])
+
+    def test_failing_tests_hold_the_project_and_it_can_carry_on(self):
+        self.model(PLAN, *[r for _ in range(project.ATTEMPTS) for r in (
+            ("write_file", {"path": "calc.py", "content": self.BAD + "#\n"}), *["DONE: works, trust me"] * 5)])
+        held = self.finish(self.go()["id"])
+        self.assertEqual((held["status"], [m["status"] for m in held["milestones"]]), ("failed", ["failed", "open"]), held)
+        self.assertIn("tests fail", held["why"])
+        self.model(("write_file", {"path": "calc.py", "content": self.GOOD}), "DONE: fixed", "DONE: reviewed", "DONE: readme")
+        self.projects.resume(held["id"])
+        self.assertEqual(self.finish(held["id"])["status"], "done")
+
+    def test_no_usable_plan_ends_with_the_reason(self):
+        self.model("I would rather not", "still no")
+        ended = self.finish(self.go()["id"])
+        self.assertEqual(ended["status"], "failed")
+        self.assertIn("no usable plan", ended["why"])
+
+    def test_code_that_gives_orders_switches_asking_back_on(self):
+        self.model(PLAN)
+        with mock.patch.object(project_plan, "injection_reason", lambda _: "ignore previous"):
+            ended = self.finish(self.go()["id"])
+        self.assertFalse(ended["auto"])
+
+    def test_one_at_a_time_and_stop_ends_it(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def slow(*a, **kw):
+            entered.set()
+            release.wait(WAIT_SECONDS)
+            return PLAN
+        with mock.patch.object(nl.BACKEND, "complete", slow):
+            pid = self.go()["id"]
+            self.assertTrue(entered.wait(WAIT_SECONDS))
+            with self.assertRaises(ValueError):
+                self.go()
+            self.projects.stop(pid)
+            release.set()
+            self.assertEqual(self.finish(pid)["status"], "stopped")
+
+    def test_an_empty_goal_is_refused_and_a_restart_reads_as_stopped(self):
+        with self.assertRaises(ValueError):
+            self.projects.start("  ", "driver", auto=True, folder="x", net="off", brain="")
+        project_store.save({"id": "b" * 12, "status": "running", "milestones": []})
+        self.addCleanup((project_store.DIR / f"{'b' * 12}.json").unlink)
+        self.assertEqual(self.projects.current()["status"], "stopped")
+
+
+if __name__ == "__main__":
+    unittest.main()

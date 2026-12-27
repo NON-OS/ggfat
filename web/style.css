@@ -370,3 +370,13 @@ select { max-width: 220px; }
 .card.gate .lbl { font-weight: 700; }
 .idle-card .sugg { margin-top: 18px; }
 @media (max-width: 1100px) { .history.sessions { display: flex; max-height: 170px; } #tab-agent .chatgrid { grid-template-rows: auto 1fr; } }
+
+/* a big project and its milestones */
+.planpin.project .stones { max-height: 32vh; overflow-y: auto; }
+.planpin.project p { margin: 4px 0; }
+.planpin.project .why { font-weight: 700; }
+.planpin.project .go { font-size: 11px; padding: 4px 10px; margin-top: 8px; }
+.stone { padding: 2px 0; }
+.stone i { display: inline-block; width: 22px; font-style: normal; }
+.stone.running { font-weight: 700; }
+.stone.done, .stone.untested { color: var(--ink2); }

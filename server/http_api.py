@@ -8,6 +8,7 @@ import re
 from http.server import BaseHTTPRequestHandler
 
 from agent import AGENT
+from project import PROJECTS
 from backend import BACKEND, memory
 from chat_routes import ChatRoutes
 import chats
@@ -112,6 +113,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 return self._json({"error": str(e)})
         if path == "/api/agent/current":
             return self._json(AGENT.current())
+        if path == "/api/project/current":
+            return self._json({"project": PROJECTS.current()})
         if path == "/api/agent/sessions":
             return self._json({"sessions": AGENT.sessions()})
         if path.startswith("/api/agent/events/"):
@@ -172,6 +175,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                                   max_steps=int(body.get("max_steps", 60)), folder=body.get("folder", "").strip(),
                                   net=net, follow=str(body.get("follow", "")), brain=str(body.get("brain", "")))
                 return self._json({"id": jid, "folder": str(AGENT.jobs[jid]["root"])})
+            if path.startswith("/api/project/"):
+                return self._project(path.rsplit("/", 1)[1], body)
             if path == "/api/agent/undo":
                 return self._json({"ok": True, "text": AGENT.undo(body["id"])})
             if path == "/api/agent/stop":
@@ -203,6 +208,30 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 return self._json(TOR.status())
         except Exception as e:
             return self._json({"error": str(e)}, 500)
+        self.send_error(404)
+
+    def _project(self, action: str, body: dict) -> None:
+        """Start, resume or stop a project of several milestones."""
+        try:
+            if action == "start":
+                model, net = str(body.get("model") or DEFAULT_MODEL), str(body.get("net", "off"))
+                brain = str(body.get("brain", ""))
+                if model not in MODELS or (brain and brain not in MODELS):
+                    return self._json({"error": "that model is not installed: open MACHINE to pick one"}, 400)
+                if net not in NET_MODES:
+                    return self._json({"error": f"net must be one of {list(NET_MODES)}"}, 400)
+                return self._json({"project": PROJECTS.start(
+                    str(body.get("goal", "")), model, auto=bool(body.get("auto")),
+                    folder=str(body.get("folder", "")).strip(), net=net, brain=brain)})
+            if action == "resume":
+                return self._json({"project": PROJECTS.resume(str(body.get("id", "")))})
+            if action == "stop":
+                PROJECTS.stop(str(body.get("id", "")))
+                return self._json({"ok": True})
+        except KeyError:
+            return self._json({"error": "no such project"}, 404)
+        except (ValueError, PermissionError) as e:
+            return self._json({"error": str(e)}, 400)
         self.send_error(404)
 
     def _agent_events(self, jid: str) -> None:

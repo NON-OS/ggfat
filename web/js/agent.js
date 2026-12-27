@@ -2,6 +2,7 @@
 import { api, clock } from "./api.js";
 import { $, state } from "./dom.js";
 import { esc, md } from "./markdown.js";
+import { onProjectJob, projectRunning, startProject, stopProject } from "./project.js";
 import { loadSessions, onOpenSession } from "./sessions.js";
 import { enterSends } from "./tabs.js";
 
@@ -164,6 +165,16 @@ $("#agentForm").onsubmit = async (e) => {
   const net = $("#aNet").value;
   localStorage.setItem("nl.folder", folder);
   localStorage.setItem("nl.net", net);
+  if ($("#aBig").checked) {
+    const failed = await startProject({ goal: task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net, brain: $("#aDeep").checked ? "qwen38fn" : "" });
+    if (failed) return void addCard("error", esc(failed));
+    $("#agentIn").value = "";
+    $("#aBig").checked = false;
+    followBar.hidden = true;
+    taskCard(task, folder, net, false);
+    addCard("note", `<div class="lbl">PLANNING</div>splitting the goal into milestones`);
+    return;
+  }
   const prior = followId;
   const card = taskCard(task, folder, net, prior);
   const brain = $("#aDeep").checked ? "qwen38fn" : "";
@@ -377,13 +388,17 @@ function watch(id, t0, folder, live = true) {
         $("#agentKill").hidden = true;
         $("#agentUndo").hidden = edits + runs === 0;   // nothing changed, nothing to undo
         action = "finished";
-        offerFollowUp(id, folder);
+        if (!projectRunning()) offerFollowUp(id, folder);
         paint(false);
         break;
     }
   };
 }
-$("#agentKill").onclick = () => state.job && api("/api/agent/stop", { id: state.job });
+onProjectJob((stone, project) => {
+  taskCard(stone.title, project.root, project.net, false);
+  watch(stone.job, performance.now(), project.root);
+});
+$("#agentKill").onclick = () => projectRunning() ? stopProject() : state.job && api("/api/agent/stop", { id: state.job });
 $("#agentUndo").onclick = async () => {
   if (!state.lastJob) return;
   const r = await api("/api/agent/undo", { id: state.lastJob });

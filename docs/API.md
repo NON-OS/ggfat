@@ -57,6 +57,12 @@ Events: `status`, `draft` (drafter text), `text` (final answer), `done`, `error`
 
 `POST /api/agent/stop` `{"id": "<job>"}`
 
+`POST /api/project/start` `{"goal": "...", "model": "qwen4u", "folder": "~/code/project", "auto": true, "net": "off", "brain": ""}` splits the goal into milestones and runs each as its own agent job. Returns `{"project": {...}}`, or `{"error": "..."}` when the agent is already working.
+
+`GET /api/project/current` returns the newest project: `status` (`planning`, `running`, `done`, `failed`, `stopped`), `why`, and `milestones` with `title`, `task`, `check`, `status` (`open`, `running`, `done`, `untested`, `failed`, `stopped`) and `job`, the id for `/api/agent/events/<id>`.
+
+`POST /api/project/stop` and `POST /api/project/resume` take `{"id": "<project>"}`. Resume starts at the first unfinished milestone.
+
 ## Tor
 
 `POST /api/tor` `{"enabled": true}` turns routing on or off. `{"check": true}` asks check.torproject.org through the current route and returns the status.
