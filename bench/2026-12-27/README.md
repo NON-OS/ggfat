@@ -1,6 +1,6 @@
-# 27 December 2026: what DeepSeek V4.1-Flash asks of a 24 GB Mac
+# 27 December 2026: DeepSeek V4.1-Flash on 24 GB, and the eviction rule on the 180B
 
-No speed was measured here. A Linux machine with 4 CPU cores and 15 GB of RAM ran the real weights of
+No speed of DeepSeek was measured. A Linux machine with 4 CPU cores and 15 GB of RAM ran the real weights of
 `DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K` (222.9 GB) once, fetched layer by layer with
 [research/stream](../../research/stream), and wrote down which experts each token uses. The rest replays that.
 
@@ -54,3 +54,20 @@ while it reads others. DeepInfer-Mac reports 1.2 to 1.4 tok/s for one 24 GB MacB
 the model ([arXiv 2610.36564](https://arxiv.org/abs/2610.36564)).
 
 `deepseek41/results.txt` has the raw output, `deepseek41/routing-hits.txt` hits and picks per layer and bias.
+
+## The eviction rule on the 180B
+
+Measured on a MacBook Air M5 with 24 GB, macOS 26.6: Qwen3.8 Flash-Next 180B at IQ2_XS, 10 GB cache, 32K context,
+`scripts/bench_eviction.py`. Every run started from a Mac that reported cool, and every run wrote the same text.
+
+| Run | Rule | Prose, tok/s | Code, tok/s | Experts found |
+|---|---|---:|---:|---:|
+| 1 | llama.cpp's | 17.05 | 21.91 | 89.65% |
+| 2 | NØNOS | 19.66 | 20.15 | 89.83% |
+| 3 | NØNOS | 14.61 | 17.89 | 89.83% |
+| 4 | llama.cpp's | 16.52 | 18.10 | 89.65% |
+
+No speed gain can be read from this: the two NØNOS runs differ by more than the two rules do.
+
+`scripts/bench_engine.py` followed on the hot Mac: 11.0, 11.1 and 13.6 tok/s on the 300-word answer, 10.9 over 1000
+tokens at 16.5 W and 1.52 joules per token, and 75.0 tok/s reading a prompt of 2052 tokens.
