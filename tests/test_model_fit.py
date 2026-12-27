@@ -1,6 +1,7 @@
 """The fit check: reads real GGUF headers, refuses broken ones, and gets the arithmetic right."""
 import contextlib
 import io
+import os
 import struct
 import sys
 import tempfile
@@ -9,6 +10,7 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
+os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import fit_command
 import gguf_source
