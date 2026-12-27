@@ -49,7 +49,7 @@ FORBIDDEN_PATHS = [Path.home() / p for p in (
     "Library/Application Support/BraveSoftware", "Library/Application Support/Arc",
     ".zsh_history", ".bash_history", ".python_history", ".lesshst", ".viminfo",
 )] + [HOME / p for p in (
-    "receipts", "checkpoints", "chats", "chats.key", "dashboard.log", "backend.log", "models",
+    "receipts", "agent-jobs", "agent-memory", "checkpoints", "chats", "chats.key", "dashboard.log", "backend.log", "models",
 )] + [Path(os.path.expanduser(p)) for p in os.environ.get("NONOS_LOCAL_PROTECT", "").split(":") if p]
 FORBIDDEN_CMD = re.compile(
     r"\b(sudo|su|doas|bputil|csrutil|nvram|kmutil|diskutil|launchctl|security|"
