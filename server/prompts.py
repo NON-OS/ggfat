@@ -86,6 +86,10 @@ TOOLS = [
     _tool("tree", "Map of the project: folders and files with sizes. Start here on an existing project.",
           {"path": _S, "depth": _I}, []),
     _tool("search", "grep -E across the project. Returns file:line:text.", {"pattern": _S, "path": _S}, ["pattern"]),
+    _tool("find_symbol", "Where a function, class or type is defined and every place that uses it. Better than search for "
+          "code: use it before changing anything other files may call.", {"name": _S}, ["name"]),
+    _tool("outline", "The functions, classes and types in one file with their line numbers. Use it on a big file, then "
+          "read_file only the lines you need.", {"path": _S}, ["path"]),
     _tool("read_file", "Read numbered lines of a file. Read only what you need.",
           {"path": _S, "start": _I, "end": _I}, ["path"]),
     _tool("edit_file", "Replace exact existing text in a file. Copy old text exactly from read_file without line numbers, "

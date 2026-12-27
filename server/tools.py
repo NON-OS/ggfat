@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config import FORBIDDEN_CMD, SANDBOX
 from safety import FetchRefused, check_fetch_url
+import codemap
 import edits
 from sandbox import SHELL, _LOCAL, inside_sandbox, jailed, path_allowed, root
 from tor import TOR, tor_proxy_for
@@ -131,6 +132,10 @@ def run_tool(name: str, args: dict) -> str:
                            cwd=os.path.realpath(base), capture_output=True, text=True, timeout=30)
         out = p.stdout.replace(os.path.realpath(base) + os.sep, "")
         return out[:20000] or "(no matches)"
+    if name == "outline":
+        return codemap.outline(Path(os.path.realpath(base)), inside_sandbox(args["path"]))
+    if name == "find_symbol":
+        return codemap.find_symbol(Path(os.path.realpath(base)), str(args["name"]))
     if name == "run":
         cmd = args["command"]
         if FORBIDDEN_CMD.search(cmd):
