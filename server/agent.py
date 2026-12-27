@@ -322,9 +322,12 @@ class Agent:
                     continue
                 if name in ("plan", "note"):
                     if name == "plan":
+                        before = job["plan"]
                         job["plan"] = [str(x) for x in (args.get("steps") or [])][:40]
                         self.emit(job, "plan", steps=job["plan"])
-                        ack = "Plan saved. Work it top to bottom; call plan again to tick items off."
+                        ack = ("Plan saved. Work it top to bottom; call plan again to tick items off." if job["plan"] != before else
+                               "This is the plan you already had. Do not send it again until something is done: do its first "
+                               "open step now, with a tool.")
                     else:
                         note = str(args.get("text", "")).strip()
                         if note:

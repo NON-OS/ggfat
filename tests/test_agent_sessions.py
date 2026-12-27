@@ -22,6 +22,14 @@ class Sessions(ScriptedAgent):
             with self.assertRaises(KeyError):
                 nl.AGENT.get(bad)
 
+    def test_the_same_plan_twice_gets_a_push(self):
+        write(self.dir, {"calc.py": self.GOOD})
+        plan = ("plan", {"steps": ["[ ] look", "[ ] fix"]})
+        _, seen = self.drive([plan, plan])
+        told = [m["content"] for m in seen[-1] if m["role"] == "tool"]
+        self.assertIn("Plan saved", told[0])
+        self.assertIn("already had", told[1])
+
 
 if __name__ == "__main__":
     unittest.main()
