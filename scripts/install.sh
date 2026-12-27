@@ -43,6 +43,6 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *)
 esac
 
 say "Safety tests"
-(cd "$REPO" && python3 -m unittest discover -s tests) || die "safety tests failed; do not run the agent"
+(cd "$REPO" && "$HOME_DIR/venv/bin/python" -m unittest discover -s tests) || die "safety tests failed; do not run the agent"
 
 say "Done. Next: scripts/get-models.sh, then: nonos-local"
