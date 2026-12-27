@@ -27,7 +27,11 @@ export function md(src) {
       if (kind) out.push(`<${kind}>`);
       list = kind;
     }
-    if (kind) { out.push(`<li>${line.match(shape)[1]}</li>`); continue; }
+    if (kind) {
+      const number = kind === "ol" ? ` value="${parseInt(line, 10)}"` : "";    // a gap between items must not restart at 1
+      out.push(`<li${number}>${line.match(shape)[1]}</li>`);
+      continue;
+    }
     if (line.includes("|") && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1] || "")) {
       const rows = [row(line, "th")];
       for (i += 2; i < lines.length && lines[i].includes("|"); i++) rows.push(row(lines[i], "td"));

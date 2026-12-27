@@ -152,6 +152,7 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. Read eve
           "Fix everything you find, run the tests and the program again, then reply DONE: with what you built, how you "
           "verified it, and what you fixed in this review.")
 
+NO_REPORT = "The model stopped without a report. The changes and the test result are what it leaves."
 NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the task: call the next tool. "
          "If it is complete and verified, reply DONE: with the report.")
 

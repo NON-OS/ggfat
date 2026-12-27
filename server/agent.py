@@ -19,8 +19,8 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, GATE_BEFORE, GATE_FAILED, KEEP_GOING, LAST_STEPS, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK,
-                     SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
+from prompts import (AGENT_SYSTEM, GATE_BEFORE, GATE_FAILED, KEEP_GOING, LAST_STEPS, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, REVIEW,
+                     SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, jail_description, project_folder
@@ -342,11 +342,12 @@ class Agent:
                         continue
                     if self._read_inbox(job, msgs):     # the user wrote while it was finishing: answer that first
                         continue
-                    if "DONE:" in reply and wrote and (told := self._tests_failed(job, step, cps, result_cap(ctx) // 2, step < cap)):
+                    ending = "DONE:" in reply or nudges >= 3      # a model that stops without saying so is checked too
+                    if ending and wrote and (told := self._tests_failed(job, step, cps, result_cap(ctx) // 2, step < cap)):
                         msgs.append({"role": "user", "content": told})
                         continue
-                    if "DONE:" in reply or nudges >= 3:
-                        self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() if "DONE:" in reply else reply)
+                    if ending:
+                        self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() or NO_REPORT)
                         break
                     nudges += 1
                     msgs.append({"role": "user", "content": NUDGE})

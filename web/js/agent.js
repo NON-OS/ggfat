@@ -215,7 +215,7 @@ function watch(id, t0, folder, live = true) {
     $("#agentForm").classList.add("running");
   }
   $("#agentUndo").hidden = true;
-  let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
+  let card = null, thought = null, said = "", step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
   const bar = $("#agentBar");
   bar.hidden = false;
   const title = (mark) => { if (live) document.title = mark ? `${mark} GGFAT` : "GGFAT"; };
@@ -247,8 +247,10 @@ function watch(id, t0, folder, live = true) {
           thought = document.createElement("div");
           thought.className = x.part === "think" ? "thought dim" : "thought";
           card.appendChild(thought);
+          said = "";
         }
-        thought.textContent += x.text;
+        said += x.text;
+        thought.innerHTML = md(said);
         keepUp();
         break;
       case "tool": {

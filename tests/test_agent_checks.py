@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from project_folder import ProjectFolder, ScriptedAgent, write  # first: it points the server at throwaway folders
+import agent
 import gate
 import jobstore
 import memory_store
@@ -41,6 +42,13 @@ class Loop(ScriptedAgent):
         self.assertTrue(any("it failed" in str(m["content"]) and "already failing" in str(m["content"]) for m in seen[3]))
         self.assertEqual((self.dir / "calc.py").read_text(), self.GOOD)
         self.assertEqual(jobstore.summarize({**job, "root": str(job["root"])})["status"], "verified")
+
+    def test_a_model_that_stops_without_a_word_is_checked_too(self):
+        write(self.dir, {"calc.py": self.GOOD, "tests/test_calc.py": self.TEST})
+        job, _ = self.drive([("edit_file", {"path": "calc.py", "old": "a + b", "new": "a - b"})] + [""] * 4
+                            + [("edit_file", {"path": "calc.py", "old": "a - b", "new": "a + b"}), ""])
+        self.assertEqual(self.gates(job), ["fail", "pass"])
+        self.assertEqual([e["text"] for e in job["events"] if e["kind"] == "final"], [agent.NO_REPORT])
 
     def test_a_model_that_never_fixes_it_ends_as_failed_not_verified(self):
         write(self.dir, {"calc.py": self.BAD, "tests/test_calc.py": self.TEST})
