@@ -27,7 +27,7 @@ function render() {
   const rows = all.filter((s) => !want || `${s.task} ${s.folder}`.toLowerCase().includes(want));
   $("#sessList").innerHTML = rows.length
     ? rows.map((s) => `<li><button type="button" data-id="${esc(s.id)}" class="${s.id === state.lastJob ? "on" : ""}" title="${esc(s.task)}">
-        <span class="t">${esc(s.task)}</span>
+        <span class="t">${esc(s.task.split("\n")[0])}</span>
         <span class="m"><i class="st ${esc(s.status)}">${LABEL[s.status] || esc(s.status)}</i><span>${esc(project(s.folder))}</span><span>${ago(s.started)}</span></span></button></li>`).join("")
     : `<li class="none">${all.length ? "No match" : "Your tasks will be listed here"}</li>`;
   $$("#sessList button").forEach((b) => (b.onclick = () => open(all.find((s) => s.id === b.dataset.id))));

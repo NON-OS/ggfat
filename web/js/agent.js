@@ -148,7 +148,8 @@ function taskCard(task, folder, net, isFollowUp) {
   resetInspector();
   $("#agentLog").innerHTML = ""; setFollow(true);
   $("#taint").hidden = true;
-  return addCard("task", `<div class="lbl">${isFollowUp ? "Follow-up" : "Task"} in <span class="where">${esc(home(folder) || "new folder")}</span>${net === "tor" ? ", internet via Tor" : ""}</div><div>${esc(task)}</div>`);
+  const [head, ...rest] = task.split("\n\n");           // the first paragraph says what it is, the rest can wait
+  return addCard("task", `<div class="lbl">${isFollowUp ? "Follow-up" : "Task"} in <span class="where">${esc(home(folder) || "new folder")}</span>${net === "tor" ? ", internet via Tor" : ""}</div><div>${esc(head)}</div>${rest.length ? `<details class="res"><summary>The whole task</summary><pre>${esc(rest.join("\n\n"))}</pre></details>` : ""}`);
 }
 
 const idlePlaceholder = $("#agentIn").placeholder;
