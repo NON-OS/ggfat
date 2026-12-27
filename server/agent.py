@@ -41,11 +41,32 @@ class Agent:
     def __init__(self) -> None:
         self.jobs: dict[str, dict] = {}
         for rec in jobstore.load_all().values():     # a restart keeps the agent history
-            self.jobs[rec["id"]] = {**rec, "root": Path(rec["root"]), "done": True, "events": rec.get("events", []),
-                                    "cond": threading.Condition(), "stop": threading.Event(), "inbox": [],
-                                    "approvals": {}, "snaps": [], "trace": [], "nets": [], "seen": "",
-                                    "tainted": False, "taint_reason": "", "plan": rec.get("plan", []),
-                                    "notes": rec.get("notes", []), "brain": "", "phase": None}
+            self.jobs[rec["id"]] = self._from_disk(rec)
+
+    @staticmethod
+    def _from_disk(rec: dict) -> dict:
+        return {**rec, "root": Path(rec["root"]), "done": True, "events": rec.get("events", []),
+                "cond": threading.Condition(), "stop": threading.Event(), "inbox": [],
+                "approvals": {}, "snaps": [tuple(s) for s in rec.get("snaps", [])], "trace": [], "nets": [], "seen": "",
+                "tainted": bool(rec.get("tainted")), "taint_reason": "", "plan": rec.get("plan", []),
+                "notes": rec.get("notes", []), "brain": "", "phase": None}
+
+    def get(self, jid: str) -> dict:
+        """A job by id: from memory, or an older session back from disk. KeyError when there is none."""
+        if jid not in self.jobs:
+            rec = jobstore.load(jid)
+            if rec is None:
+                raise KeyError(jid)
+            self.jobs[jid] = self._from_disk(rec)
+        return self.jobs[jid]
+
+    def sessions(self) -> list[dict]:
+        """Every session still kept, newest first, without its log."""
+        rows = {r["id"]: r for r in jobstore.summaries()}
+        for j in list(self.jobs.values()):
+            if j["events"]:
+                rows[j["id"]] = jobstore.summarize({**j, "root": str(j["root"])})
+        return sorted(rows.values(), key=lambda r: -r["started"])
 
     def new_job(self, task: str, model: str, auto: bool, work: Path, net: str = "off") -> dict:
         if net not in NET_MODES:
@@ -85,7 +106,10 @@ class Agent:
             job["done"] = True
             self.emit(job, "done")
             return job["id"]
-        prev = self.jobs.get(follow) if follow else None
+        try:
+            prev = self.get(follow) if follow else None
+        except KeyError:
+            prev = None
         if prev and (not prev["done"] or prev["root"] == SANDBOX
                      or (folder and project_folder(folder) != prev["root"])):
             prev = None                   # a follow-up continues a finished job's project, nothing else
@@ -96,12 +120,14 @@ class Agent:
             fresh = not folder
         cutoff = time.time() - 3600
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
-            del self.jobs[jid]   # a finished job's events hold file contents; keep them an hour, not forever
+            del self.jobs[jid]   # out of memory after an hour; get() reads it back from disk if you open it again
         job = self.new_job(task, model, auto, work, net)
         job["fresh"] = fresh
         job["brain"] = brain if brain and brain in MODELS and brain != model else ""
         if prev:
             job["prior"] = self.summary(prev)
+            if not prev["tainted"]:
+                job["notes"] = list(prev["notes"])      # what it learned stays in view; a tainted job's notes do not carry
         threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
         return job["id"]
 
@@ -121,7 +147,7 @@ class Agent:
 
     def say(self, jid: str, text: str) -> None:
         """A message from the user to a running job. The agent reads it at the start of its next step."""
-        job = self.jobs[jid]
+        job = self.get(jid)
         text = text.strip()
         if not text:
             raise ValueError("empty message")
@@ -146,12 +172,15 @@ class Agent:
             return job["approvals"].get(aid, False)
 
     def undo(self, jid: str) -> str:
-        job = self.jobs[jid]
+        job = self.get(jid)
+        if not job["done"]:
+            raise ValueError("stop the job first, then undo")
         if not job["snaps"]:
             raise ValueError("nothing to undo")
         step, commit = job["snaps"].pop()
         Checkpoints(job["root"]).restore(commit)
         self.emit(job, "undo", step=step)
+        jobstore.save(job)
         return f"restored the folder to before step {step}"
 
     def _pin(self, job: dict) -> str:

@@ -112,6 +112,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 return self._json({"error": str(e)})
         if path == "/api/agent/current":
             return self._json(AGENT.current())
+        if path == "/api/agent/sessions":
+            return self._json({"sessions": AGENT.sessions()})
         if path.startswith("/api/agent/events/"):
             return self._agent_events(path.rsplit("/", 1)[1])
         f = (WEB / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
@@ -200,8 +202,9 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         self.send_error(404)
 
     def _agent_events(self, jid: str) -> None:
-        job = AGENT.jobs.get(jid)
-        if not job:
+        try:
+            job = AGENT.get(jid)
+        except KeyError:
             return self.send_error(404)
         self._sse_start()
         i = 0

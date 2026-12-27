@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -13,6 +14,7 @@ DIR = Path(os.environ.get("NONOS_LOCAL_JOBS", HOME / "agent-jobs"))
 KEEP = 200                 # most recent jobs kept on disk
 MAX_AGE = 30 * 86400       # and no older than this
 TERMINAL = {"final", "done", "error", "stopped"}
+_seen: dict[str, tuple[int, dict]] = {}      # file name -> (mtime, summary), so listing sessions stays fast
 
 
 def _coalesce(events: list[dict]) -> list[dict]:
@@ -32,13 +34,52 @@ def save(job: dict) -> None:
         DIR.mkdir(parents=True, exist_ok=True)
         rec = {"id": job["id"], "task": job["task"], "model": job["model"], "net": job["net"],
                "root": str(job["root"]), "done": job["done"], "plan": job.get("plan", []),
-               "notes": job.get("notes", []), "events": _coalesce(job["events"])}
+               "notes": job.get("notes", []), "tainted": bool(job.get("tainted")), "snaps": job.get("snaps", []),
+               "events": _coalesce(job["events"])}
         f = DIR / (job["id"] + ".json")
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps(rec))
         tmp.replace(f)
     except Exception as e:  # persistence is best effort; never break a run over it
         log(f"jobstore save failed: {e}")
+
+
+def summarize(rec: dict) -> dict:
+    """One line of the session list. status: running, verified, failed, stopped, error or done."""
+    ev = rec.get("events") or []
+    kinds = {e.get("kind") for e in ev}
+    gate = next((e.get("verdict") for e in reversed(ev) if e.get("kind") == "gate"), "")
+    status = ("running" if not rec.get("done") else "error" if "error" in kinds else "stopped" if "stopped" in kinds
+              else "verified" if gate == "pass" else "failed" if gate == "fail" else "done" if "final" in kinds else "stopped")
+    return {"id": rec["id"], "task": rec["task"][:300], "folder": str(rec["root"]), "net": rec.get("net", "off"),
+            "model": rec.get("model", ""), "started": ev[0]["t"] if ev else 0, "ended": ev[-1]["t"] if ev else 0,
+            "steps": sum(e.get("kind") == "step" for e in ev), "status": status}
+
+
+def load(jid: str) -> dict | None:
+    """A job from disk by its id. None when there is none, or its file is damaged."""
+    if not re.fullmatch(r"[0-9a-f]{12}", jid):       # it becomes a file name
+        return None
+    try:
+        return json.loads((DIR / f"{jid}.json").read_text())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as e:
+        log(f"jobstore: {jid} not readable: {type(e).__name__}")
+        return None
+
+
+def summaries() -> list[dict]:
+    out = []
+    for f in DIR.glob("*.json") if DIR.is_dir() else []:
+        try:
+            m = f.stat().st_mtime_ns
+            if _seen.get(f.name, (0, None))[0] != m:
+                _seen[f.name] = (m, summarize({**json.loads(f.read_text()), "done": True}))
+            out.append(_seen[f.name][1])
+        except (OSError, ValueError, KeyError) as e:
+            log(f"jobstore: {f.name} skipped: {e}")
+    return out
 
 
 def should_save(kind: str, n_events: int) -> bool:
