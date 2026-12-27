@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import signal
+import subprocess
 import threading
 from collections.abc import Callable
 
@@ -63,10 +64,10 @@ class Governor:
         self._end = threading.Event()
         self._thread: threading.Thread | None = None
 
-    def start(self, group: int) -> None:
+    def start(self, process: subprocess.Popen) -> None:
         self.stop()
         self.share, self._end = 1.0, threading.Event()
-        self._thread = threading.Thread(target=self._pace, args=(group, self._end), daemon=True)
+        self._thread = threading.Thread(target=self._pace, args=(process, self._end), daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -76,16 +77,18 @@ class Governor:
             self._thread.join()
             self._thread = None
 
-    def _pace(self, group: int, end: threading.Event) -> None:
+    def _pace(self, process: subprocess.Popen, end: threading.Event) -> None:
         since_read = 0.0
         try:
             while not end.wait(self.period * self.share):
+                if process.poll() is not None:       # ended: its number may belong to another program soon
+                    return
                 if self.share < 1.0:
-                    os.killpg(group, signal.SIGSTOP)
+                    os.killpg(process.pid, signal.SIGSTOP)
                     try:
                         end.wait(self.period * (1 - self.share))
                     finally:
-                        os.killpg(group, signal.SIGCONT)
+                        os.killpg(process.pid, signal.SIGCONT)
                 since_read += self.period
                 if since_read >= self.read_every:
                     since_read = 0.0

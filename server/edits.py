@@ -81,6 +81,6 @@ def syntax_note(path: Path, text: str) -> str:
             tomllib.loads(text)
     except SyntaxError as e:
         return f"\nWARNING: the file no longer parses: {e.msg}, line {e.lineno}. Fix this before anything else."
-    except (ValueError, RecursionError) as e:
-        return f"\nWARNING: the file no longer parses: {e}. Fix this before anything else."
+    except (ValueError, RecursionError, MemoryError) as e:
+        return f"\nWARNING: the file no longer parses: {e or type(e).__name__}. Fix this before anything else."
     return ""

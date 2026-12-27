@@ -15,8 +15,10 @@ TOOLCHAINS = (".cargo/bin", ".rustup", ".local/bin", ".local/lib", ".local/share
               ".bun/bin", ".elan", ".sdkman/candidates", "go/bin", ".deno/bin")
 
 
-def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, workspace: Path) -> list[str]:
-    """cmd wrapped so that it can write only `folder` and see none of `hidden`."""
+def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, workspace: Path, *,
+               history: Path | None = None) -> list[str]:
+    """cmd wrapped so that it can write only `folder` and see none of `hidden`. `history` is the undo history, which only
+    NØNOS LOCAL's own git may write."""
     bw = shutil.which("bwrap")
     if not bw:
         raise PermissionError("agent commands need bubblewrap on Linux: install the package named bubblewrap")
@@ -38,5 +40,12 @@ def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, wor
         a += ["--tmpfs", str(r)] if r.is_dir() else ["--ro-bind", "/dev/null", str(r)]
     # the work folder last: it may sit inside something hidden above. Then the empty stand-ins turn read-only, so a
     # write to the home folder fails instead of seeming to work and vanishing
-    a += ["--bind", str(folder), str(folder), "--remount-ro", str(home), "--remount-ro", "/run"]
+    if history:
+        a += ["--bind", os.path.realpath(history), os.path.realpath(history)]
+    a += ["--bind", str(folder), str(folder)]
+    for name in ("hooks", "config"):            # git runs what these name, later and outside the jail
+        p = folder / ".git" / name
+        if p.exists() and not p.is_symlink():
+            a += ["--ro-bind", str(p), str(p)]
+    a += ["--remount-ro", str(home), "--remount-ro", "/run"]
     return [*a, "--chdir", str(folder), "--", *cmd]

@@ -4,7 +4,6 @@ files, and the agent's event stream."""
 from __future__ import annotations
 
 import json
-import re
 from http.server import BaseHTTPRequestHandler
 
 from agent import AGENT
@@ -38,15 +37,21 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         pass
 
     def _local_only(self) -> bool:
-        host = (self.headers.get("Host") or "").split(":")[0]
+        address = self.headers.get("Host") or ""
+        host = address.split(":")[0]
         origin = self.headers.get("Origin", "")
         if host not in ("127.0.0.1", "localhost"):
             self.send_error(403, "local only")
             return False
-        if origin and not re.match(r"^http://(127\.0\.0\.1|localhost)(:\d+)?$", origin):
+        if origin and origin != f"http://{address}":        # another port is another program's page
             self.send_error(403, "cross-origin refused")
             return False
         return True
+
+    def end_headers(self) -> None:
+        self.send_header("x-frame-options", "DENY")
+        self.send_header("x-content-type-options", "nosniff")
+        super().end_headers()
 
     def _json(self, obj, code: int = 200) -> None:
         body = json.dumps(obj).encode()
@@ -130,7 +135,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         self.send_header("content-type", types.get(f.suffix, "application/octet-stream") + "; charset=utf-8")
         self.send_header("cache-control", "no-cache")  # an update shows on the next reload
         self.send_header("content-security-policy",
-                         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.send_header("content-length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

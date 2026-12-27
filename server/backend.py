@@ -17,9 +17,14 @@ from pathlib import Path
 
 from governor import GOVERNOR
 from engine import engine_binary, moe_cache_mib, warm_up
+from loopback import open_local
 from sysinfo import footprint_gb, memory, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 
+
+
+# settings and not flags: a llama-server too old to know them still starts
+CLOSED_TO_WEB_PAGES = {"LLAMA_ARG_CORS_ORIGINS": "localhost", "LLAMA_ARG_ENDPOINT_SLOTS": "0"}
 
 
 class ContextOverflow(RuntimeError):
@@ -85,7 +90,7 @@ class Backend:
         """True when the backend answers and has finished loading (llama-server says 503 while it loads)."""
         for path in ("/health", "/v1/models"):
             try:
-                with urllib.request.urlopen(f"http://{HOST}:{BACKEND_PORT}{path}", timeout=2):
+                with open_local(f"http://{HOST}:{BACKEND_PORT}{path}", timeout=2):
                     return True
             except urllib.error.HTTPError as e:
                 if e.code != 404:
@@ -141,7 +146,7 @@ class Backend:
             self.state, self.model, self.error = "loading", key, ""
             logf = os.fdopen(os.open(HOME / "backend.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
             # engine models run without Metal residency sets: measured faster (13.4 against 11 tok/s)
-            env = {**os.environ, **({"GGML_METAL_NO_RESIDENCY": "1"} if MODELS[key].get("engine") == "nonos" else {})}
+            env = {**os.environ, **CLOSED_TO_WEB_PAGES, **({"GGML_METAL_NO_RESIDENCY": "1"} if MODELS[key].get("engine") == "nonos" else {})}
             self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
                                          start_new_session=True, cwd=str(HOME), env=env)
             log(f"loading {key} (pid {self.proc.pid})")
@@ -155,7 +160,7 @@ class Backend:
                         self.state = "warming"
                         log(f"{key} loaded in {time.time() - t0:.0f} s, warmed in {warm_up(BACKEND_PORT, key):.0f} s")
                     self.state = "ready"
-                    GOVERNOR.start(self.proc.pid)
+                    GOVERNOR.start(self.proc)
                     log(f"{key} ready in {time.time() - t0:.0f} s")
                     return
                 time.sleep(1)
@@ -207,7 +212,7 @@ class Backend:
         self.last_net = None
         calls: dict[int, dict] = {}
         try:
-            resp = urllib.request.urlopen(req, timeout=1800)
+            resp = open_local(req, timeout=1800)
         except urllib.error.HTTPError as e:
             try:
                 err = json.loads(e.read().decode("utf-8", "replace")).get("error", {})
@@ -287,10 +292,10 @@ class Backend:
             body = {"messages": messages, **({"tools": tools} if tools else {})}
             req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/apply-template", data=json.dumps(body).encode(),
                                          headers={"content-type": "application/json"})
-            prompt = json.load(urllib.request.urlopen(req, timeout=60))["prompt"]
+            prompt = json.load(open_local(req, timeout=60))["prompt"]
             req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/tokenize", data=json.dumps({"content": prompt}).encode(),
                                          headers={"content-type": "application/json"})
-            return len(json.load(urllib.request.urlopen(req, timeout=60))["tokens"])
+            return len(json.load(open_local(req, timeout=60))["tokens"])
         except Exception:
             return None
 

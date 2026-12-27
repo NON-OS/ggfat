@@ -136,10 +136,10 @@ class Tor:
             why = url_host_refusal(url)
             if why:
                 raise FetchRefused(why)
-            cmd = ["curl", "-sS", "--max-time", str(int(timeout)), "-A", "Mozilla/5.0",
+            cmd = ["curl", "-q", "-sS", "--max-time", str(int(timeout)), "-A", "Mozilla/5.0",
                    "--max-filesize", "4000000", "--proto", "=http,https"]
             if via_tor:
-                cmd += ["--proxy", tor_proxy_for(isolation)]
+                cmd += ["--noproxy", "", "--proxy", tor_proxy_for(isolation)]   # NO_PROXY would go direct
             else:
                 cmd += ["--noproxy", "*", *self._pin(url)]
             fd, tmp = tempfile.mkstemp(prefix="nl-fetch-")

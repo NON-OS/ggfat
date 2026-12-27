@@ -33,13 +33,18 @@ flowchart TB
 - reads denied for `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.netrc`, `~/.config/gh`, `~/Library/Keychains`, browser profiles, Mail and Messages, plus any folder you list in `NONOS_LOCAL_PROTECT`
 - no network. All outbound connections are denied, including DNS lookups and connections to other services on your own Mac. A task started with `net: "tor"` gets exactly one exception, the local Tor port `127.0.0.1:9050`, and its commands see `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` set to that port with the job's own Tor username. There is no setting that allows direct internet access.
 
+- no starting of other apps: `open`, Apple events and launch jobs are denied, because another app would run outside the fence
+- the project's own `.git/hooks` and `.git/config` cannot be written, because git runs what they name later, when you use it. On macOS this also covers a repository the agent makes itself; on Linux only one that was there before the command
+
+When a command ends, everything it started in its process group is ended too. The undo history is kept by git inside the same sandbox, with your own git settings switched off.
+
 This is enforced by the kernel, so it holds for `cd ..`, absolute paths, symlinks and any trick in the command text. Tested in `tests/test_safety.py` and `tests/test_injection.py`, which really try to connect to `1.1.1.1:443`, to a local test port and to resolve a name from inside the sandbox.
 
 With the network off, builds still work from what is already on disk. `cargo` is told to stay offline and `pip` is told not to look for an index, so they fail at once with a clear message instead of retrying.
 
 **2. Command filter.** Refused before anything runs: `sudo`, `su`, `doas`, `bputil`, `csrutil`, `nvram`, `kmutil`, `diskutil`, `launchctl`, `security`, `osascript`, `shutdown`, `reboot`, `mkfs`, `dd`, `rm -rf` on `/`, `~` or `$HOME`, `curl` or `wget` piped into a shell, and anything naming `.keys`, `.seed`, `.pem`, `id_rsa` or `id_ed25519`. The filter is a seatbelt; the kernel sandbox is the wall.
 
-**3. Approval.** With "run without asking" off, every `run`, `write_file`, `edit_file` and `web_fetch` shows you the exact command, file content or URL and waits. With it on, the agent asks only once the job is tainted (see below).
+**3. Approval.** With "run without asking" off, every `run`, `write_file`, `edit_file` and `web_fetch` shows you the whole command, file content or URL and waits. With it on, the agent asks only once the job is tainted (see below).
 
 File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `tree`, `search`) resolve the real path first, following symlinks, and refuse:
 
@@ -48,7 +53,7 @@ File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `tree`, `search`
 - anything inside a protected folder (the list above), compared without regard to letter case because macOS ignores case
 - any file or folder whose name ends in `.key`, `.pem` or `.seed`
 
-This applies to reads as well as writes. `tree` and `list_dir` show symlinks as links and never walk into them, and `search` does not follow symlinks below the folder it starts in.
+This applies to reads as well as writes, and writes also refuse git hooks and settings. Files are opened folder by folder without following links, so swapping a folder for a link after the check does not help. `tree` and `list_dir` show symlinks as links and never walk into them, and `search` does not follow symlinks below the folder it starts in.
 
 Commands also get a clean environment: `HOME` is the workspace, so tools that write to `~` write there.
 
@@ -66,7 +71,7 @@ The agent reads files and web pages written by other people. Any of them can con
 
 Anything inside that looks like one of these markers is removed first, so a file cannot close the block early and pretend to be the system. The system prompt tells the model that text inside these blocks is data, and that if it asks for something the model should mention it in its report and not do it.
 
-**Taint.** A job becomes tainted the first time a web page enters its context, or a tool result contains a phrase that looks like an injection (for example "ignore your instructions", "system prompt", `curl ... | sh`, `~/.ssh`, `id_ed25519`, a request to `web_fetch` a URL, or "do not tell the user"). The dashboard gets a `taint` event with the reason. From then on, even in "run without asking" mode, every `run`, `write_file` and `edit_file` waits for you. Reading and searching continue without asking. The decision is one line of code, `needs_approval(tool, auto, tainted)`, and the receipt records whether the job was tainted.
+**Taint.** A job starts tainted when it continues one that was. Otherwise it becomes tainted the first time a web page enters its context, or a tool result contains a phrase that looks like an injection (for example "ignore your instructions", "system prompt", `curl ... | sh`, `~/.ssh`, `id_ed25519`, a request to `web_fetch` a URL, or "do not tell the user"). The dashboard gets a `taint` event with the reason. From then on, even in "run without asking" mode, every `run`, `write_file` and `edit_file` waits for you. Reading and searching continue without asking. The decision is one line of code, `needs_approval(tool, auto, tainted)`, and the receipt records whether the job was tainted.
 
 **Exfiltration guard on web_fetch.** Before the agent fetches a URL, it is checked and refused if:
 

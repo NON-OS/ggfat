@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+from stat import S_ISREG
 from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
@@ -39,7 +40,7 @@ _cache: dict[Path, SourceFile] = {}
 def _python(text: str) -> list[Definition] | None:
     try:
         tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     lines, found = text.split("\n"), []
 
@@ -89,7 +90,7 @@ def _read(path: Path) -> SourceFile | None:
     try:
         stat = path.stat()
         stamp = (stat.st_mtime_ns, stat.st_size)
-        if stat.st_size > MAX_FILE_BYTES:
+        if not S_ISREG(stat.st_mode) or stat.st_size > MAX_FILE_BYTES:
             return None
         if path in _cache and _cache[path].stamp == stamp:
             return _cache[path]

@@ -132,7 +132,9 @@ class Agent:
         job["brain"] = brain if brain and brain in MODELS and brain != model else ""
         if prev:
             job["prior"] = self.summary(prev)
-            if not prev["tainted"]:
+            if prev["tainted"]:                         # its report is in the new task, so the caution carries on
+                job["tainted"], job["taint_reason"] = True, f"continues a task that {prev['taint_reason']}"
+            else:
                 job["notes"] = list(prev["notes"])      # what it learned stays in view; a tainted job's notes do not carry
         threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
         return job["id"]
@@ -237,24 +239,25 @@ class Agent:
         return job["brain"] if job["brain"] and job["phase"] else job["model"]
 
     def _run(self, job: dict, max_steps: int) -> None:
-        SANDBOX.mkdir(parents=True, exist_ok=True)
-        _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen = job["root"], job["net"], job["id"], ""
-        cps = Checkpoints(job["root"])
-        job["start_commit"] = start_commit = cps.snap("agent start: " + job["task"][:60])
-        ctx = model_ctx(MODELS.get(job["model"], {}))
-        budget_ctx = ctx   # lowered when the server counts more tokens than fit() estimated
-        msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"], skills=skills.catalog())},
-                {"role": "user", "content": followup(job["task"], job.get("prior"))
-                 + agent_checks.briefing(job, ctx, self.emit)}]
-        job["gates"], job["verified"] = 0, "not run"
-        nudges = 0
-        # with the internet off the web tool is not even offered; run_tool refuses it as well
-        tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
-        failed: dict[str, int] = {}
-        since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
-        repeats = 0
-        cap = max_steps
         try:
+            SANDBOX.mkdir(parents=True, exist_ok=True)
+            _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen = job["root"], job["net"], job["id"], ""
+            cps = Checkpoints(job["root"])
+            job["start_commit"] = start_commit = cps.snap("agent start: " + job["task"][:60])
+            ctx = model_ctx(MODELS.get(job["model"], {}))
+            budget_ctx = ctx   # lowered when the server counts more tokens than fit() estimated
+            msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"], skills=skills.catalog())},
+                    {"role": "user", "content": followup(job["task"], job.get("prior"))
+                     + agent_checks.briefing(job, ctx, self.emit)}]
+            job["gates"], job["verified"] = 0, "not run"
+            nudges = 0
+            # with the internet off the web tool is not even offered; run_tool refuses it as well
+            tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
+            offered = {t["function"]["name"] for t in tools}
+            failed: dict[str, int] = {}
+            since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
+            repeats = 0
+            cap = max_steps
             step = 0
             while True:
                 step += 1
@@ -352,6 +355,10 @@ class Agent:
                     args = json.loads(c0["arguments"] or "{}")
                 except ValueError as e:
                     msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": f"ERROR: arguments are not valid JSON ({e})."})
+                    continue
+                if name not in offered or not isinstance(args, dict):
+                    msgs.append({"role": "tool", "tool_call_id": c0["id"],
+                                 "content": f"ERROR: there is no such tool. The tools are: {', '.join(sorted(offered))}."})
                     continue
                 self.emit(job, "tool", name=name, args=args)
                 if name == "skill":

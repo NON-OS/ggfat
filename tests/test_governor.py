@@ -49,7 +49,7 @@ class Limit(unittest.TestCase):
         proc = self.burner()
         meter = Meter(proc.pid)
         pacer = governor.Governor(meter.read, lambda: 12, period=0.1, read_every=0.4)
-        pacer.start(proc.pid)
+        pacer.start(proc)
         time.sleep(8)
         pacer.stop()
         settled = meter.history[-8:]
@@ -75,7 +75,7 @@ class Limit(unittest.TestCase):
         proc = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
         proc.wait()
         pacer = governor.Governor(lambda: {"watts": 30.0}, lambda: 6, period=0.02, read_every=0.02)
-        pacer.start(proc.pid)
+        pacer.start(proc)
         pacer._thread.join(timeout=5)
         self.assertFalse(pacer._thread.is_alive())
 

@@ -10,6 +10,7 @@ import urllib.request
 from agent import AGENT
 from backend import BACKEND
 from config import BACKEND_PORT, HOME, HOST, MODELS
+from loopback import open_local
 
 
 def pick_model(asked: str | None) -> str:
@@ -52,7 +53,7 @@ class V1Routes:
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}{path}", data=json.dumps(body).encode(),
                                      headers={"content-type": "application/json"})
         try:
-            r = urllib.request.urlopen(req, timeout=1800)
+            r = open_local(req, timeout=1800)
         except urllib.error.HTTPError as e:
             data = e.read()
             self.send_response(e.code)

@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 from config import HOME
+from loopback import open_local
 
 
 def engine_binary(m: dict) -> str:
@@ -60,5 +61,5 @@ def warm_up(port: int, key: str, tokens: int = 96) -> float:
                                  headers={"content-type": "application/json"})
     t0 = time.time()
     with contextlib.suppress(Exception):   # a failed warm-up only means a slower first answer
-        urllib.request.urlopen(req, timeout=300).read()
+        open_local(req, timeout=300).read()
     return time.time() - t0

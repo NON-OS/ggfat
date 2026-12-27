@@ -7,27 +7,34 @@ import subprocess
 from pathlib import Path
 
 from config import HOME
+from sandbox import jailed
 from tools import SKIP_DIRS
+
+GIT_TIMEOUT_SECONDS = 120
 
 
 class Checkpoints:
     """A private git history of the work folder, kept outside it (the user's own .git is never touched).
-    One snapshot before every change, so any step can be undone."""
+    One snapshot before every change, so any step can be undone. Git runs in the agent's sandbox, without a network and
+    without the user's git settings: a folder can hold repositories whose own settings name programs to run."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self.git_dir = HOME / "checkpoints" / (hashlib.sha256(str(folder).encode()).hexdigest()[:16] + ".git")
-        if not self.git_dir.exists():
-            self.git_dir.parent.mkdir(parents=True, exist_ok=True)
+        if not (self.git_dir / "HEAD").exists():
+            self.git_dir.mkdir(parents=True, exist_ok=True)
             os.chmod(self.git_dir.parent, 0o700)   # copies of the user's files: this user only
             self.git("init", "-q")
             (self.git_dir / "info").mkdir(exist_ok=True)
             (self.git_dir / "info" / "exclude").write_text("\n".join(["/.git/", *[f"{d}/" for d in SKIP_DIRS]]) + "\n")
 
     def git(self, *a: str) -> str:
-        p = subprocess.run(["git", f"--git-dir={self.git_dir}", f"--work-tree={self.folder}", "-c", "user.name=nonos-local",
-                            "-c", "user.email=agent@localhost", "-c", "commit.gpgsign=false", *a],
-                           capture_output=True, text=True, timeout=120)
+        command = ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.folder}", "-c", "user.name=nonos-local",
+                   "-c", "user.email=agent@localhost", "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=false", *a]
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.git_dir),
+               "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
+        p = subprocess.run(jailed(command, "off", self.folder, history=self.git_dir), env=env, cwd=self.folder,
+                           capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS)
         if p.returncode != 0 and a[0] not in ("diff",):
             raise RuntimeError(p.stderr.strip()[:300])
         return p.stdout

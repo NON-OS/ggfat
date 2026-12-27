@@ -33,7 +33,7 @@ export function short(p) {
 }
 export function argsText(name, a) {
   if (name === "run") return a.command;
-  if (name === "write_file") return `${a.path} (${(a.content || "").length} bytes)`;
+  if (name === "write_file") return `${a.path}\n--- the whole file, ${(a.content || "").length} characters\n${a.content || ""}`;
   if (name === "edit_file") return `${a.path}\n--- old\n${a.old || ""}\n+++ new\n${a.new || ""}`;
   if (name === "read_file") return a.path;
   if (name === "web_fetch") return a.url;
@@ -258,7 +258,7 @@ function watch(id, t0, folder, live = true) {
         action = `${verb.toLowerCase()} ${what}`.slice(0, 120);
         if (x.name === "edit_file" || x.name === "write_file") edits++;
         if (x.name === "run") runs++;
-        $(".what", card).innerHTML = `<span class="verb v-${x.name}">${verb}</span> <code>${esc(what)}</code>`;
+        $(".what", card).innerHTML = `<span class="verb v-${esc(x.name)}">${esc(verb)}</span> <code>${esc(what)}</code>`;
         if (x.name === "edit_file" || x.name === "write_file") touched(x.name, x.args, short(x.args.path), card);
         if (x.name === "edit_file") {
           const d = document.createElement("pre");
@@ -279,7 +279,7 @@ function watch(id, t0, folder, live = true) {
         action = "waiting for you";
         title("❗");
         const why = x.why === "tainted" ? `<div class="why">asking because this task read outside content: ${esc(x.taint || "web page")}</div>` : "";
-        const d = addCard("approve", `<b>Allow ${esc((ACT[x.name] || (() => [x.name]))(x.args)[0].toLowerCase())}?</b>${why}<pre>${esc(argsText(x.name, x.args)).slice(0, 2000)}</pre>
+        const d = addCard("approve", `<b>Allow ${esc((ACT[x.name] || (() => [x.name]))(x.args)[0].toLowerCase())}?</b>${why}<pre tabindex="0">${esc(argsText(x.name, x.args))}</pre>
           <div class="row"><button class="yes">Allow</button><button class="ghost no">Refuse</button></div>`);
         if (!live) { $(".row", d).remove(); break; }      // an old session: that question is long answered
         const answer = (ok) => {

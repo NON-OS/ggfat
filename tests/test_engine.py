@@ -94,7 +94,7 @@ class DraftPerPurpose(unittest.TestCase):
             return io.BytesIO(b"data: [DONE]\n")
         b = backend.Backend()
         with mock.patch.dict(backend.MODELS, {"m": spec}), mock.patch.object(b, "ensure"), \
-                mock.patch.object(backend.urllib.request, "urlopen", fake_open):
+                mock.patch.object(backend, "open_local", fake_open):
             list(b.stream("m", [{"role": "user", "content": "x"}], purpose=purpose))
         return sent
 

@@ -47,7 +47,7 @@ class Parse(unittest.TestCase):
 
     def test_a_refusal_before_the_stream_is_a_context_overflow(self):
         err = urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(json.dumps({"error": REFUSAL}).encode()))
-        with mock.patch.object(backend.BACKEND, "ensure"), mock.patch("urllib.request.urlopen", side_effect=err), \
+        with mock.patch.object(backend.BACKEND, "ensure"), mock.patch.object(backend, "open_local", side_effect=err), \
              mock.patch.dict(backend.MODELS, {"fake": {"args": []}}), \
              mock.patch.object(backend.BACKEND, "request_model", return_value="fake"), \
              self.assertRaises(backend.ContextOverflow) as cm:
