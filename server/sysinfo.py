@@ -9,22 +9,30 @@ import sys
 from pathlib import Path
 
 
-def other_model_servers(our_port: int) -> list[int]:
-    """Model servers this dashboard did not start (a benchmark, LM Studio, Ollama...).
-    Loading a second big model next to one of them runs the GPU out of memory, and
-    the model then fails mid-answer. Better to say so before loading."""
+def _model_servers() -> list[tuple[int, str]]:
     try:
         out = subprocess.run(["ps", "-Ao", "pid=,command="], capture_output=True, text=True, timeout=5).stdout
     except Exception:
         return []
-    pids = []
+    found = []
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
         prog = os.path.basename(cmd.split(" ", 1)[0])
-        ours = f"--port {our_port}" in cmd
-        if (prog in ("llama-server", "ollama", "mlx_lm.server", "lms") or "ollama runner" in cmd) and not ours:
-            pids.append(int(pid))
-    return pids
+        if prog in ("llama-server", "ollama", "mlx_lm.server", "lms") or "ollama runner" in cmd:
+            found.append((int(pid), cmd))
+    return found
+
+
+def model_server_on(port: int) -> bool:
+    """Whether a model server holds this port: on GGFAT's own port, that is another GGFAT run."""
+    return any(re.search(rf"--port {port}\b", cmd) for _, cmd in _model_servers())
+
+
+def other_model_servers(our_port: int) -> list[int]:
+    """Model servers this dashboard did not start (a benchmark, LM Studio, Ollama...).
+    Loading a second big model next to one of them runs the GPU out of memory, and
+    the model then fails mid-answer. Better to say so before loading."""
+    return [pid for pid, cmd in _model_servers() if not re.search(rf"--port {our_port}\b", cmd)]
 
 
 def _linux_memory() -> dict:

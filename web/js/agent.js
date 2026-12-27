@@ -216,6 +216,7 @@ function watch(id, t0, folder, live = true) {
   }
   $("#agentUndo").hidden = true;
   let card = null, thought = null, said = "", step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
+  let ending = ["✓", "finished"];      // what the tab and the bar say once the task is over
   const bar = $("#agentBar");
   bar.hidden = false;
   const title = (mark) => { if (live) document.title = mark ? `${mark} GGFAT` : "GGFAT"; };
@@ -341,6 +342,7 @@ function watch(id, t0, folder, live = true) {
           none: ["", "Not checked", "no tests found in this project"] }[x.verdict];
         showChecked(x.verdict, say[1], say[2]);
         checked = `<span class="gate ${x.verdict}">${say[1]}</span>`;
+        ending = x.verdict === "fail" ? ["✕", "ended, tests fail"] : ["✓", "finished"];
         const c = addCard(`gate ${say[0]}`, `<div class="lbl">${say[1]}</div>${esc(say[2])}`);
         if (x.text) c.insertAdjacentHTML("beforeend", `<details class="res"><summary>output</summary><pre>${esc(x.text)}</pre></details>`);
         card = thought = null;
@@ -383,9 +385,11 @@ function watch(id, t0, folder, live = true) {
         break;
       case "error":
         addCard("error", esc(x.text));
+        ending = ["✕", "failed"];
         break;
       case "stopped":
         addCard("error", "stopped by you");
+        ending = ["■", "stopped"];
         break;
       case "done":
         leave();
@@ -397,8 +401,8 @@ function watch(id, t0, folder, live = true) {
         $("#agentKill").hidden = true;
         $("#agentForm").classList.remove("running");
         $("#agentUndo").hidden = edits + runs === 0;   // nothing changed, nothing to undo
-        action = "finished";
-        title("✓");
+        action = ending[1];
+        title(ending[0]);
         if (!projectRunning()) offerFollowUp(id, folder);
         paint(false);
         break;

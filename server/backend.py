@@ -19,7 +19,7 @@ import parking
 from governor import GOVERNOR
 from engine import engine_binary, moe_cache_mib, warm_up
 from loopback import open_local
-from sysinfo import footprint_gb, memory, other_model_servers  # noqa: F401  memory is re-exported
+from sysinfo import footprint_gb, memory, model_server_on, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 
 
@@ -147,7 +147,11 @@ class Backend:
                     break
                 time.sleep(0.5)
             else:
-                self.state, self.error = "error", f"port {BACKEND_PORT} is held by another program"
+                self.state, self.error = "error", (
+                    "another GGFAT run, such as a benchmark or a second dashboard, is using the model. "
+                    "Try again when it is done." if model_server_on(BACKEND_PORT) else
+                    f"port {BACKEND_PORT}, which GGFAT needs for the model, is used by another program. "
+                    "Close that program, then try again.")
                 raise RuntimeError(self.error)
             self.state, self.model, self.error = "loading", key, ""
             logf = os.fdopen(os.open(HOME / "backend.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
