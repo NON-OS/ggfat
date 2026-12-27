@@ -12,6 +12,7 @@ from pathlib import Path
 import agent_checks
 import gate
 import memory_store
+import parking
 import power
 import skills
 from backend import BACKEND, ContextOverflow
@@ -479,6 +480,7 @@ class Agent:
                 self._receipt(job, finals[-1] if finals else "")
             except Exception as e:          # a job must always end, receipt or not
                 log(f"agent receipt failed: {e}")
+            parking.clear()
             job["done"] = True
             self.emit(job, "done")
             for k in ("root", "net", "jid", "seen"):

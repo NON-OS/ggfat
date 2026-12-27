@@ -334,6 +334,8 @@ The five lines at the top of this page do it.
 
 **Skills.** The agent loads a method when a task calls for one: a security audit of source code that only reports what it proves with a test, code review, checking third-party code before it runs, finding the bug a patch fixed, static triage of a binary with the tools on your Mac, debugging to the root cause, tests that catch bugs, measured performance work, and evidence for every claim in a report. Only their names sit in its instructions, so a long method costs context only in the jobs that use it. Add your own as `~/local-ai/skills/<name>/SKILL.md`: a `name`, a one-line `description` of when to use it, then the method.
 
+**Two models, one conversation.** With **Deep (180B)** on, the fast model does the work and the 180B comes in when it is stuck or reviews. They do not fit in memory together, so before one leaves, the engine saves what it has read, and loads it when it returns instead of reading the conversation again. With two small models on a Linux machine, the second visit took 2.4 s instead of 16.9 s, for a conversation of 900 tokens; not timed with the 180B yet. The files sit in a folder only you can open, and are deleted when the job ends.
+
 **Long jobs.** The 180B now has 32K tokens of context (only 12 of its 48 layers keep a KV cache, so the whole context costs 1.14 GiB, as the engine logs it at load: [context-32k.log](bench/2026-12-13/context-32k.log)). Near the limit the agent asks the engine for the exact length of the next request and trims old tool output to fit; if the engine still refuses, it trims to what the engine counted and asks again. A long job no longer ends with "exceeds the available context size", and the model is never restarted for it.
 
 ```mermaid

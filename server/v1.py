@@ -50,6 +50,7 @@ class V1Routes:
         except Exception as e:
             return self._json({"error": {"message": str(e), "type": "backend"}}, 503)
         body["model"] = BACKEND.request_model(key)
+        BACKEND.holds_agent = False
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}{path}", data=json.dumps(body).encode(),
                                      headers={"content-type": "application/json"})
         try:

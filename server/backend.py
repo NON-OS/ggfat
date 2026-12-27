@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import parking
 from governor import GOVERNOR
 from engine import engine_binary, moe_cache_mib, warm_up
 from loopback import open_local
@@ -57,6 +58,7 @@ class Backend:
         self.state = "idle"  # idle, loading, ready, error
         self.error = ""
         self.last_tok_s = 0.0
+        self.holds_agent = False     # the conversation in the model is the agent's, not a chat
 
     def command(self, key: str) -> list[str]:
         m = MODELS[key]
@@ -76,7 +78,8 @@ class Backend:
             if m.get("moe_cache"):
                 args = [*args, "--moe-cache-mib", str(moe_cache_mib(m["moe_cache"]))]
             return [engine_binary(m), "-m", ggufs[0], "-ngl", "99", *args,
-                    "--host", HOST, "--port", port, "--alias", key, "--no-webui"]
+                    "--host", HOST, "--port", port, "--alias", key, "--no-webui",
+                    "--slot-save-path", str(parking.folder())]
         if m["kind"] == "mlx":
             return [str(HOME / "venv/bin/mlx_lm.server"), "--model", str(path),
                     "--host", HOST, "--port", port]
@@ -108,6 +111,7 @@ class Backend:
     def stop(self) -> None:
         with self.lock:
             self._stop_locked()
+            parking.clear()
 
     def _stop_locked(self) -> None:
         GOVERNOR.stop()
@@ -117,7 +121,7 @@ class Backend:
                 self.proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 os.killpg(self.proc.pid, signal.SIGKILL)
-        self.proc, self.model, self.state = None, None, "idle"
+        self.proc, self.model, self.state, self.holds_agent = None, None, "idle", False
 
     def ensure(self, key: str, timeout: float = 600) -> None:
         """Make `key` the loaded model, waiting until it answers."""
@@ -127,6 +131,8 @@ class Backend:
         with self.lock:
             if self.model == key and self.state == "ready" and self.proc and self.proc.poll() is None:
                 return
+            if self.holds_agent and self.state == "ready" and self.proc and self.proc.poll() is None:
+                parking.save(BACKEND_PORT, self.model)
             self._stop_locked()
             other = other_model_servers(BACKEND_PORT)
             if other:
@@ -159,6 +165,7 @@ class Backend:
                     if MODELS[key].get("engine") == "nonos":
                         self.state = "warming"
                         log(f"{key} loaded in {time.time() - t0:.0f} s, warmed in {warm_up(BACKEND_PORT, key):.0f} s")
+                    parking.restore(BACKEND_PORT, key)
                     self.state = "ready"
                     GOVERNOR.start(self.proc)
                     log(f"{key} ready in {time.time() - t0:.0f} s")
@@ -193,6 +200,9 @@ class Backend:
                     "max_tokens": max_tokens, "temperature": temperature, "stream": True}
         if tools:
             req_body["tools"] = tools
+        self.holds_agent = purpose == "agent" and MODELS[key]["kind"] == "llama"
+        if self.holds_agent:
+            req_body["id_slot"] = parking.SLOT
         draft = MODELS[key].get("draft", {}).get(purpose)
         if draft is not None:   # a length, or {"n": length, "p_min": cutoff}; the engine honours both per request
             n, p_min = (draft, None) if isinstance(draft, int) else (draft.get("n"), draft.get("p_min"))
