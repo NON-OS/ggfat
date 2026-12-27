@@ -9,30 +9,56 @@
 
 <p align="center">
 <b>Your own AI, on your own Mac, answering to nobody.</b><br>
-Chat, a two-model council, and an agent that does real work in a locked folder.<br>
-Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
+A 68 GB model on a 24 GB laptop, and an agent that is only done when your tests pass.
 </p>
 
----
+<p align="center"><img src="assets/agent.png" alt="The agent page: sessions on the left, the steps in the middle, milestones, tests and changed files on the right" width="100%"></p>
+<p align="center"><sub>The agent page, on a demo project with scripted answers.</sub></p>
 
-> **Why we are sharing this.** NØNOS LOCAL is a free tool from the NØNOS team, not NØNOS itself. NØNOS is our own operating system and its AI will work differently, inside its own controlled environment. We built this one so anyone with a Mac can feel the difference today: AI that runs on your machine, under your rules, in a sandbox you can read, against AI that runs on someone else's server under theirs.
+| | |
+|---|---|
+| **15.2 tok/s** | over a 1000-token answer from a 180B model, 68 GB of weights on a 24 GB MacBook Air. llama.cpp master of 13 December 2026: 10.2 on the same Mac and command line |
+| **40 to 47 tok/s** | from the 35B that does the daily work, and 192 on code edits |
+| **31 times** | what the SSD gives when it is asked right: 6.9 GB/s with big parallel reads, 0.22 through page faults |
+| **0 requests** | leave the machine unless you ask for one |
 
-## What this is
+Speeds are measured on an Apple M5 with 24 GB. Logs and scripts are in [bench/](bench/). [How it works](#the-nønos-engine-a-180b-model-on-a-24-gb-mac), [what it cannot do](#honest-limits).
 
-Most "run AI locally" guides stop at a chat window. This one goes further:
+```bash
+git clone https://github.com/NON-OS/nonos-local-ai.git
+cd nonos-local-ai
+scripts/install.sh        # runtimes, Tor, safety tests
+scripts/setup.sh          # reads your Mac, shows what fits, downloads on your yes
+nonos-local               # opens http://127.0.0.1:7777
+```
 
-- **Uncensored models**, measured on an Apple M5 with 24 GB: a 35B for real work, a 9B for quick answers, and a 180B that is nearly three times bigger than the Mac's memory.
-- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 19 tok/s on a cool Mac, averages 15 tok/s over a 1000-token answer on a cool Mac, drops to 7 to 11 once the Mac is hot, and edits code at 19. On long answers that was 48% faster than llama.cpp master of 13 December 2026 (two runs each, 14 to 20% on short ones), which has since added its own expert cache. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
-- **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
-- **Battery aware.** Live watts and battery on the Machine page, energy per token in the bench, and the model frees its memory when idle on battery. A **power limit** you set in watts paces the model by what the Mac really draws, so it stays cooler: same answers, slower. The pacing is tested on a busy process; the speed at each limit is not measured on a Mac yet.
-- **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
-- **First-run setup** that reads your Mac (chip, memory, free disk) and downloads only the models that fit, from 8 GB to 128 GB.
-- **Council mode.** A fast uncensored model writes a draft, a stronger model checks it and writes the final answer.
-- **An agent for real projects.** It starts from a map of your code, looks up who uses a function before changing it, and remembers what earlier sessions in the folder found. When it says it is done, NØNOS runs your project's tests itself and sends it back if they fail. Every session is kept, with how it ended, and can be continued. It works inside one folder you pick: the kernel stops it from touching anything else, it gets no internet at all, for its commands or its web tool, unless you allow Tor, and one click undoes every change.
-- **Prompt-injection defenses**: taint tracking, secret masking, an exfiltration guard on web fetches, and a poisoned-repo attack suite.
-- **Safety rules proved in Lean 4.** The folder lock, the approval rules and the network rule are proved, and 6,301 generated cases check the Python agrees with the proofs.
-- **Tor** for the parts that go online, with a live check that your exit really is Tor, and a **Tor only** lock that stops anything from going direct.
-- **No accounts, no telemetry, no CDNs.** The dashboard is plain Python and one page of JavaScript. You can read all of it in an evening.
+## What you get
+
+**An agent for real projects.** It maps your code, looks up who uses a function before changing it, and works in small steps you can watch. When it says it is done, NØNOS runs your project's own tests and sends it back if they fail. One click undoes a change.
+
+**Big projects.** Give it a goal too big for one sitting. It splits the goal into milestones, starts each with an empty conversation, and goes on only when the tests pass. Stop it, restart the machine, carry on.
+
+**A lock you can check.** The kernel keeps the agent's commands inside the folder you pick, with no internet unless you allow Tor. The rules for paths, approvals and network are proved in Lean 4, and 6,301 generated cases check that the Python agrees.
+
+**Models bigger than your memory.** The NØNOS engine patches llama.cpp to stream a mixture-of-experts model from the SSD into a cache sized to your RAM. Bring any GGUF of that kind.
+
+**Heat and battery under control.** Set a limit in watts and the model is paced by what the Mac really draws. The agent rests when macOS reports heat. On battery the model frees its memory when idle.
+
+**One page, no framework.** Sessions, live plan, diffs, test results, and ⌘K for everything. Four themes. Plain Python and JavaScript that you can read in an evening: no account, no telemetry, no CDN.
+
+**Your models in any app.** Editors and scripts can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps speak.
+
+**Also in the box.** Council mode, where one model drafts and a stronger one checks. Encrypted chat history. Tor for what goes online, with a lock that lets nothing go direct. Defences against instructions hidden in files and web pages: taint tracking, masked secrets, checked web addresses. Signed receipts of what the agent did.
+
+> NØNOS LOCAL is a free tool from the NØNOS team, not NØNOS itself. NØNOS is our own operating system. We made this one so anyone can feel the difference today between AI under your rules and AI under someone else's.
+
+## Where it runs
+
+| | Dashboard and agent | NØNOS engine | One-command setup |
+|---|:---:|:---:|:---:|
+| **Mac**, Apple Silicon, macOS 14 or later | yes | yes, measured | yes |
+| **Linux** | yes | builds for CUDA and Vulkan, not tuned | not yet: [install by hand](#install) |
+| **Windows** | inside WSL2, untested | inside WSL2, untested | not yet |
 
 ## Proved in Lean 4
 
@@ -271,13 +297,7 @@ The one-command setup is for the Mac. On Linux the dashboard, the agent and the 
 
 On a Mac you need an Apple Silicon Mac on macOS 14 or later and [Homebrew](https://brew.sh). Disk depends on what fits your Mac: about 3 GB on an 8 GB Mac, 32 GB on a 24 GB one.
 
-```bash
-git clone https://github.com/NON-OS/nonos-local-ai.git
-cd nonos-local-ai
-scripts/install.sh        # runtimes, Tor, safety tests
-scripts/setup.sh          # reads your Mac, shows what fits, downloads on your yes
-nonos-local               # opens http://127.0.0.1:7777
-```
+The five lines at the top of this page do it.
 
 `install.sh` installs Python 3.12, llama.cpp and Tor from Homebrew, and the LookAtMyQuant runtime pinned to a commit we read line by line. It then runs the safety tests and stops if any fail.
 
@@ -285,11 +305,11 @@ nonos-local               # opens http://127.0.0.1:7777
 
 ## Using it
 
-**Chat.** Pick a model on the left, type, Enter. The reasoning of thinking models folds away under REASONING. History is saved encrypted on your Mac, with the key in your keychain.
+**Chat.** Pick a model on the Machine page, type, Enter. The reasoning of thinking models folds away. History is saved encrypted on your Mac, with the key in your keychain.
 
 **Council.** The drafter writes, the dashboard unloads it, loads the judge, and the judge writes the final answer from the request and the draft. Slow because of the swap, and better than either model alone on questions with a right answer.
 
-**Agent.** Give it a task and a project folder. It maps the project, reads, edits with exact replacements, runs the tests and fixes what fails. For new work it plans first, then builds a real project: a package named after the task, a `tests/` folder, a CLI with clear errors and exit codes, a README with real output. Before it reports DONE it rereads everything it wrote against a senior engineer's checklist, fixes what it finds and tests again. Each step shows live: what it is doing, the diff, the command output. **no asking** lets it work alone; the moment it reads anything from the web, or text that looks like an instruction, it asks you again for every command and edit. **undo** puts the folder back as it was. KILL ends it mid-step. You can type a message to it while it works, and it reads it at its next step.
+**Agent.** Give it a task and a project folder. It maps the project, reads, edits with exact replacements, runs the tests and fixes what fails. For new work it plans first, then builds a real project: a package named after the task, a `tests/` folder, a CLI with clear errors and exit codes, a README with real output. Before it reports DONE it rereads everything it wrote against a senior engineer's checklist, fixes what it finds and tests again. Each step shows live: what it is doing, the diff, the command output. **no asking** lets it work alone; the moment it reads anything from the web, or text that looks like an instruction, it asks you again for every command and edit. **undo** puts the folder back as it was. **Stop** ends it mid-step. You can type a message to it while it works, and it reads it at its next step.
 
 **A brain for big tasks.** On anything longer than a couple of steps the agent writes a checklist and ticks it off as it goes, with a notes block for anything it must not forget; both stay in view even when old output is trimmed, so it holds the thread over a long job. It is autonomous past the old step limit: it extends itself and only asks to go on after a long run. Turn on **deep (180B)** and the fast 35B stays the driver while the 180B is swapped in for the two moments that need real thought, a step it is stuck on and the final review, then back to the 35B. Every job is saved on your Mac, so a dashboard restart keeps the whole history, not just a reload.
 
@@ -366,7 +386,7 @@ The Tor panel shows the exit, and **leak test** proves in one click that the exi
 
 - **It is not Opus.** These are 9 to 180 billion parameter models, the largest at 2 bits. They are good company for everyday code, writing, research and private questions. On hard systems work (kernels, unsafe Rust, concurrency) they make mistakes a frontier model would not. Check their work.
 - **Speed is memory bound.** The M5's memory bandwidth sets the ceiling, not the software. More GB/s, more tokens.
-- **Bigger than RAM has a cost.** The 180B writes at 16 to 18 tok/s on a cool Mac and 9 to 11 once it is hot, under half the 35B, because some of the experts it needs still come from the SSD on each token. It runs hot on long tasks, and the agent rests between steps when macOS reports heat. The 35B stays the default.
+- **Bigger than RAM has a cost.** The 180B writes at 16 to 18 tok/s on a cool Mac and 9 to 11 once it is hot, under half the 35B, because some of the experts it needs still come from the SSD on each token. It runs hot on long tasks, and the agent rests between steps when macOS reports heat. A power limit keeps it cooler and slower; the pacing is tested on a busy process, its speed at each limit is not measured on a Mac yet. The 35B stays the default.
 - **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and tuned on Apple Silicon. Linux works but is not tuned; Windows outside WSL2 falls back to the stock path. llama.cpp master now has an expert cache and direct reads of its own; the engine is 14 to 20% ahead of it on this Mac, and porting the patch onto master is under way.
 
 ## Docs
