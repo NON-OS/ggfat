@@ -20,6 +20,10 @@ run started when macOS no longer reported heat. Tokens per second:
 Two shorter runs later that evening, at 20:05 and 20:17, had the present setup at 12.2 and 10.3 tok/s, with the same command and engine.
 It ran first both times, within a minute or so of another model run. Why is not known yet. They are not in the table.
 
+At 20:38 the present setup was back at 22.1 tok/s (one round), against 22.2 with the engine's four switches on
+(`ggfat speed --engine --quick`: direct maps, spin, aligned and small reads). The answers were the same. The wait for the router
+fell from 4% to 0% and the GPU was at work 61% of the time instead of 54%, yet no token came sooner. The switches stay off.
+
 These are short answers. Over 1000 tokens the Mac gets warm and wrote 15.2 tok/s on [13 December](../2026-12-13). A chat samples
 at temperature 0.6, where fewer guesses land: 12.9 tok/s over a 768-token answer the same day, while its screen was being recorded.
 The numbers are copied from the table the command printed; its raw logs are on that Mac.
