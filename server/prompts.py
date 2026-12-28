@@ -152,6 +152,12 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. Read eve
           "Fix everything you find, run the tests and the program again, then reply DONE: with what you built, how you "
           "verified it, and what you fixed in this review.")
 
+STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests} Look at your plan: what is already done is "
+           "done, do not plan it again. If a step is really missing, do it now with write_file or edit_file. Otherwise "
+           "reply DONE: with the report now.")
+TESTS_PASS = " GGFAT has just run the project's tests itself and they pass."
+NO_PROGRESS = ("The model kept repeating itself and gave no report, so GGFAT ended the job. The changes and the test result "
+               "are what it leaves; check that nothing is missing.")
 NO_REPORT = "The model stopped without a report. The changes and the test result are what it leaves."
 NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the task: call the next tool. "
          "If it is complete and verified, reply DONE: with the report.")

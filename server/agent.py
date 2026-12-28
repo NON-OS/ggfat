@@ -4,6 +4,7 @@ step can be undone, and a signed receipt at the end."""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import uuid
@@ -20,7 +21,8 @@ from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GOING_ROUND, KEEP_GOING, LAST_STEPS,
-                     NO_PYTEST, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
+                     NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK, SMALL_TALK_REPLY,
+                     STALLED, TESTS_PASS, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, jail_description, project_folder
@@ -30,6 +32,14 @@ from tools import run_tool
 
 
 HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks before going on
+
+
+STALL = 8                       # repeated calls without a file change before GGFAT steps in
+DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
+
+
+def wrote_files(job: dict) -> bool:
+    return any(t.get("tool") in ("write_file", "edit_file") for t in job["trace"])
 
 
 def read_arguments(text: str) -> tuple[dict, str]:
@@ -267,6 +277,8 @@ class Agent:
             failed: dict[str, int] = {}
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
             repeats, told_pytest = 0, False
+            plans: set[str] = set()           # plans sent since the last file change
+            idle, stalled = 0, False          # repeated calls since then, and whether the model was already told
             cap = max_steps
             step = 0
             while True:
@@ -292,6 +304,19 @@ class Agent:
                 if job["stop"].is_set():
                     self.emit(job, "stopped")
                     break
+                if idle >= STALL:
+                    idle = 0
+                    told = (self._tests_failed(job, step, cps, result_cap(model_ctx(MODELS.get(job["model"], {}))) // 2, step < cap)
+                            if wrote_files(job) else "")
+                    if not told and stalled:
+                        if not wrote_files(job):
+                            raise RuntimeError("the model kept repeating itself and changed nothing")
+                        self.emit(job, "final", text=NO_PROGRESS)
+                        break
+                    if not told:
+                        stalled = True
+                        told = STALLED.format(n=STALL, tests=TESTS_PASS if job["verified"] == "passed" else "")
+                    msgs.append({"role": "user", "content": told})
                 if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"])):
                     self.emit(job, "cool", seconds=rest)
                     if job["stop"].wait(rest):
@@ -351,7 +376,7 @@ class Agent:
                 else:
                     msgs.append({"role": "assistant", "content": reply})
                 if not calls:
-                    wrote = any(t.get("tool") in ("write_file", "edit_file") for t in job["trace"])
+                    wrote = wrote_files(job)
                     if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4:
                         job["reviewed"] = True          # one review pass before handing over, on the brain if set
                         job["phase"] = "review"
@@ -394,11 +419,13 @@ class Agent:
                 if name in ("plan", "note"):
                     if name == "plan":
                         before = job["plan"]
+                        idle += str(args) in plans
+                        plans.add(str(args))
                         job["plan"] = [str(x) for x in (args.get("steps") or [])][:40]
                         self.emit(job, "plan", steps=job["plan"])
                         ack = ("Plan saved. Work it top to bottom; call plan again to tick items off." if job["plan"] != before else
-                               "This is the plan you already had. Do not send it again until something is done: do its first "
-                               "open step now, with a tool.")
+                               "This is the plan you already had. Do not send it again. If its first open step is already "
+                               "done, tick it with [x]; if not, do it now, with a tool. If all is done, reply DONE: with the report.")
                     else:
                         note = str(args.get("text", "")).strip()
                         if note:
@@ -448,15 +475,21 @@ class Agent:
                 elif name in MUTATING:
                     failed.clear()      # the folder changed: an old failure may pass now
                 if name in ("write_file", "edit_file"):
-                    since_edit.clear()
-                elif since_edit.get(key) == result:
+                    if result.startswith("ERROR"):
+                        idle += failed[key] > 1
+                    else:
+                        since_edit.clear()
+                        plans.clear()
+                        idle, stalled = 0, False
+                elif since_edit.get(key) == (steady := DURATION.sub("", result)):
                     # the same call, the same answer, nothing edited in between: it is going round in circles
                     repeats += 1
+                    idle += 1
                     result = ("NOTE: you already made this exact call since your last edit and got this same "
                               "output. Nothing changed. Do not run it again: make the next change, or if the task "
                               "is done, reply DONE: with the report.\n" + result)
                 else:
-                    since_edit[key] = result
+                    since_edit[key] = steady
                 result, hidden = redact(result)
                 if hidden:
                     self.emit(job, "redacted", name=name, count=hidden)

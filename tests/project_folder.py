@@ -65,6 +65,6 @@ class ScriptedAgent(ProjectFolder):
         t.start()
         with mock.patch.object(agent.power, "cool_pause", lambda *a: 0), mock.patch.object(nl.BACKEND, "stream", fake_stream), \
                 mock.patch.object(nl.BACKEND, "last_net", None, create=True), mock.patch.object(agent, "SIGNER", None):
-            nl.AGENT._run(job, max_steps=30)
+            nl.AGENT._run(job, max_steps=60)
         t.join(timeout=2)
         return job, seen

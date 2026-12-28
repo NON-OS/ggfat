@@ -1,0 +1,63 @@
+"""A model that only repeats itself is noticed: GGFAT runs the tests, tells it the result, and at last ends the job.
+
+On 28 December a job on a server had 25 passing tests and never said so: for over an hour it sent the same plan and ran
+the same tests again, and GGFAT waited for its DONE."""
+import itertools
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+from project_folder import ScriptedAgent  # first: it points the server at throwaway folders
+import agent
+import project
+
+PLAN = ("plan", {"steps": ["[ ] fix add", "[ ] run the tests"]})
+TESTS = ("run", {"command": "python3 -m unittest discover -s tests 2>&1 | tail -4"})
+
+
+class Stalled(ScriptedAgent):
+    def files(self, code):
+        return [("write_file", {"path": "calc.py", "content": code}), ("write_file", {"path": "tests/test_calc.py", "content": self.TEST})]
+
+    def finals(self, job):
+        return [e["text"] for e in job["events"] if e["kind"] == "final"]
+
+    def test_finished_work_is_checked_and_ended(self):
+        job, seen = self.drive(itertools.chain(self.files(self.GOOD), itertools.cycle([PLAN, TESTS])))
+        self.assertTrue(any("they pass" in str(m["content"]) for m in seen[-1] if m["role"] == "user"))
+        self.assertEqual(self.finals(job), [agent.NO_PROGRESS])
+        self.assertEqual(project.verdict(job), ("done", ""))
+        self.assertLess(len(seen), 2 + 2 + 2 * agent.STALL + 2)
+
+    def test_told_that_the_tests_pass_it_can_still_report(self):
+        def model():
+            yield from self.files(self.GOOD)
+            for _ in range(agent.STALL // 2 + 1):
+                yield PLAN
+                yield TESTS
+            yield "DONE: add works"
+            yield "DONE: add works"
+        job, _ = self.drive(model())
+        self.assertEqual(self.finals(job), ["add works"])
+
+    def test_failing_tests_are_shown_and_never_count_as_done(self):
+        job, seen = self.drive(itertools.chain(self.files(self.BAD), itertools.cycle([PLAN])))
+        self.assertTrue(any("I ran `" in str(m["content"]) for m in seen[-1] if m["role"] == "user"))
+        self.assertEqual(project.verdict(job)[0], "failed")
+
+    def test_a_model_that_changed_nothing_has_failed(self):
+        job, _ = self.drive(itertools.cycle([PLAN]))
+        self.assertEqual(self.finals(job), [])
+        self.assertEqual(project.verdict(job)[0], "failed")
+
+    def test_steady_work_is_never_interrupted(self):
+        steps = []
+        for i in range(12):
+            steps += [("plan", {"steps": [f"[ ] part {i}"]}), ("write_file", {"path": f"m{i}.txt", "content": str(i)})]
+        _, seen = self.drive(steps)
+        self.assertFalse(any("repeated yourself" in str(m["content"]) for m in seen[-1]))
+
+
+if __name__ == "__main__":
+    unittest.main()
