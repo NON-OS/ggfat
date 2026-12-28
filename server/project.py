@@ -39,6 +39,8 @@ def verdict(job: dict) -> tuple[str, str]:
         return "stopped", "stopped by you"
     if "error" in kinds:
         return "failed", next(e["text"] for e in events if e["kind"] == "error")[:300]
+    if job.get("gave_up"):
+        return "failed", "the model kept repeating itself and changed nothing"
     check = next((e["verdict"] for e in reversed(events) if e["kind"] == "gate"), "")
     if check == "fail":
         return "failed", TESTS_FAIL

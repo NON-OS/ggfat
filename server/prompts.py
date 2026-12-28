@@ -87,7 +87,8 @@ _I = {"type": "integer"}
 TOOLS = [
     _tool("tree", "Map of the project: folders and files with sizes. Start here on an existing project.",
           {"path": _S, "depth": _I}, []),
-    _tool("search", "grep -E across the project. Returns file:line:text.", {"pattern": _S, "path": _S}, ["pattern"]),
+    _tool("search", "grep -E across the project, or in one file or folder with path. Returns file:line:text. "
+          "Leave path out unless you have seen that file.", {"pattern": _S, "path": _S}, ["pattern"]),
     _tool("find_symbol", "Where a function, class or type is defined and every place that uses it. Better than search for "
           "code: use it before changing anything other files may call. When you do not know the name, give a few plain "
           "words, for example 'retry failed upload', and it lists the files that fit best.", {"name": _S}, ["name"]),
@@ -161,6 +162,19 @@ BACK_AGAIN = ("\nNOTE: this file now has a text it already had earlier in this t
 STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests} Look at your plan: what is already done is "
            "done, do not plan it again. If a step is really missing, do it now with write_file or edit_file. Otherwise "
            "reply DONE: with the report now.")
+SAME_CALL = ("NOTE: you already made this exact call since your last edit and got this same output. Nothing changed. Do not run "
+             "it again: make the next change, or if the task is done, reply DONE: with the report.\n")
+SAME_LOOK = ("NOTE: you already made this exact call and got this same output. Do not run it again. Use what you have: read_file "
+             "the lines around a match you saw, or if you can answer, reply DONE: with the answer.\n")
+NOTHING_FOUND = ("{n} searches in a row found nothing, so the names you try are not the ones used here. Do not try the same "
+                 "pattern on more files. Call find_symbol with a few plain words about what the code does, or read_file the lines around a "
+                 "match you already had. If you can answer now, reply DONE: with the answer.")
+STALLED_LOOKING = ("For {n} calls you only repeated yourself. If the task asks a question, you have looked enough: read_file the lines "
+                   "around the best match if you must, then reply DONE: with the answer and the lines it is based on. If the task asks for a "
+                   "change, make it now with edit_file or write_file.")
+SAY_WHAT_YOU_FOUND = ("Stop using tools. Answer the task now from what you have read, in a few sentences, with the files and lines you "
+                      "really saw. Say plainly what you did not find or are not sure of. Do not guess a name.")
+GAVE_UP = "The model kept repeating itself, so GGFAT ended the job. No file was changed. What it found, not checked:\n\n{text}"
 TESTS_PASS = " GGFAT has just run the project's tests itself and they pass."
 NO_PROGRESS = ("The model kept repeating itself and gave no report, so GGFAT ended the job. The changes and the test result "
                "are what it leaves; check that nothing is missing.")

@@ -16,6 +16,7 @@ from context import TRIM_MARK
 import codemap
 import edits
 import project_files
+from search import SKIP_DIRS, search
 from sandbox import SHELL, _LOCAL, inside_sandbox, jailed, path_allowed, root
 from tor import TOR, tor_proxy_for
 
@@ -28,8 +29,6 @@ def strip_html(html: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
-KEY_FILES = ["--exclude=*.[kK][eE][yY]", "--exclude=*.[pP][eE][mM]", "--exclude=*.[sS][eE][eE][dD]"]
-SKIP_DIRS = {".git", "Library", "target", "node_modules", "__pycache__", ".venv", "venv", "build", "dist", ".cache"}
 
 
 def tree(base: Path, depth: int = 3, limit: int = 400) -> str:
@@ -156,14 +155,7 @@ def run_tool(name: str, args: dict) -> str:
         line = text[: text.find(old)].count("\n") + 1
         return f"edited {path.relative_to(os.path.realpath(base))} at line {line}: -{old.count(chr(10)) + 1} +{new.count(chr(10)) + 1} lines" + (f" ({count} places)" if count > 1 else "") + edits.syntax_note(path, after)
     if name == "search":
-        pattern = args["pattern"]
-        where = inside_sandbox(args.get("path", "."))
-        excl = [f"--exclude-dir={d}" for d in SKIP_DIRS] + KEY_FILES
-        # -r without -R/-S: BSD grep does not follow symlinks below the start path
-        p = subprocess.run(["grep", "-rnI", "-E", "--max-count=8", *excl, "-e", pattern, str(where)],
-                           cwd=os.path.realpath(base), capture_output=True, text=True, timeout=30)
-        out = p.stdout.replace(os.path.realpath(base) + os.sep, "")
-        return out[:20000] or "(no matches)"
+        return search(real, Path(os.path.realpath(inside_sandbox(args.get("path") or "."))), args["pattern"])
     if name == "outline":
         return codemap.outline(Path(os.path.realpath(base)), inside_sandbox(args["path"]))
     if name == "find_symbol":

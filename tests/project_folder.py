@@ -44,7 +44,7 @@ class ScriptedAgent(ProjectFolder):
 
         def fake_stream(key, msgs, **kw):
             seen.append([dict(m) for m in msgs])
-            self.offered.append({t["function"]["name"] for t in kw["tools"]})
+            self.offered.append({t["function"]["name"] for t in kw.get("tools") or []})
             r = next(it, "DONE: done")
             if isinstance(r, tuple):
                 yield "tool_calls", [{"id": f"c{len(seen)}", "name": r[0], "arguments": json.dumps(r[1])}]

@@ -21,9 +21,11 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GOING_ROUND, KEEP_GOING, LAST_STEPS,
-                     NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SMALL_TALK,
-                     SMALL_TALK_REPLY, STALLED, TESTS_PASS, TOOLS, USER_SAID, calls_in_text)
+from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
+                     KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
+                     OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SAME_CALL, SAME_LOOK, SAY_WHAT_YOU_FOUND,
+                     SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, TESTS_PASS, TOOLS, USER_SAID,
+                     calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, inside_sandbox, jail_description, project_folder
@@ -36,6 +38,7 @@ HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks
 
 
 PLAN_REPEATS = 2                # the same plan sent again this often switches the plan tool off until a file changes
+EMPTY_SEARCHES = 4              # searches in a row that find nothing before GGFAT suggests another way
 STALL = 8                       # repeated calls without a file change before GGFAT steps in
 DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
 
@@ -297,7 +300,7 @@ class Agent:
             offered = {t["function"]["name"] for t in tools}
             failed: dict[str, int] = {}
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
-            repeats, told_pytest = 0, False
+            repeats, empty, told_pytest = 0, 0, False      # empty: searches in a row without a match
             plans: set[str] = set()           # plans sent since the last file change
             states: set[str] = set()          # every text the edited files have had in this job
             again = 0                         # how many of them it had sent before
@@ -334,12 +337,21 @@ class Agent:
                             if wrote_files(job) else "")
                     if not told and stalled:
                         if not wrote_files(job):
-                            raise RuntimeError("the model kept repeating itself and changed nothing")
+                            looked = any(t["tool"] not in ("plan", "note", "skill") for t in job["trace"])
+                            msgs.append({"role": "user", "content": SAY_WHAT_YOU_FOUND})
+                            said = BACKEND.complete(job["model"], msgs, max_tokens=1024, temperature=0.2, stop_flag=job["stop"],
+                                                    think=False).split("DONE:", 1)[-1].strip() if looked else ""
+                            if not said or job["stop"].is_set():
+                                raise RuntimeError("the model kept repeating itself and changed nothing")
+                            job["gave_up"] = True
+                            self.emit(job, "final", text=GAVE_UP.format(text=said))
+                            break
                         self.emit(job, "final", text=NO_PROGRESS)
                         break
                     if not told:
                         stalled = True
-                        told = STALLED.format(n=STALL, tests=TESTS_PASS if job["verified"] == "passed" else "")
+                        told = (STALLED.format(n=STALL, tests=TESTS_PASS if job["verified"] == "passed" else "") if wrote_files(job)
+                                else STALLED_LOOKING.format(n=STALL))
                     self.emit(job, "stalled", text=told[-600:])
                     msgs.append({"role": "user", "content": told})
                 if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"])):
@@ -525,9 +537,7 @@ class Agent:
                     # the same call, the same answer, nothing edited in between: it is going round in circles
                     repeats += 1
                     idle += 1
-                    result = ("NOTE: you already made this exact call since your last edit and got this same "
-                              "output. Nothing changed. Do not run it again: make the next change, or if the task "
-                              "is done, reply DONE: with the report.\n" + result)
+                    result = (SAME_CALL if wrote_files(job) or name == "run" else SAME_LOOK) + result
                 else:
                     since_edit[key] = steady
                 result, hidden = redact(result)
@@ -554,6 +564,11 @@ class Agent:
                 if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):
                     told_pytest = True
                     msgs.append({"role": "user", "content": NO_PYTEST})
+                if name == "search":
+                    empty = empty + 1 if result.endswith("(no matches)") else 0
+                    if empty >= EMPTY_SEARCHES:
+                        msgs.append({"role": "user", "content": NOTHING_FOUND.format(n=empty)})
+                        empty = 0
                 if repeats >= 3:
                     repeats = 0
                     msgs.append({"role": "user", "content": GOING_ROUND})
