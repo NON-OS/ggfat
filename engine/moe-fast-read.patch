@@ -177,6 +177,63 @@ index b35067724..81c63ef28 100644
          }
      });
  }
+diff --git a/ggml/src/ggml-metal/ggml-metal-impl.h b/ggml/src/ggml-metal/ggml-metal-impl.h
+index 8a5713709..289091df2 100644
+--- a/ggml/src/ggml-metal/ggml-metal-impl.h
++++ b/ggml/src/ggml-metal/ggml-metal-impl.h
+@@ -651,6 +651,7 @@ typedef struct {
+     int32_t  ne1;
+     uint64_t nb1;
+     int32_t  nr0;
++    int32_t  zero_once; // NØNOS: one threadgroup clears a skipped expert
+ } ggml_metal_kargs_mul_mv_id;
+ 
+ // NORM
+diff --git a/ggml/src/ggml-metal/ggml-metal-ops.cpp b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+index 8856ef254..6d7d9a462 100644
+--- a/ggml/src/ggml-metal/ggml-metal-ops.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+@@ -11,6 +11,7 @@
+ #include "ggml-metal-tuning.h"
+ 
+ #include <cassert>
++#include <cstdlib>
+ #include <algorithm>
+ #include <limits>
+ #include <cmath>
+@@ -3205,6 +3206,9 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
+ 
+         const size_t smem = pipeline.smem;
+ 
++        // NØNOS: LLAMA_MOE_ZERO_ONCE=0 clears skipped experts as before, to compare. The result is the same
++        static const int32_t zero_once = [] { const char * v = getenv("LLAMA_MOE_ZERO_ONCE"); return v == nullptr || atoi(v) != 0 ? 1 : 0; }();
++
+         ggml_metal_kargs_mul_mv_id args = {
+             /*.nei0 =*/ ne20,
+             /*.nei1 =*/ ne21,
+@@ -3226,6 +3230,7 @@ static int ggml_metal_op_mul_mat_id_impl(ggml_metal_op_t ctx, int idx) {
+             /*.ne1  =*/ ne1,
+             /*.nb1  =*/ nb1,
+             /*.nr0  =*/ nr0,
++            /*.zero_once =*/ zero_once,
+         };
+ 
+         if (ggml_is_quantized(op->src[0]->type)) {
+diff --git a/ggml/src/ggml-metal/kernels/mul_mv.metal b/ggml/src/ggml-metal/kernels/mul_mv.metal
+index 08873502e..48afe6e28 100644
+--- a/ggml/src/ggml-metal/kernels/mul_mv.metal
++++ b/ggml/src/ggml-metal/kernels/mul_mv.metal
+@@ -3463,6 +3463,10 @@ kernel void kernel_mul_mv_id(
+     device char * dst_cur = dst + (i1*args.ne0 + i2*args.ne1*args.ne0)*sizeof(float);
+ 
+     if (i02 == -1) {
++        // NØNOS: every threadgroup of this expert cleared the whole row: 320 times for 2560 values at 2 bits
++        if (args.zero_once && tgpig.x + tgpig.y > 0) {
++            return;
++        }
+         device float * dst_f32 = (device float *) dst_cur;
+         const ushort nth = ntg.x*ntg.y*ntg.z;
+         for (int i0 = tiitg; i0 < args.ne0; i0 += nth) {
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
 index 8de28ed38..685b5b284 100644
 --- a/src/llama-context.cpp
