@@ -4,9 +4,11 @@
     ggfat speed                 both models, with whatever helpers are on the disk
     ggfat speed qwen38fn        only the 180B
     ggfat speed --quick         one round instead of two
+    ggfat speed --use           run with the fastest setup of the last measurement from now on
+    ggfat speed --reset         back to the normal settings
 
-It never changes your settings, and it downloads nothing. It unloads the dashboard's model first, unless a task is running.
-Every setup answers the same three prompts at temperature 0, in order and then in reverse, and each run waits until the
+Measuring changes no settings and downloads nothing. It unloads the dashboard's model first, unless a task is running.
+Every setup answers the same prompts at temperature 0, in order and then in reverse, and each run waits until the
 machine is cool. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
 from __future__ import annotations
 
@@ -41,11 +43,13 @@ if running and Path(running.get("sandbox", "")).name == "workspace":      # the 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import engine
 import power
+import tuned
 from backend import BACKEND
 from config import HOME, MODELS
 from sysinfo import model_server_on, other_model_servers
 
 PORT = 8899
+NOW = "as it is now"
 KINDS = {"qwen38fn": "draft-dflash", "qwen4u": "draft-dflash2"}      # what each helper calls itself
 HELPERS = {"qwen38fn": re.compile(r"flash-?next.*dflash", re.I), "qwen4u": re.compile(r"35b.*dflash", re.I)}
 LOOK_IN = (HOME, Path.home() / "Code", Path.home() / "Downloads", Path.home() / "Desktop", Path.home() / "models",
@@ -54,9 +58,34 @@ SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
 AHEAD = (3, 5, 7)
 LOAD_SECONDS = 900
 COOL_SECONDS = 600
+GAIN = 1.05                   # a setup must be this much faster than the present one to be worth a change
+LOSS = 0.9                    # and may not make any kind of work slower than this
+SOURCE = '''class Order:
+    """The lines of one order, and what they cost."""
+
+    def __init__(self, customer: str) -> None:
+        self.customer = customer
+        self.lines: list[dict] = []
+
+    def add(self, name: str, price: float | None, count: int = 1) -> None:
+        if count < 1:
+            raise ValueError("count must be at least 1")
+        self.lines.append({"name": name, "price": price, "count": count})
+
+    def remove(self, name: str) -> None:
+        self.lines = [line for line in self.lines if line["name"] != name]
+
+    def total(self) -> float:
+        return sum(line["price"] * line["count"] for line in self.lines)
+
+    def summary(self) -> str:
+        rows = [f"{line['count']} x {line['name']}" for line in self.lines]
+        return f"{self.customer}: " + ", ".join(rows)
+'''
 PROMPTS = {
     "code": "Write a Python class LRUCache with get, put, delete, a size limit and a time to live per entry, with docstrings and type hints.",
     "tests": "Write unittest tests in Python for a function parse_duration(text) that turns '1h30m' into seconds. Cover bad input too.",
+    "edit": "Give me this file back in full with one change: total() must skip lines whose price is None.\n\n```python\n" + SOURCE + "```",
     "prose": "Explain in plain words how a refrigerator moves heat, and why its back is warm.",
 }
 
@@ -71,26 +100,52 @@ def find_helper(key: str) -> Path | None:
     return min(found, key=lambda p: p.stat().st_size, default=None)
 
 
-def without_drafting(command: list[str]) -> list[str]:
-    out, skip = [], False
-    for part in command:
-        if skip:
-            skip = False
-        elif part in ("-md", "--model-draft") or part.startswith("--spec-"):
-            skip = True
-        else:
-            out.append(part)
-    return out
-
-
 def setups(key: str, helper: Path | None) -> dict[str, list[str]]:
+    """Every way to compare. The helper takes the place of the present draft model; guessing from repeated text stays on."""
     now = BACKEND.command(key)
     now[now.index("--port") + 1] = str(PORT)
-    plain = without_drafting(now)
-    ways = {"no drafting": plain, "as it is now": now}
+    plain = tuned.without_drafting(now)
+    kinds = now[now.index("--spec-type") + 1].split(",") if "--spec-type" in now else []
+    kind = ",".join([KINDS[key], *(k for k in kinds if k.startswith("ngram"))])
+    ways = {"no drafting": plain, NOW: now}
     for n in AHEAD if helper else ():
-        ways[f"helper, {n} ahead"] = [*plain, "-md", str(helper), "--spec-type", KINDS[key], "--spec-draft-n-max", str(n)]
+        ways[f"helper, {n} ahead"] = [*plain, "-md", str(helper), "--spec-type", kind, "--spec-draft-n-max", str(n)]
     return ways
+
+
+def speeds(rows: list[dict]) -> dict[str, float]:
+    return {p: statistics.mean(v) for p in PROMPTS if (v := [r["tok_s"] for r in rows if r["prompt"] == p])}
+
+
+def fastest(results: dict[str, list[dict]]) -> str:
+    """The setup to use here: clearly faster than the present one over all, and slow at nothing."""
+    now = speeds(results.get(NOW, []))
+    if len(now) < len(PROMPTS):
+        return NOW
+    best, best_speed = NOW, statistics.mean(now.values()) * GAIN
+    for way, rows in results.items():
+        here = speeds(rows)
+        if len(here) < len(PROMPTS) or any(here[p] < now[p] * LOSS for p in PROMPTS):
+            continue
+        if (speed := statistics.mean(here.values())) > best_speed:
+            best, best_speed = way, speed
+    return best
+
+
+def use() -> None:
+    """Switches the fastest setup of the newest measurement on."""
+    kept = sorted((HOME / "bench").glob("draft-*/results.json"), reverse=True)
+    if not kept:
+        raise SystemExit("Nothing measured yet: run `ggfat speed` first.")
+    for key, seen in json.loads(kept[0].read_text()).items():
+        best, now = fastest(seen["rows"]), speeds(seen["rows"].get(NOW, []))
+        if best == NOW:
+            print(f"{MODELS[key]['label']}: nothing clearly faster was measured, so it stays as it is")
+            continue
+        command, speed = seen["commands"][best], statistics.mean(speeds(seen["rows"][best]).values())
+        tuned.keep(key, command[len(tuned.without_drafting(command)):], speed,          # setups() puts the drafting last
+                   statistics.mean(now.values()))
+        print(f"{MODELS[key]['label']}: {best}, {statistics.mean(now.values()):.1f} -> {speed:.1f} tok/s from the next time it loads")
 
 
 def post(body: dict, timeout: int = 600) -> dict:
@@ -142,14 +197,14 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path) -
 
 
 def table(results: dict[str, list[dict]]) -> str:
-    lines = [f"{'':18}{'code':>8}{'tests':>8}{'prose':>8}{'all':>8}   tokens per pass"]
+    lines = [" " * 18 + "".join(f"{p:>8}" for p in PROMPTS) + f"{'all':>8}   tokens per pass"]
     for way, rows in results.items():
-        speed = {p: [r["tok_s"] for r in rows if r["prompt"] == p] for p in PROMPTS}
+        speed = speeds(rows)
         if not rows:
             lines.append(f"{way:18}  did not run, see its log")
             continue
-        cells = "".join(f"{statistics.mean(v):8.1f}" if v else f"{'--':>8}" for v in speed.values())
-        lines.append(f"{way:18}{cells}{statistics.mean(r['tok_s'] for r in rows):8.1f}   {statistics.mean(r['per_pass'] for r in rows):.2f}")
+        cells = "".join(f"{speed[p]:8.1f}" if p in speed else f"{'--':>8}" for p in PROMPTS)
+        lines.append(f"{way:18}{cells}{statistics.mean(speed.values()):8.1f}   {statistics.mean(r['per_pass'] for r in rows):.2f}")
     return "\n".join(lines)
 
 
@@ -159,7 +214,14 @@ def main() -> None:
     parser.add_argument("--helper", type=Path, help="the helper model to use, when only one model is tested")
     parser.add_argument("--tokens", type=int, default=300)
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--use", action="store_true")
+    parser.add_argument("--reset", action="store_true")
     args = parser.parse_args()
+    if args.reset:
+        tuned.reset()
+        return print("Back to the normal settings from the next time a model loads.")
+    if args.use:
+        return use()
     keys = args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
@@ -179,24 +241,26 @@ def main() -> None:
         helper = args.helper if args.helper and len(keys) == 1 else find_helper(key)
         print(f"\n{MODELS[key]['label']}\n  helper: {helper or 'none found, so only the ways without one'}", flush=True)
         ways = setups(key, helper)
-        results = everything[key] = {way: [] for way in ways}
+        results = {way: [] for way in ways}
+        everything[key] = {"helper": str(helper), "commands": ways, "rows": results}
         order = list(ways) if args.quick else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
             cool_down()
             chat = MODELS[key].get("draft", {}).get("chat")
-            extra = {"speculative.n_max": chat} if chat and way == "as it is now" else {}       # as a chat asks for it
+            extra = {"speculative.n_max": chat} if chat and way == NOW and not tuned.drafting(key) else {}       # as a chat asks for it
             try:
                 rows = measure(key, ways[way], extra, args.tokens, folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log")
                 results[way] += rows
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
             except (RuntimeError, OSError, KeyError) as e:
                 print(f"  {n}/{len(order)} {way}: {e}", flush=True)
-            (folder / "results.json").write_text(json.dumps({"helper": str(helper), "commands": ways, "rows": results}
-                                                            if len(keys) == 1 else {"rows": everything}, indent=1))
+            (folder / "results.json").write_text(json.dumps(everything, indent=1))
         print("\n" + table(results), flush=True)
-    text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r)}" for k, r in everything.items())
+    text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}" for k, r in everything.items())
     (folder / "table.txt").write_text(text + "\n")
     print(f"\nKept in {folder}")
+    if any(fastest(r["rows"]) != NOW for r in everything.values()):
+        print("A faster setup was found. To use it from now on: ggfat speed --use")
 
 
 if __name__ == "__main__":

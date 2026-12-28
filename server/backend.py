@@ -16,6 +16,7 @@ import urllib.request
 from pathlib import Path
 
 import parking
+import tuned
 from governor import GOVERNOR
 from engine import engine_binary, moe_cache_mib, warm_up
 from loopback import open_local
@@ -78,6 +79,8 @@ class Backend:
             args = [a.replace("{model}", str(path)) for a in m.get("args", ["-c", "32768"])]
             if "-c" not in args:
                 args = [*args, "-c", "32768"]
+            if (measured := tuned.drafting(key)) is not None:      # fastest on this computer, see `ggfat speed`
+                args = [*tuned.without_drafting(args), *measured]
             if m.get("moe_cache"):
                 args = [*args, "--moe-cache-mib", str(moe_cache_mib(m["moe_cache"]))]
             return [engine_binary(m), "-m", ggufs[0], "-ngl", "99", *args,
@@ -211,7 +214,7 @@ class Backend:
         if self.holds_agent:
             req_body["id_slot"] = parking.SLOT
         draft = MODELS[key].get("draft", {}).get(purpose)
-        if draft is not None:   # a length, or {"n": length, "p_min": cutoff}; the engine honours both per request
+        if draft is not None and tuned.drafting(key) is None:   # a length, or {"n": length, "p_min": cutoff}; the engine honours both per request
             n, p_min = (draft, None) if isinstance(draft, int) else (draft.get("n"), draft.get("p_min"))
             if n:
                 req_body["speculative.n_max"] = n

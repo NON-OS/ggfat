@@ -9,7 +9,9 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT / "server"), str(ROOT / "scripts")]
 from project_folder import write  # first: it points the server at throwaway folders
+import backend
 import speed
+import tuned
 
 NOW = ["engine", "-m", "big.gguf", "-md", "mtp.gguf", "--spec-type", "draft-mtp", "--spec-draft-n-max", "6", "-ub", "1024", "--port", "8801"]
 
@@ -49,10 +51,44 @@ class Speed(unittest.TestCase):
                 mock.patch("builtins.print"):
             speed.main()
         text = next(self.home.rglob("table.txt")).read_text()
-        self.assertIn("as it is now          20.0    20.0    20.0    20.0   2.00", text)
+        self.assertIn("as it is now          20.0    20.0    20.0    20.0    20.0   2.00", text)
         self.assertEqual(text.count("did not run"), 3)
         kept = json.loads(next(self.home.rglob("results.json")).read_text())
-        self.assertEqual(len(kept["rows"]["as it is now"]), 6)
+        self.assertEqual(len(kept["qwen38fn"]["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
+
+    def rows(self, **tok_s):
+        return [{"prompt": p, "tok_s": tok_s.get(p, tok_s["every"]), "per_pass": 2.0} for p in speed.PROMPTS]
+
+    def test_faster_on_average_but_slow_at_edits_is_not_the_fastest(self):
+        now = self.rows(every=40, edit=190)
+        self.assertEqual(speed.fastest({speed.NOW: now, "a": self.rows(every=120, edit=90)}), speed.NOW)
+        self.assertEqual(speed.fastest({speed.NOW: now, "a": self.rows(every=41, edit=190)}), speed.NOW)
+        self.assertEqual(speed.fastest({speed.NOW: now, "a": self.rows(every=60, edit=185), "b": self.rows(every=70, edit=185)}), "b")
+        self.assertEqual(speed.fastest({"a": now}), speed.NOW)
+
+    def test_the_fastest_setup_is_used_until_its_helper_is_gone_or_it_is_reset(self):
+        write(self.home, {"helper.gguf": "x", "m/big.gguf": "x"})
+        model = {"kind": "llama", "path": "m", "label": "Big", "draft": {"chat": 3},
+                 "args": ["-c", "4096", "--spec-type", "draft-mtp,ngram-simple", "--spec-draft-n-max", "2", "--jinja"]}
+        for patch in (mock.patch.object(speed, "HOME", self.home), mock.patch.object(backend, "HOME", self.home),
+                      mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch.dict(backend.MODELS, {"qwen4u": model})):
+            patch.start()
+            self.addCleanup(patch.stop)
+        normal = speed.BACKEND.command("qwen4u")
+        ways = speed.setups("qwen4u", self.home / "helper.gguf")
+        kept = {"qwen4u": {"commands": ways, "rows": {w: self.rows(every=60 if w == "helper, 5 ahead" else 40) for w in ways}}}
+        write(self.home, {"bench/draft-1/results.json": json.dumps(kept)})
+        with mock.patch("builtins.print"):
+            speed.use()
+        command = speed.BACKEND.command("qwen4u")
+        self.assertEqual(command[command.index("--spec-type") + 1], "draft-dflash2,ngram-simple")
+        self.assertEqual((command.count("--spec-type"), command[command.index("--spec-draft-n-max") + 1]), (1, "5"))
+        self.assertIn("--jinja", command)
+        (self.home / "helper.gguf").unlink()
+        self.assertEqual(speed.BACKEND.command("qwen4u"), normal)
+        write(self.home, {"helper.gguf": "x"})
+        tuned.reset()
+        self.assertEqual(speed.BACKEND.command("qwen4u"), normal)
 
 
 if __name__ == "__main__":
