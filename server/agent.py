@@ -222,8 +222,12 @@ class Agent:
             raise ValueError("stop the job first, then undo")
         if not job["snaps"]:
             raise ValueError("nothing to undo")
+        cps = Checkpoints(job["root"])
+        cps.snap("before undo")
         step, commit = job["snaps"].pop()
-        Checkpoints(job["root"]).restore(commit)
+        while job["snaps"] and not cps.diff(commit):       # that step changed no file, as a test run: take back the one before
+            step, commit = job["snaps"].pop()
+        cps.restore(commit)
         self.emit(job, "undo", step=step)
         jobstore.save(job)
         return f"restored the folder to before step {step}"

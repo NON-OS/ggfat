@@ -22,6 +22,14 @@ class Sessions(ScriptedAgent):
             with self.assertRaises(KeyError):
                 nl.AGENT.get(bad)
 
+    def test_one_undo_takes_back_the_last_edit_even_after_test_runs(self):
+        write(self.dir, {"calc.py": self.BAD})
+        job, _ = self.drive([("write_file", {"path": "calc.py", "content": self.GOOD}),
+                             ("run", {"command": "python3 -c 1"}), ("run", {"command": "python3 -c 1"})])
+        self.assertEqual((self.dir / "calc.py").read_text(), self.GOOD)
+        nl.AGENT.undo(job["id"])
+        self.assertEqual((self.dir / "calc.py").read_text(), self.BAD)
+
     def test_the_same_plan_twice_gets_a_push(self):
         write(self.dir, {"calc.py": self.GOOD})
         plan = ("plan", {"steps": ["[ ] look", "[ ] fix"]})
