@@ -1,5 +1,6 @@
 """ggfat speed: what it compares, which helper it takes, and that an engine that refuses one setup does not end the rest."""
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -55,13 +56,13 @@ class Speed(unittest.TestCase):
             self.assertEqual(speed.find_helper("qwen38fn").name, "qwen38fn-dflash2-Q8_0.gguf")
             self.assertEqual(speed.find_helper("qwen4u").name, "qwen4-dflash2-Q8_0.gguf")
 
-    def measured(self, measure, cool_down=lambda: None):
+    def measured(self, measure, cool_down=lambda: None, asked=("qwen38fn",)):
         """Runs `ggfat speed qwen38fn` with a stand-in for the model. What it kept, and its table."""
         with mock.patch.object(speed, "measure", measure), mock.patch.object(speed, "HOME", self.home), \
                 mock.patch.object(speed, "cool_down", cool_down), mock.patch.object(speed, "running", None), \
                 mock.patch.object(speed, "other_model_servers", lambda port: []), mock.patch.object(speed, "model_server_on", lambda port: False), \
                 mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), \
-                mock.patch.object(speed, "find_helper", lambda key: Path("helper.gguf")), mock.patch.object(sys, "argv", ["speed", "qwen38fn"]), \
+                mock.patch.object(speed, "find_helper", lambda key: Path("helper.gguf")), mock.patch.object(sys, "argv", ["speed", *asked]), \
                 mock.patch("builtins.print"):
             speed.main()
         return json.loads(next(self.home.rglob("results.json")).read_text())["qwen38fn"], next(self.home.rglob("table.txt")).read_text()
@@ -75,6 +76,15 @@ class Speed(unittest.TestCase):
         self.assertIn("as it is now          20.0    20.0    20.0    20.0    20.0              2.00", text)
         self.assertEqual(text.count("not measured"), 5)
         self.assertEqual(len(kept["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
+
+    def test_quick_is_two_runs(self):
+        for asked, other in ((("--engine", "--quick"), "all four"), (("qwen38fn", "--quick"), "helper, 60% sure")):
+            runs = []
+            kept, _ = self.measured(lambda *a, runs=runs, **k: runs.append(k["switches"]) or self.rows(every=20.0), asked=asked)
+            self.assertEqual((list(kept["rows"]), len(runs)), ([speed.NOW, other], 2))
+            shutil.rmtree(self.home / "bench")
+            if "--engine" in asked:
+                self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["all four"]})
 
     def test_ctrl_c_shows_what_was_measured(self):
         waits = iter([None, None, KeyboardInterrupt])

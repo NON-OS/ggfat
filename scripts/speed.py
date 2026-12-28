@@ -3,7 +3,7 @@
 
     ggfat speed                 both models, with whatever helpers are on the disk
     ggfat speed qwen38fn        only the 180B
-    ggfat speed --quick         one round instead of two: half the time, less certain
+    ggfat speed --quick         two runs in all: how it is now against the most promising setup. Less certain
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: the switches of its engine, one by one and together
     ggfat speed --use           run with the fastest setup of the last measurement from now on
@@ -69,6 +69,7 @@ LOOK_IN = (HOME, Path.home() / "Code", Path.home() / "Downloads", Path.home() / 
 SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
 AHEAD = (3, 7)              # a fixed number of tokens guessed ahead
 SURE = (0.4, 0.6, 0.8)      # or up to 7, stopping at the first one the helper gives less than this chance
+QUICK = (NOW, "all four", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
 LOAD_SECONDS = 900
 COOL_SECONDS = 600
 GAIN = 1.05                   # a setup must be this much faster than the present one to be worth a change
@@ -319,6 +320,9 @@ def main() -> None:
         switches = {way: {**tuned.switches(key), **s} for way, s in ({NOW: {}, **SWITCHES}).items()} if args.engine else {}
         if args.engine:
             ways = dict.fromkeys(switches, ways[NOW])
+        if args.quick and len(short := [way for way in ways if way in QUICK]) > 1:
+            ways = {way: ways[way] for way in short}
+            switches = {way: s for way, s in switches.items() if way in ways}
         results, whys = {way: [] for way in ways}, {}
         everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys, **({"switches": switches} if args.engine else {})}
         order = list(ways) if args.quick else [*ways, *reversed(ways)]
