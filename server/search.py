@@ -47,12 +47,13 @@ def search(base: Path, where: Path, pattern: str) -> str:
         hidden = [int(line.split(":", 2)[1]) for line in lines[IN_ONE_FILE:]]
         return ("\n".join(lines[:IN_ONE_FILE])[:ANSWER] + f"\n[{len(hidden)}{' or more' if len(lines) >= COUNTED else ''} further "
                 f"matches not shown, from line {hidden[0]} on. Use a narrower pattern]")
-    shown, seen = [], Counter()
+    shown, seen = {}, Counter()
     for line in lines:
         name = line.split(":", 1)[0]
         seen[name] += 1
         if seen[name] <= IN_EACH_FILE:
-            shown.append(line)
+            shown.setdefault(name, []).append(line)
     more = [f"{name} ({n - IN_EACH_FILE} {'or ' if n >= IN_EACH_FILE * 5 else ''}more)" for name, n in seen.most_common(6) if n > IN_EACH_FILE]
     note = f"\n[not all matches are shown. To see the rest, search one file alone: {', '.join(more)}]" if more else ""
-    return "\n".join(shown)[:ANSWER] + note
+    best_first = [line for name, _ in seen.most_common() for line in shown[name]]
+    return "\n".join(best_first)[:ANSWER] + note

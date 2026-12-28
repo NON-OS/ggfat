@@ -23,7 +23,7 @@ from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
                      KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
-                     OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SAME_CALL, SAME_LOOK, SAY_WHAT_YOU_FOUND,
+                     OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, TESTS_PASS, TOOLS, USER_SAID,
                      calls_in_text)
 import jobstore
@@ -39,12 +39,20 @@ HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks
 
 PLAN_REPEATS = 2                # the same plan sent again this often switches the plan tool off until a file changes
 EMPTY_SEARCHES = 4              # searches in a row that find nothing before GGFAT suggests another way
+LOOKING = frozenset({"search", "find_symbol", "outline", "read_file", "tree", "list_dir"})      # tools that only look
+SAME_LOOKS = 2                  # old looks repeated this often switch that tool off
+LOOKS_BACK = 2                  # new results from other tools that switch it on again, the first time
 STALL = 8                       # repeated calls without a file change before GGFAT steps in
 DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
 
 
 def wrote_files(job: dict) -> bool:
     return any(t.get("tool") in ("write_file", "edit_file") for t in job["trace"])
+
+
+def still_there(msgs: list[dict], result: str) -> bool:
+    """Whether the model still has this result: an old one may have been trimmed to make room, and then it may look again."""
+    return any(m["role"] == "tool" and result in str(m["content"]) for m in msgs)
 
 
 def file_state(args: dict) -> str:
@@ -305,6 +313,7 @@ class Agent:
             states: set[str] = set()          # every text the edited files have had in this job
             again = 0                         # how many of them it had sent before
             every_tool = tools
+            off, looks, fresh, times_off = "", 0, 0, 0      # the looking tool that is off, repeats and new results that count for it
             idle, stalled = 0, False          # repeated calls since then, and whether the model was already told
             cap = max_steps
             step = 0
@@ -443,6 +452,10 @@ class Agent:
                     idle += 1
                     msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": PLAN_HELD.format(n=again + 1)})
                     continue
+                if name == off:
+                    idle += 1
+                    msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": LOOK_HELD.format(name=name)})
+                    continue
                 if name not in offered:
                     msgs.append({"role": "tool", "tool_call_id": c0["id"],
                                  "content": f"ERROR: there is no such tool. The tools are: {', '.join(sorted(offered))}."})
@@ -533,13 +546,27 @@ class Agent:
                         since_edit.clear()
                         plans.clear()
                         idle, stalled, again, tools = 0, False, 0, every_tool
+                        off, looks, times_off = "", 0, 0
                 elif since_edit.get(key) == (steady := DURATION.sub("", result)):
                     # the same call, the same answer, nothing edited in between: it is going round in circles
                     repeats += 1
                     idle += 1
-                    result = (SAME_CALL if wrote_files(job) or name == "run" else SAME_LOOK) + result
+                    if name in LOOKING and still_there(msgs, redact(result)[0][:result_cap(ctx)]):
+                        # the same text again would only invite the same call again
+                        looks += 1
+                        result = SAME_LOOK
+                        if looks >= SAME_LOOKS and not off:
+                            off, looks, fresh, times_off = name, 0, 0, times_off + 1
+                            result = LOOK_HELD.format(name=name)
+                            tools = [t for t in tools if t["function"]["name"] != off]
+                            self.emit(job, "stalled", text=result)
+                    else:
+                        result = SAME_CALL + result
                 else:
                     since_edit[key] = steady
+                    fresh += not result.startswith("ERROR")
+                    if off and fresh >= LOOKS_BACK and times_off == 1:
+                        off, tools = "", [t for t in every_tool if t in tools or t["function"]["name"] == off]
                 result, hidden = redact(result)
                 if hidden:
                     self.emit(job, "redacted", name=name, count=hidden)

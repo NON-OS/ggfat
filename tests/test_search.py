@@ -58,6 +58,19 @@ class Questions(ScriptedAgent):
         self.assertEqual(project.verdict(job)[0], "failed")          # never counts as work done
         self.assertNotIn("make the next change", self.told(seen))    # there is none to make
 
+    def test_the_same_search_again_switches_search_off_until_something_new_is_read(self):
+        write(self.dir, {"calc.py": self.GOOD, "b.py": "x = 1\n"})
+        read = [("read_file", {"path": "calc.py"}), ("read_file", {"path": "b.py"})]
+        _, seen = self.drive([self.LOOK, self.LOOK, self.LOOK, *read, self.LOOK, self.LOOK, *read, ("outline", {"path": "calc.py"}), ("tree", {})])
+        there = ["search" in names for names in self.offered]
+        self.assertEqual(there[:7], [True, True, True, False, False, True, True])
+        self.assertEqual(there[7:11], [False] * 4)                    # the second time it stays off
+        self.assertEqual(self.told(seen).count("calc.py:1:def add"), 1)         # an old result is not sent again
+
+    def test_a_result_that_was_trimmed_may_be_looked_up_again(self):
+        self.assertTrue(agent.still_there([{"role": "tool", "content": "<<< a.c:1:x >>>"}], "a.c:1:x"))
+        self.assertFalse(agent.still_there([{"role": "tool", "content": "[trimmed]"}, {"role": "user", "content": "a.c:1:x"}], "a.c:1:x"))
+
     def test_searches_that_find_nothing_get_another_way(self):
         write(self.dir, {"calc.py": self.GOOD})
         _, seen = self.drive([("search", {"pattern": f"zebra{i}"}) for i in range(agent.EMPTY_SEARCHES)])
