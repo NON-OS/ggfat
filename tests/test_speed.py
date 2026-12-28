@@ -1,4 +1,6 @@
 """ggfat speed: what it compares, which helper it takes, and that an engine that refuses one setup does not end the rest."""
+import time
+import contextlib
 import json
 import shutil
 import sys
@@ -102,6 +104,28 @@ class Speed(unittest.TestCase):
         kept, _ = self.measured(lambda *a, **k: self.rows(every=next(speeds)), asked=("--engine", "--quick"))
         self.assertEqual([r["tok_s"] for r in kept["rows"][speed.NOW][::len(speed.PROMPTS)]], [20.9, 20.8])
         self.assertEqual((kept["slow_start"][0]["tok_s"], speed.doubt(kept["rows"]), speed.fastest(kept["rows"])), (10.3, "", "all four"))
+
+    def test_swings_shows_the_chip_next_to_every_answer(self):
+        program = self.home / "macmon"
+        sample = {"gpu_freq_mhz": 1400, "gpu_active_ratio": 0.6, "pcpu_freq_mhz": 3000, "chip_power": 20.4, "temp": {"gpu_temp_avg": 71.2}, "disk_read": 9e8}
+        idle = {"gpu_freq_mhz": 300, "gpu_active_ratio": 0.01, "temp": None}
+        program.write_text(f"#!/bin/sh\necho 'not json'\necho '{json.dumps(sample)}'\necho '{json.dumps(idle)}'\nexec sleep 30\n")
+        program.chmod(0o755)
+        model = {"timings": {"predicted_per_second": 20.0}, "choices": [{"message": {"content": "x"}}]}
+
+        def answer(ask):
+            time.sleep(0.1)
+            return model
+        with mock.patch.object(speed, "started", lambda *a: contextlib.nullcontext()), mock.patch.object(speed, "post", answer), \
+                mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), mock.patch.object(speed, "cool_down", lambda: None), \
+                mock.patch.object(speed, "REST_SECONDS", 0), mock.patch.object(speed.chip, "squeezed", lambda: {"swapped in MiB": 5.0}), \
+                mock.patch.object(speed.chip.shutil, "which", lambda name: str(program)), mock.patch("builtins.print"):
+            rows = speed.swings("qwen38fn", self.home)
+        self.assertEqual((len(rows), [r["rested"] for r in rows].index(True)), (speed.ANSWERS, speed.RESTS_BEFORE))
+        seen = speed.chip.average([sample, idle])
+        self.assertEqual((seen["gpu MHz"], seen["gpu C"], round(seen["SSD MB/s"])), (1400, 71.2, 900))
+        self.assertIn("after a minute's rest", speed.chip.table(rows).splitlines()[speed.RESTS_BEFORE + 1])
+        self.assertIn("swapped in MiB", speed.chip.table(rows).splitlines()[0])
 
     def test_ctrl_c_shows_what_was_measured(self):
         waits = iter([None, None, KeyboardInterrupt])

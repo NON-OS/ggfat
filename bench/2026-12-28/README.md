@@ -18,9 +18,10 @@ run started when macOS no longer reported heat. Tokens per second:
 - The GPU works 51 to 64% of the time. The rest is waiting: 17 to 25% is spent reading the SSD, 4 to 9% waiting for the router.
 
 Two shorter runs later that evening, at 20:05 and 20:17, had the present setup at 12.2 and 10.3 tok/s, with the same command and engine.
-It ran first both times, within a minute or so of another model run. They are not in the table. The same was seen in the chat page:
-after a fresh load the first answers came at 8 to 15 tok/s, and after 14 of them at 18 to 20. As many drafted tokens were right in the
-slow answers as in the fast ones. Why is not known yet.
+It ran first both times, within a minute or so of another model run. They are not in the table. In the chat page that evening
+the speed swung between 8 and 22 tok/s from answer to answer, also for the same prompt, with as many drafted tokens right. In the slow
+runs the GPU took 0.36 and 0.43 ms for a command buffer, against 0.26 and 0.27 in the fast ones, for the same number of buffers and
+the same cache hits, while reading the experts took 12 to 14% longer. So it is mainly not the SSD. The cause is not known yet.
 
 At 20:38 the present setup was back at 22.1 tok/s (one round), against 22.2 with the engine's four switches on
 (`ggfat speed --engine --quick`: direct maps, spin, aligned and small reads). The answers were the same. The wait for the router

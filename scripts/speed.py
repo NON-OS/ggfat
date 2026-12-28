@@ -6,6 +6,7 @@
     ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: the switches of its engine, one by one and together
+    ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
 
@@ -15,10 +16,12 @@ machine is cool. J/token is what the whole computer draws, screen included; it n
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -44,6 +47,7 @@ running = dashboard("/api/status")
 if running and Path(running.get("sandbox", "")).name == "workspace":      # the models are where the dashboard has them
     os.environ["NONOS_LOCAL_HOME"] = str(Path(running["sandbox"]).parent)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import chip
 import engine
 import power
 import tuned
@@ -70,6 +74,7 @@ SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
 AHEAD = (3, 7)              # a fixed number of tokens guessed ahead
 SURE = (0.4, 0.6, 0.8)      # or up to 7, stopping at the first one the helper gives less than this chance
 QUICK = (NOW, "all four", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
+ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
 LOAD_SECONDS = 900
 COOL_SECONDS = 600
 GAIN = 1.05                   # a setup must be this much faster than the present one to be worth a change
@@ -227,9 +232,9 @@ def cool_down() -> None:
         time.sleep(5)
 
 
-def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
-    """One row per prompt. RuntimeError with the engine's last words when it does not start."""
-    rows = []
+@contextlib.contextmanager
+def started(key: str, command: list[str], log: Path, switches: dict[str, str] | None = None):
+    """The engine, loaded and warm, for as long as the block runs. RuntimeError with its last words when it does not start."""
     with log.open("w") as out:
         streams = "--moe-cache-mib" in command          # only this engine knows where its time goes
         server = subprocess.Popen([*command, "-lv", "4"] if streams else command, stdout=out, stderr=out,
@@ -244,22 +249,8 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path
                     break
                 except OSError:
                     time.sleep(1)
-            ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, **extra}
             engine.warm_up(PORT, key)            # what the dashboard does after loading: it fills the expert cache
-            for name, prompt in PROMPTS.items():
-                heat = power.thermal_level()
-                meter = power.EnergyMeter().start()
-                answer = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})
-                t = answer["timings"]
-                energy = meter.stop(t["predicted_n"]) or {}
-                charger = bool((power.read() or {}).get("on_ac"))
-                wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
-                rows.append({"prompt": name, "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
-                             "accepted": right, "per_pass": wrote / max(1, wrote - right), "heat_before": heat,
-                             "watts": energy.get("watts"), "charger": charger,
-                             "j_per_token": None if charger else energy.get("j_per_token"),       # on the charger the reading jumps about
-                             "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16],
-                             "heat_after": power.thermal_level()})
+            yield
         finally:
             server.terminate()
             try:
@@ -267,6 +258,57 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait()
+
+
+def swings(key: str, folder: Path) -> list[dict]:
+    """The same answer ten times on one loaded model, with a rest before the last three. Only the machine can make them differ."""
+    command = BACKEND.command(key)
+    command[command.index("--port") + 1] = str(PORT)
+    chat = MODELS[key].get("draft", {}).get("chat")
+    ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 200,
+           "messages": [{"role": "user", "content": PROMPTS["code"]}], **({"speculative.n_max": chat} if chat and not tuned.drafting(key) else {})}
+    rows = []
+    if not shutil.which("macmon"):
+        print("  no clocks and temperatures: they need macmon (`brew install macmon`)")
+    cool_down()
+    with started(key, command, folder / f"{key}-swings.log"):
+        watch = chip.Watch()
+        try:
+            for n in range(ANSWERS):
+                if rested := n == RESTS_BEFORE:
+                    time.sleep(REST_SECONDS)
+                watch.take()
+                answer = post(ask)
+                rows.append({"tok/s": answer["timings"]["predicted_per_second"], **watch.take(), "heat": power.thermal_level(), "rested": rested,
+                             "at": time.strftime("%H:%M:%S"), "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16]})
+                print(f"  {n + 1}/{ANSWERS}: {rows[-1]['tok/s']:.1f} tok/s", flush=True)
+        except KeyboardInterrupt:
+            print("\nStopped.")
+        finally:
+            watch.close()
+            (folder / "swings.json").write_text(json.dumps(rows, indent=1))
+    return rows
+
+
+def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
+    """One row per prompt. RuntimeError with the engine's last words when it does not start."""
+    rows = []
+    with started(key, command, log, switches):
+        ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, **extra}
+        for name, prompt in PROMPTS.items():
+            heat = power.thermal_level()
+            meter = power.EnergyMeter().start()
+            answer = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})
+            t = answer["timings"]
+            energy = meter.stop(t["predicted_n"]) or {}
+            charger = bool((power.read() or {}).get("on_ac"))
+            wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
+            rows.append({"prompt": name, "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
+                         "accepted": right, "per_pass": wrote / max(1, wrote - right), "heat_before": heat,
+                         "watts": energy.get("watts"), "charger": charger,
+                         "j_per_token": None if charger else energy.get("j_per_token"),       # on the charger the reading jumps about
+                         "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16],
+                         "heat_after": power.thermal_level()})
     return rows
 
 
@@ -308,6 +350,7 @@ def main() -> None:
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--engine", action="store_true")
     parser.add_argument("--gpu", action="store_true")
+    parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--reset", action="store_true")
     args = parser.parse_args()
@@ -318,9 +361,9 @@ def main() -> None:
         return gpu()
     if args.use:
         return use()
-    if args.engine and args.models not in ([], ["qwen38fn"]):
+    if (args.engine or args.swings) and args.models not in ([], ["qwen38fn"]):
         parser.error("only qwen38fn is streamed by the engine")
-    keys = ["qwen38fn"] if args.engine else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen38fn"] if args.engine or args.swings else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -334,6 +377,11 @@ def main() -> None:
         raise SystemExit("Another program holds a model in memory (GGFAT, Ollama or LM Studio). Quit it, then run this again.")
     folder = HOME / "bench" / time.strftime("draft-%Y%m%d-%H%M")
     folder.mkdir(parents=True, exist_ok=True)
+    if args.swings:
+        print(f"\n{MODELS[keys[0]]['label']}: the same answer {ANSWERS} times", flush=True)
+        text = chip.table(swings(keys[0], folder))
+        (folder / "table.txt").write_text(text + "\n")
+        return print(f"\n{text}\n\nKept in {folder}")
     everything, stopped = {}, False
     for key in keys:
         helper = None if args.engine else args.helper if args.helper and len(keys) == 1 else find_helper(key)
