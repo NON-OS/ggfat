@@ -54,7 +54,7 @@ class Speed(unittest.TestCase):
             self.assertEqual(speed.find_helper("qwen4u").name, "qwen4-dflash2-Q8_0.gguf")
 
     def test_a_setup_the_engine_refuses_is_said_and_the_others_run(self):
-        def measure(key, command, extra, tokens, log, switches):
+        def measure(key, command, extra, tokens, *, log, switches):
             if "-md" in command and "helper.gguf" in command:
                 raise RuntimeError("unknown architecture")
             return [{"prompt": p, "tok_s": 20.0, "per_pass": 2.0} for p in speed.PROMPTS]
@@ -95,7 +95,7 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
             started.update(more["env"])
             raise OSError("enough")
         with mock.patch.object(speed.subprocess, "Popen", start), self.assertRaises(OSError):
-            speed.measure("qwen38fn", ["engine", "--moe-cache-mib", "1"], {}, 1, self.home / "log", {"LLAMA_METAL_SPIN_US": "9"})
+            speed.measure("qwen38fn", ["engine", "--moe-cache-mib", "1"], {}, 1, log=self.home / "log", switches={"LLAMA_METAL_SPIN_US": "9"})
         self.assertEqual((started["GGML_METAL_NO_RESIDENCY"], started["LLAMA_METAL_SPIN_US"]), ("1", "9"))
 
     def test_a_switch_is_used_when_it_is_faster_and_never_when_it_writes_something_else(self):

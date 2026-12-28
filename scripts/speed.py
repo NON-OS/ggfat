@@ -54,6 +54,7 @@ from sysinfo import model_server_on, other_model_servers
 PORT = 8899
 NOW = "as it is now"
 SWITCHES = {            # what `--engine` compares; none of them may change an answer
+    "old clearing": {"LLAMA_MOE_ZERO_ONCE": "0"},
     "direct": {"LLAMA_MOE_DIRECT_MAPS": "1"},
     "spin": {"LLAMA_METAL_SPIN_US": "2000"},
     "aligned": {"LLAMA_MOE_ALIGNED_READ": "1"},
@@ -200,7 +201,7 @@ def cool_down() -> None:
         time.sleep(20)
 
 
-def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
+def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
     """One row per prompt. RuntimeError with the engine's last words when it does not start."""
     rows = []
     with log.open("w") as out:
@@ -323,7 +324,7 @@ def main() -> None:
             extra = {"speculative.n_max": chat} if chat and (way == NOW or args.engine) and not tuned.drafting(key) else {}       # as a chat asks for it
             try:
                 log = folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log"
-                rows = measure(key, ways[way], extra, args.tokens, log, switches.get(way))
+                rows = measure(key, ways[way], extra, args.tokens, log=log, switches=switches.get(way))
                 results[way] += rows
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
                 if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):
