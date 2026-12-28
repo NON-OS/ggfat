@@ -53,23 +53,36 @@ class Speed(unittest.TestCase):
             self.assertEqual(speed.find_helper("qwen38fn").name, "qwen38fn-dflash2-Q8_0.gguf")
             self.assertEqual(speed.find_helper("qwen4u").name, "qwen4-dflash2-Q8_0.gguf")
 
-    def test_a_setup_the_engine_refuses_is_said_and_the_others_run(self):
-        def measure(key, command, extra, tokens, *, log, switches):
-            if "-md" in command and "helper.gguf" in command:
-                raise RuntimeError("unknown architecture")
-            return [{"prompt": p, "tok_s": 20.0, "per_pass": 2.0} for p in speed.PROMPTS]
+    def measured(self, measure, cool_down=lambda: None):
+        """Runs `ggfat speed qwen38fn` with a stand-in for the model. What it kept, and its table."""
         with mock.patch.object(speed, "measure", measure), mock.patch.object(speed, "HOME", self.home), \
-                mock.patch.object(speed, "cool_down", lambda: None), mock.patch.object(speed, "running", None), \
+                mock.patch.object(speed, "cool_down", cool_down), mock.patch.object(speed, "running", None), \
                 mock.patch.object(speed, "other_model_servers", lambda port: []), mock.patch.object(speed, "model_server_on", lambda port: False), \
                 mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), \
                 mock.patch.object(speed, "find_helper", lambda key: Path("helper.gguf")), mock.patch.object(sys, "argv", ["speed", "qwen38fn"]), \
                 mock.patch("builtins.print"):
             speed.main()
-        text = next(self.home.rglob("table.txt")).read_text()
+        return json.loads(next(self.home.rglob("results.json")).read_text())["qwen38fn"], next(self.home.rglob("table.txt")).read_text()
+
+    def test_a_setup_the_engine_refuses_is_said_and_the_others_run(self):
+        def measure(key, command, extra, tokens, *, log, switches):
+            if "-md" in command and "helper.gguf" in command:
+                raise RuntimeError("unknown architecture")
+            return self.rows(every=20.0)
+        kept, text = self.measured(measure)
         self.assertIn("as it is now          20.0    20.0    20.0    20.0    20.0              2.00", text)
-        self.assertEqual(text.count("did not run"), 3)
-        kept = json.loads(next(self.home.rglob("results.json")).read_text())
-        self.assertEqual(len(kept["qwen38fn"]["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
+        self.assertEqual(text.count("not measured"), 3)
+        self.assertEqual(len(kept["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
+
+    def test_ctrl_c_shows_what_was_measured(self):
+        waits = iter([None, None, KeyboardInterrupt])
+
+        def cool_down():
+            if stop := next(waits):
+                raise stop
+        kept, text = self.measured(lambda *a, **k: self.rows(every=20.0), cool_down)
+        self.assertEqual(sum(len(rows) for rows in kept["rows"].values()), 2 * len(speed.PROMPTS))
+        self.assertIn("20.0", text)
 
     def test_where_the_time_goes_is_read_from_the_log(self):
         log = """0.9 I llama_moe_cache: 480 layer fills, waiting for the router 200.0 ms, reading experts 900.0 ms, whole fill 13.9 ms (per fill 270 / 4021 / 291 us)

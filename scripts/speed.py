@@ -195,10 +195,11 @@ def post(body: dict, timeout: int = 600) -> dict:
 
 
 def cool_down() -> None:
-    until = time.time() + COOL_SECONDS
-    while power.thermal_level() and time.time() < until:
-        print("    waiting for the machine to cool down", flush=True)
-        time.sleep(20)
+    start = time.time()
+    while power.thermal_level() and time.time() < start + COOL_SECONDS:
+        if time.time() - start < 1:
+            print(f"    letting the machine cool down, {COOL_SECONDS // 60} minutes at most. Ctrl-C stops and shows what is measured so far", flush=True)
+        time.sleep(5)
 
 
 def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
@@ -263,7 +264,7 @@ def table(results: dict[str, list[dict]]) -> str:
     for way, rows in results.items():
         speed = speeds(rows)
         if not rows:
-            lines.append(f"{way:18}  did not run, see its log")
+            lines.append(f"{way:18}  not measured")
             continue
         used = [r["j_per_token"] for r in rows if r.get("j_per_token")]
         joules = f"{statistics.mean(used):7.2f}" if used else f"{'--':>7}"
@@ -306,7 +307,7 @@ def main() -> None:
         raise SystemExit("Another program holds a model in memory (GGFAT, Ollama or LM Studio). Quit it, then run this again.")
     folder = HOME / "bench" / time.strftime("draft-%Y%m%d-%H%M")
     folder.mkdir(parents=True, exist_ok=True)
-    everything = {}
+    everything, stopped = {}, False
     for key in keys:
         helper = None if args.engine else args.helper if args.helper and len(keys) == 1 else find_helper(key)
         found = "comparing the engine's switches" if args.engine else f"helper: {helper or 'none found, so only the ways without one'}"
@@ -319,7 +320,11 @@ def main() -> None:
         everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys, **({"switches": switches} if args.engine else {})}
         order = list(ways) if args.quick else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
-            cool_down()
+            try:
+                cool_down()
+            except KeyboardInterrupt:
+                stopped = True
+                break
             chat = MODELS[key].get("draft", {}).get("chat")
             extra = {"speculative.n_max": chat} if chat and (way == NOW or args.engine) and not tuned.drafting(key) else {}       # as a chat asks for it
             try:
@@ -330,12 +335,19 @@ def main() -> None:
                 if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):
                     whys[way] = why
                     print(f"      {why}", flush=True)
+            except KeyboardInterrupt:
+                stopped = True
+                break
             except (RuntimeError, OSError, KeyError) as e:
                 print(f"  {n}/{len(order)} {way}: {e}", flush=True)
             (folder / "results.json").write_text(json.dumps(everything, indent=1))
+        if stopped:
+            print(f"\nStopped after {n - 1} of {len(order)} runs. Setups that ran only once are less certain.")
         print("\n" + table(results), flush=True)
         if args.engine and (wrong := other_answers(results)):
             print(f"WROTE SOMETHING ELSE, so never used: {', '.join(wrong)}")
+        if stopped:
+            break
     text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}\n" + "\n".join(f"{w}: {why}" for w, why in r["time"].items()) for k, r in everything.items())
     (folder / "table.txt").write_text(text + "\n")
     print(f"\nKept in {folder}")
