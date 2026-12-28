@@ -56,6 +56,13 @@ class Speed(unittest.TestCase):
         kept = json.loads(next(self.home.rglob("results.json")).read_text())
         self.assertEqual(len(kept["qwen38fn"]["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
 
+    def test_where_the_time_goes_is_read_from_the_log(self):
+        log = """0.9 I llama_moe_cache: 480 layer fills, waiting for the router 200.0 ms, reading experts 900.0 ms, whole fill 13.9 ms (per fill 270 / 4021 / 291 us)
+0.9 I llama_moe_cache: ubatch <= 8: hits = 9, misses = 1 (0 on the CPU), hit rate = 90.00%, uploaded = 1187.87 MiB
+nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 ms per buffer"""
+        self.assertEqual(speed.where_time_goes(log), "GPU at work 50% of the time, SSD reading 45%, waiting for the router 10%, 90.00% of the experts were in memory")
+        self.assertEqual(speed.where_time_goes("the 35B says nothing"), "")
+
     def rows(self, **tok_s):
         return [{"prompt": p, "tok_s": tok_s.get(p, tok_s["every"]), "per_pass": 2.0} for p in speed.PROMPTS]
 

@@ -166,7 +166,9 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path) -
     """One row per prompt. RuntimeError with the engine's last words when it does not start."""
     rows = []
     with log.open("w") as out:
-        server = subprocess.Popen(command, stdout=out, stderr=out)
+        streams = "--moe-cache-mib" in command          # only this engine knows where its time goes
+        server = subprocess.Popen([*command, "-lv", "4"] if streams else command, stdout=out, stderr=out,
+                                  env={**os.environ, "LLAMA_GPU_TIMING": "1"} if streams else None)
         try:
             until = time.time() + LOAD_SECONDS
             while True:
@@ -194,6 +196,22 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path) -
                 server.kill()
                 server.wait()
     return rows
+
+
+def where_time_goes(log: str) -> str:
+    """What the engine said when it closed: how busy the GPU was, how long the SSD read, how often an expert was in memory."""
+    gpu = re.findall(r"GPU busy [\d.]+ ms of ([\d.]+) ms \(([\d.]+)%\)", log)
+    fills = re.findall(r"(\d+) layer fills, waiting for the router ([\d.]+) ms, reading experts ([\d.]+) ms", log)
+    hits = re.findall(r"ubatch <= 8: .*hit rate = ([\d.]+)%", log)
+    if not gpu or not float(gpu[-1][0]):
+        return ""
+    span = float(gpu[-1][0])
+    parts = [f"GPU at work {float(gpu[-1][1]):.0f}% of the time"]
+    if fills:
+        parts += [f"SSD reading {100 * float(fills[-1][2]) / span:.0f}%", f"waiting for the router {100 * float(fills[-1][1]) / span:.0f}%"]
+    if hits:
+        parts.append(f"{hits[-1]}% of the experts were in memory")
+    return ", ".join(parts)
 
 
 def table(results: dict[str, list[dict]]) -> str:
@@ -241,22 +259,26 @@ def main() -> None:
         helper = args.helper if args.helper and len(keys) == 1 else find_helper(key)
         print(f"\n{MODELS[key]['label']}\n  helper: {helper or 'none found, so only the ways without one'}", flush=True)
         ways = setups(key, helper)
-        results = {way: [] for way in ways}
-        everything[key] = {"helper": str(helper), "commands": ways, "rows": results}
+        results, whys = {way: [] for way in ways}, {}
+        everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys}
         order = list(ways) if args.quick else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
             cool_down()
             chat = MODELS[key].get("draft", {}).get("chat")
             extra = {"speculative.n_max": chat} if chat and way == NOW and not tuned.drafting(key) else {}       # as a chat asks for it
             try:
-                rows = measure(key, ways[way], extra, args.tokens, folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log")
+                log = folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log"
+                rows = measure(key, ways[way], extra, args.tokens, log)
                 results[way] += rows
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
+                if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):
+                    whys[way] = why
+                    print(f"      {why}", flush=True)
             except (RuntimeError, OSError, KeyError) as e:
                 print(f"  {n}/{len(order)} {way}: {e}", flush=True)
             (folder / "results.json").write_text(json.dumps(everything, indent=1))
         print("\n" + table(results), flush=True)
-    text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}" for k, r in everything.items())
+    text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}\n" + "\n".join(f"{w}: {why}" for w, why in r["time"].items()) for k, r in everything.items())
     (folder / "table.txt").write_text(text + "\n")
     print(f"\nKept in {folder}")
     if any(fastest(r["rows"]) != NOW for r in everything.values()):
