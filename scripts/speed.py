@@ -11,7 +11,7 @@
 
 Measuring changes no settings and downloads nothing. It unloads the dashboard's model first, unless a task is running.
 Every setup answers the same prompts at temperature 0, in order and then in reverse, and each run waits until the
-machine is cool. J/token is what the whole computer draws, screen included; it needs a battery that reports it. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
+machine is cool. J/token is what the whole computer draws, screen included; it needs a Mac that runs on its battery. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
 from __future__ import annotations
 
 import argparse
@@ -155,6 +155,12 @@ def fastest(results: dict[str, list[dict]]) -> str:
     return best
 
 
+def slow_start(rows: list[dict]) -> bool:
+    """Whether the first round of a setup was clearly slower than its second. Seen twice on one Mac, cause not known."""
+    first, second = rows[:len(PROMPTS)], rows[len(PROMPTS):]
+    return bool(first and second) and statistics.mean(r["tok_s"] for r in second) > STEADY * statistics.mean(r["tok_s"] for r in first)
+
+
 def doubt(results: dict[str, list[dict]]) -> str:
     """Why these numbers cannot decide anything. A hot or busy machine halves the speed of whatever runs at that moment."""
     rows = results.get(NOW, [])
@@ -246,10 +252,12 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path
                 answer = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})
                 t = answer["timings"]
                 energy = meter.stop(t["predicted_n"]) or {}
+                charger = bool((power.read() or {}).get("on_ac"))
                 wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
                 rows.append({"prompt": name, "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
                              "accepted": right, "per_pass": wrote / max(1, wrote - right), "heat_before": heat,
-                             "watts": energy.get("watts"), "j_per_token": energy.get("j_per_token"),
+                             "watts": energy.get("watts"), "charger": charger,
+                             "j_per_token": None if charger else energy.get("j_per_token"),       # on the charger the reading jumps about
                              "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16],
                              "heat_after": power.thermal_level()})
         finally:
@@ -362,6 +370,10 @@ def main() -> None:
                 break
             except (RuntimeError, OSError, KeyError) as e:
                 print(f"  {n}/{len(order)} {way}: {e}", flush=True)
+            if n == len(order) and way == NOW and order.count(NOW) == 2 and slow_start(results[NOW]):
+                print("  the first run was slow for a reason of the machine, so it does not count. Once more:", flush=True)
+                everything[key]["slow_start"], results[NOW][:] = results[NOW][:len(PROMPTS)], results[NOW][len(PROMPTS):]
+                order.append(NOW)
             (folder / "results.json").write_text(json.dumps(everything, indent=1))
         if stopped:
             print(f"\nStopped after {n - 1} of {len(order)} runs. Setups that ran only once are less certain.")

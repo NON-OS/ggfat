@@ -97,6 +97,12 @@ class Speed(unittest.TestCase):
         keep.assert_not_called()
         self.assertIn("Measure again", said.call_args.args[0])
 
+    def test_a_slow_first_run_is_measured_again(self):
+        speeds = iter([10.3, 22.0, 20.9, 20.8])
+        kept, _ = self.measured(lambda *a, **k: self.rows(every=next(speeds)), asked=("--engine", "--quick"))
+        self.assertEqual([r["tok_s"] for r in kept["rows"][speed.NOW][::len(speed.PROMPTS)]], [20.9, 20.8])
+        self.assertEqual((kept["slow_start"][0]["tok_s"], speed.doubt(kept["rows"]), speed.fastest(kept["rows"])), (10.3, "", "all four"))
+
     def test_ctrl_c_shows_what_was_measured(self):
         waits = iter([None, None, KeyboardInterrupt])
 
