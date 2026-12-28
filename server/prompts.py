@@ -187,7 +187,7 @@ DRAFT:
 
 
 # What the harness tells the model when its own test run disagrees with "DONE"
-GATE_FAILED = ("You said the task is done. I ran `{cmd}` myself and it failed ({n} of {most}). The output is above. {before}Find the "
+GATE_FAILED = ("I ran `{cmd}` myself and it failed ({n} of {most}). The output is above. {before}Find the "
                "cause and fix it, then finish again. Do not weaken, skip or delete a test to make it pass. If these "
                "failures were there before you started and have nothing to do with the task, say exactly that in your "
                "DONE: report, with the names of the failing tests.")

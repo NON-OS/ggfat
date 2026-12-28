@@ -16,7 +16,7 @@ from agent import AGENT
 from config import log
 from sandbox import fresh_folder, project_folder
 
-ATTEMPTS = 2                  # how often one milestone is run before the project stops and says so
+ATTEMPTS = 3                  # how often one milestone is run before the project stops and says so
 POLL_SECONDS = 1.0
 OPEN = ("planning", "running")
 WRITES = ("write_file", "edit_file")
@@ -25,6 +25,9 @@ BRIEF = ("{title}\n\nThis is milestone {n} of {total} of a bigger project.\nThe 
          "All milestones:\n{board}\n\nDo only milestone {n} now.\n{task}\n\nIt is done when: {check}\n"
          "Write tests that show it. Leave the later milestones alone.")
 RETRY = "\n\nThe last attempt at this milestone did not finish: {why}. See what is there, then complete it."
+TESTS_FAIL = "the project's tests fail"
+FIX_FIRST = (" Run the tests first. Read the first error, read the code it points at, and fix that cause with small edits. "
+             "Keep what works: do not start the files again.")
 
 
 def verdict(job: dict) -> tuple[str, str]:
@@ -38,7 +41,7 @@ def verdict(job: dict) -> tuple[str, str]:
         return "failed", next(e["text"] for e in events if e["kind"] == "error")[:300]
     check = next((e["verdict"] for e in reversed(events) if e["kind"] == "gate"), "")
     if check == "fail":
-        return "failed", "the project's tests fail"
+        return "failed", TESTS_FAIL
     if check == "pass":
         return "done", ""
     if check:
@@ -56,7 +59,7 @@ def brief(project: dict, index: int, why: str = "") -> str:
     stone = stones[index]
     text = BRIEF.format(n=index + 1, total=len(stones), goal=project["goal"], board=board, title=stone["title"],
                         task=stone["task"], check=stone["check"])
-    return text + (RETRY.format(why=why) if why else "")
+    return text + (RETRY.format(why=why) if why else "") + (FIX_FIRST if why == TESTS_FAIL else "")
 
 
 class Projects:

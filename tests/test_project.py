@@ -125,6 +125,9 @@ class Run(ScriptedAgent):
         held = self.finish(self.go()["id"])
         self.assertEqual((held["status"], [m["status"] for m in held["milestones"]]), ("failed", ["failed", "open"]), held)
         self.assertIn("tests fail", held["why"])
+        briefs = {m[1]["content"]: "Run the tests first" in m[1]["content"] for m in self.asked
+                  if "milestone 1 of 2" in m[1]["content"]}
+        self.assertEqual(list(briefs.values()), [False] + [True] * (project.ATTEMPTS - 1))      # every retry starts there
         self.model(("write_file", {"path": "calc.py", "content": self.GOOD}), "DONE: fixed", "DONE: reviewed", "DONE: readme")
         self.projects.resume(held["id"])
         self.assertEqual(self.finish(held["id"])["status"], "done")
