@@ -59,6 +59,21 @@ class Stalled(ScriptedAgent):
         self.assertEqual(self.finals(job), [])
         self.assertEqual(project.verdict(job)[0], "failed")
 
+    def test_edits_that_change_nothing_are_not_progress(self):
+        # on 28 December a job replaced a line with the same line again and again, and each time counted as an edit
+        same = ("edit_file", {"path": "calc.py", "old": "return a - b", "new": "return a - b"})
+        job, seen = self.drive(itertools.chain(self.files(self.BAD), itertools.cycle([same])))
+        self.assertTrue(any("nothing changed" in str(m["content"]) for m in seen[3] if m["role"] == "tool"))
+        self.assertLess(len(seen), 50)
+        self.assertEqual(project.verdict(job)[0], "failed")
+
+    def test_going_back_and_forth_is_not_progress(self):
+        there, back = (("edit_file", {"path": "calc.py", "old": a, "new": b}) for a, b in (("a - b", "a // b"), ("a // b", "a - b")))
+        job, seen = self.drive(itertools.chain(self.files(self.BAD), itertools.cycle([there, back])))
+        self.assertTrue(any("back and forth" in str(m["content"]) for m in seen[4] if m["role"] == "tool"))
+        self.assertLess(len(seen), 50)
+        self.assertEqual(project.verdict(job)[0], "failed")
+
     def test_steady_work_is_never_interrupted(self):
         steps = []
         for i in range(12):

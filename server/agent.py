@@ -3,6 +3,7 @@ step can be undone, and a signed receipt at the end."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -20,12 +21,12 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GOING_ROUND, KEEP_GOING, LAST_STEPS,
+from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GOING_ROUND, KEEP_GOING, LAST_STEPS,
                      NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SMALL_TALK,
                      SMALL_TALK_REPLY, STALLED, TESTS_PASS, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
-from sandbox import _LOCAL, NET_MODES, fresh_folder, jail_description, project_folder
+from sandbox import _LOCAL, NET_MODES, fresh_folder, inside_sandbox, jail_description, project_folder
 from signing import SIGNER, model_record, sign_receipt
 from tools import run_tool
 
@@ -41,6 +42,15 @@ DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it
 
 def wrote_files(job: dict) -> bool:
     return any(t.get("tool") in ("write_file", "edit_file") for t in job["trace"])
+
+
+def file_state(args: dict) -> str:
+    """Which file an edit touched and what it says now, "" when that cannot be read."""
+    try:
+        path = inside_sandbox(str(args.get("path", "")))
+        return f"{path}:{hashlib.sha256(path.read_bytes()).hexdigest()}"
+    except OSError:
+        return ""
 
 
 def read_arguments(text: str) -> tuple[dict, str]:
@@ -279,6 +289,7 @@ class Agent:
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
             repeats, told_pytest = 0, False
             plans: set[str] = set()           # plans sent since the last file change
+            states: set[str] = set()          # every text the edited files have had in this job
             again = 0                         # how many of them it had sent before
             every_tool = tools
             idle, stalled = 0, False          # repeated calls since then, and whether the model was already told
@@ -490,8 +501,13 @@ class Agent:
                     failed.clear()      # the folder changed: an old failure may pass now
                 if name in ("write_file", "edit_file"):
                     if result.startswith("ERROR"):
-                        idle += failed[key] > 1
+                        idle += failed[key] > 1 or result.startswith("ERROR: nothing changed")
+                    elif (state := file_state(args)) and state in states:
+                        since_edit.clear()
+                        idle += 1
+                        result += BACK_AGAIN
                     else:
+                        states.add(state)
                         since_edit.clear()
                         plans.clear()
                         idle, stalled, again, tools = 0, False, 0, every_tool

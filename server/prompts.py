@@ -155,6 +155,8 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. Read eve
 PLAN_HELD = ("Your plan is saved and stays in view. You sent it {n} times without changing a file, so the plan tool is off "
              "until you do. Do the first open step now: write the file with write_file or edit_file, one file at a time, "
              "or run what has to be run.")
+BACK_AGAIN = ("\nNOTE: this file now has a text it already had earlier in this task. You are going back and forth. Decide which "
+              "version is right, then look for the cause somewhere else.")
 STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests} Look at your plan: what is already done is "
            "done, do not plan it again. If a step is really missing, do it now with write_file or edit_file. Otherwise "
            "reply DONE: with the report now.")

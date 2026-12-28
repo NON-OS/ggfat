@@ -95,6 +95,14 @@ def run_group(command: list[str], folder: Path, env: dict, timeout: float) -> tu
     return p.returncode, shown, errors
 
 
+def _save(real: Path | str, path: Path, before: str | None, after: str) -> None:
+    """Writes the file. ValueError when it already says exactly this: that is no edit, and must not look like one."""
+    if before == after:
+        raise ValueError("nothing changed: the file already has exactly this text. If something still fails, the cause is "
+                         "somewhere else: read the error again and the code it points at")
+    project_files.write_text(real, path, after)
+
+
 def run_tool(name: str, args: dict) -> str:
     base = root()
     real = Path(os.path.realpath(base))
@@ -118,7 +126,11 @@ def run_tool(name: str, args: dict) -> str:
                          "read_file the file, then write the real text")
     if name == "write_file":
         path = inside_sandbox(args["path"], writing=True)
-        project_files.write_text(real, path, args.get("content", ""))
+        before = None
+        if path.is_file():
+            with contextlib.suppress(OSError, ValueError):      # a file that cannot be read as text is simply replaced
+                before = project_files.read_text(real, path)
+        _save(real, path, before, args.get("content", ""))
         return (f"wrote {len(args.get('content', ''))} bytes to {path.relative_to(os.path.realpath(base))}"
                 + edits.syntax_note(path, args.get("content", "")))
     if name == "edit_file":
@@ -129,7 +141,7 @@ def run_tool(name: str, args: dict) -> str:
         if count == 0:
             near = edits.indent_match(text, old, new)
             if near:                         # right lines, wrong indentation or trailing spaces: put them where they belong
-                project_files.write_text(real, path, near[0])
+                _save(real, path, text, near[0])
                 return (f"edited {path.relative_to(os.path.realpath(base))} at line {near[1]}, indentation adjusted to the file's"
                         + edits.syntax_note(path, near[0]))
             if "[REDACTED" in old:
@@ -140,7 +152,7 @@ def run_tool(name: str, args: dict) -> str:
         if count > 1 and not args.get("all"):
             raise ValueError(f"old text appears {count} times; include more surrounding lines to make it unique, or pass \"all\": true")
         after = text.replace(old, new) if args.get("all") else text.replace(old, new, 1)
-        project_files.write_text(real, path, after)
+        _save(real, path, text, after)
         line = text[: text.find(old)].count("\n") + 1
         return f"edited {path.relative_to(os.path.realpath(base))} at line {line}: -{old.count(chr(10)) + 1} +{new.count(chr(10)) + 1} lines" + (f" ({count} places)" if count > 1 else "") + edits.syntax_note(path, after)
     if name == "search":
