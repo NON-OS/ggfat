@@ -4,8 +4,8 @@ from __future__ import annotations
 import ast
 import os
 import re
+from array import array
 from stat import S_ISREG
-from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -14,10 +14,10 @@ from config import log
 
 SKIP = {".git", "Library", "target", "node_modules", "__pycache__", ".venv", "venv", "build", "dist", ".cache",
         "vendor", ".lake", ".next", "Pods"}
-MAX_FILES = 6000
+MAX_FILES = 100_000
 MAX_FILE_BYTES = 400_000
 MAX_LINE_CHARS = 400              # longer lines are minified code
-MAX_CACHED_FILES = 4 * MAX_FILES
+MAX_CACHED_FILES = 2 * MAX_FILES
 WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 
 
@@ -31,10 +31,11 @@ class Definition(NamedTuple):
 class SourceFile(NamedTuple):
     stamp: tuple[int, int]        # modification time and size: when both match, the file was not read again
     definitions: list[Definition]
-    words: Counter
+    words: array                  # the number of every different word in it, see `number_of`
 
 
 _cache: dict[Path, SourceFile] = {}
+number_of: dict[str, int] = {}    # a number for every word seen: a big project has millions of words, few of them different
 
 
 def _python(text: str) -> list[Definition] | None:
@@ -86,6 +87,10 @@ def _source_paths(base: Path) -> list[Path]:
     return paths
 
 
+def _numbers(text: str) -> array:
+    return array("I", [number_of.setdefault(word, len(number_of)) for word in set(WORD.findall(text))])
+
+
 def _read(path: Path) -> SourceFile | None:
     try:
         stat = path.stat()
@@ -99,8 +104,8 @@ def _read(path: Path) -> SourceFile | None:
         log(f"code index: a file was left out: {e.strerror}")
         return None
     if len(_cache) >= MAX_CACHED_FILES:
-        _cache.clear()
-    _cache[path] = SourceFile(stamp, definitions(path.suffix, text), Counter(WORD.findall(text)))
+        _cache.clear()            # the numbers stay: a project in use may still hold them
+    _cache[path] = SourceFile(stamp, definitions(path.suffix, text), _numbers(text))
     return _cache[path]
 
 

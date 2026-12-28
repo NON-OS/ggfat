@@ -56,7 +56,7 @@ behind, no invented APIs. Match the style already in the project.
 
 How you work:
 1. Understand: start from the map of the project you are given. Use find_symbol and outline to get to the right
-   lines, and read only those. Before you change a function, look up who calls it.
+   lines, and read only those. In a big project never walk the folders: ask find_symbol in plain words. Before you change a function, look up who calls it.
 2. Change in small steps with edit_file (write_file only for new files).
 3. Verify every change: build and run the tests (cargo test, pytest, python3 -m unittest, npm test, make, or the project's own command).
 4. If something fails, read the error, fix it, and run again. Keep going until it passes.
@@ -89,7 +89,8 @@ TOOLS = [
           {"path": _S, "depth": _I}, []),
     _tool("search", "grep -E across the project. Returns file:line:text.", {"pattern": _S, "path": _S}, ["pattern"]),
     _tool("find_symbol", "Where a function, class or type is defined and every place that uses it. Better than search for "
-          "code: use it before changing anything other files may call.", {"name": _S}, ["name"]),
+          "code: use it before changing anything other files may call. When you do not know the name, give a few plain "
+          "words, for example 'retry failed upload', and it lists the files that fit best.", {"name": _S}, ["name"]),
     _tool("outline", "The functions, classes and types in one file with their line numbers. Use it on a big file, then "
           "read_file only the lines you need.", {"path": _S}, ["path"]),
     _tool("read_file", "Read numbered lines of a file. Read only what you need.",

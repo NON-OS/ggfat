@@ -32,6 +32,18 @@ class CodeMap(ProjectFolder):
         self.assertEqual(first[1], "core.py")
         self.assertEqual(codemap.project_map(self.dir, "invoice_total is wrong", 600).splitlines()[1], "billing.py")
 
+    def test_a_task_in_plain_words_finds_the_file(self):
+        noise = {f"net/m{i}.py": f"from core import connect\ndef leaf{i}(): return connect()\n" for i in range(60)}
+        write(self.dir, {**noise, "core.py": "def connect(): pass\n", "access/tokens.py": "def revoke_token(token): pass\n",
+                         "sched/runQueue.py": "class RunQueue:\n    def pick_next(self): pass\n"})
+        for task, file in (("A token still works after it was revoked", "access/tokens.py"),
+                           ("the running queues pick the wrong thread", "sched/runQueue.py")):
+            self.assertEqual(codemap.project_map(self.dir, task, 900).splitlines()[1], file, task)
+            self.assertEqual(codemap.find_symbol(self.dir, task).splitlines()[1], file, task)
+        self.assertIn("no such name", codemap.find_symbol(self.dir, "revoked"))
+        self.assertIn("access/tokens.py", codemap.find_symbol(self.dir, "revoked"))
+        self.assertIn("nothing in the source files fits", codemap.find_symbol(self.dir, "zebra crossing"))
+
     def test_map_keeps_to_its_room(self):
         write(self.dir, {f"f{i}.py": f"def function_number_{i}(a, b, c): pass\n" * 5 for i in range(200)})
         text = codemap.project_map(self.dir, "x", 2000)
