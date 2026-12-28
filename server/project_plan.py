@@ -12,10 +12,12 @@ from context import CHARS_PER_TOKEN, model_ctx
 from safety import fence, injection_reason, redact
 
 MAX_MILESTONES = 24
+SHORT_PLAN = 10               # milestones asked for after a plan that was too long
 MAX_TITLE_CHARS = 100
-MAX_TEXT_CHARS = 1500
+MAX_TEXT_CHARS = 2500         # what is kept of a task or a check
+ASK_TEXT_CHARS = 1000         # what the model is asked to stay under
 MAP_SHARE = 4                 # the map of the code takes one part in this many of the context
-PLAN_TOKENS = 6000
+PLAN_TOKENS = 10_000          # at most, and never more than half of the context
 TRIES = 2
 
 PLANNER = """You plan software projects for one autonomous coding agent. The agent starts every milestone with an empty
@@ -30,9 +32,11 @@ Split the goal into milestones, in the order they must be built.
 - Say in "check" what can be run or tested to prove it. Python tests run with python3 -m unittest, unless the project
   already uses pytest.
 - The last one runs the whole thing the way a user would, fixes what is wrong and brings the README up to date.
-- Use as few as the goal needs, and never more than {most}.
+- Use as few as the goal needs, and never more than {most}. Keep each "task" under {chars} characters.
 
 Reply with JSON only: [{{"title": "...", "task": "...", "check": "..."}}]"""
+TOO_LONG = ("\n\nYour last plan was too long and was cut off, so it could not be used. Plan at most {most} milestones, with every "
+            "\"task\" under {chars} characters and every \"check\" one sentence.")
 AGAIN = "That was not usable: {why}. Reply again with the JSON list only."
 
 
@@ -61,19 +65,24 @@ def parse(reply: str) -> list[dict]:
 def make(goal: str, root: Path, model: str, stop: threading.Event) -> tuple[list[dict], bool]:
     """The milestones, and whether the code they were planned from contains instruction-like text.
     ValueError when the model gives no usable plan, InterruptedError when the user stops it."""
-    room = int(model_ctx(MODELS.get(model, {})) * CHARS_PER_TOKEN / MAP_SHARE)
+    ctx = model_ctx(MODELS.get(model, {}))
+    room = int(ctx * CHARS_PER_TOKEN / MAP_SHARE)
     code, _ = redact(codemap.project_map(root.resolve(), goal, room))
     ask = f"The goal: {goal}\n\n" + ("The project as it is now:\n" + fence("map", "", code) if code
                                      else "The folder has no code yet.")
-    msgs = [{"role": "system", "content": PLANNER.format(most=MAX_MILESTONES)}, {"role": "user", "content": ask}]
+    msgs = [{"role": "system", "content": PLANNER.format(most=MAX_MILESTONES, chars=ASK_TEXT_CHARS)}, {"role": "user", "content": ask}]
     why = ""
     for _ in range(TRIES):
-        reply = BACKEND.complete(model, msgs, max_tokens=PLAN_TOKENS, temperature=0.2, stop_flag=stop, think=False)
+        reply = BACKEND.complete(model, msgs, max_tokens=min(PLAN_TOKENS, ctx // 2), temperature=0.2, stop_flag=stop, think=False)
         if stop.is_set():
             raise InterruptedError("stopped by you")
         try:
             return parse(reply), bool(injection_reason(code))
         except ValueError as e:
             why = str(e)
+            if BACKEND.cut:             # the half plan is left out: it would take the room the next one needs
+                why = "it was too long and was cut off"
+                msgs[1]["content"] = ask + TOO_LONG.format(most=SHORT_PLAN, chars=ASK_TEXT_CHARS // 2)
+                continue
             msgs += [{"role": "assistant", "content": reply}, {"role": "user", "content": AGAIN.format(why=why)}]
     raise ValueError(f"the model gave no usable plan: {why}")

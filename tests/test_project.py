@@ -1,6 +1,7 @@
 """A big project: planned once, one fresh job per milestone, and on to the next only when the tests pass."""
 import json
 import sys
+import tempfile
 import threading
 import time
 import unittest
@@ -31,6 +32,32 @@ class Plan(unittest.TestCase):
                     '[{"title": "a", "task": " ", "check": "c"}]', json.dumps(json.loads(PLAN) * 13)):
             with self.subTest(bad=bad[:40]), self.assertRaises(ValueError):
                 project_plan.parse(bad)
+
+    def plan_with(self, *replies):
+        """Plans with scripted (reply, was it cut) pairs. The milestones and what the model was sent each time."""
+        asked, left = [], iter(replies)
+
+        def complete(key, msgs, **kw):
+            asked.append((json.dumps(msgs), kw["max_tokens"]))
+            reply, nl.BACKEND.cut = next(left)
+            return reply
+
+        self.addCleanup(setattr, nl.BACKEND, "cut", False)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(nl.BACKEND, "complete", complete):
+            return project_plan.make("a database", Path(folder), "none", threading.Event())[0], asked
+
+    def test_a_plan_that_was_cut_off_is_asked_for_shorter(self):
+        # on 28 December a project ended before it began: two plans in a row were cut at the limit, and the model
+        # was only told that the JSON was broken
+        stones, asked = self.plan_with((PLAN[:-20] + "HALF", True), (PLAN, False))
+        self.assertEqual(len(stones), 2)
+        self.assertIn("too long", asked[1][0])
+        self.assertNotIn("HALF", asked[1][0])
+        self.assertEqual(asked[0][1], project_plan.PLAN_TOKENS)
+
+    def test_a_plan_never_takes_more_than_half_a_small_context(self):
+        with mock.patch.object(project_plan, "model_ctx", return_value=8192):
+            self.assertEqual(self.plan_with((PLAN, False))[1][0][1], 4096)
 
 
 class Store(unittest.TestCase):
