@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Compares ways to draft ahead for the models on this computer: how you run them now against a DFlash2 helper model.
+
+    ggfat speed                 both models, with whatever helpers are on the disk
+    ggfat speed qwen38fn        only the 180B
+    ggfat speed --quick         one round instead of two
+
+It never changes your settings, and it downloads nothing. It unloads the dashboard's model first, unless a task is running.
+Every setup answers the same three prompts at temperature 0, in order and then in reverse, and each run waits until the
+machine is cool. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+DASHBOARD = f"http://127.0.0.1:{os.environ.get('NONOS_LOCAL_PORT', '7777')}"
+
+
+def dashboard(path: str, body: dict | None = None) -> dict | None:
+    """An answer of the running dashboard. None when there is none."""
+    request = urllib.request.Request(DASHBOARD + path, None if body is None else json.dumps(body).encode(),
+                                     {"content-type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)
+    except (OSError, ValueError):
+        return None
+
+
+running = dashboard("/api/status")
+if running and Path(running.get("sandbox", "")).name == "workspace":      # the models are where the dashboard has them
+    os.environ["NONOS_LOCAL_HOME"] = str(Path(running["sandbox"]).parent)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import engine
+import power
+from backend import BACKEND
+from config import HOME, MODELS
+from sysinfo import model_server_on, other_model_servers
+
+PORT = 8899
+KINDS = {"qwen38fn": "draft-dflash", "qwen4u": "draft-dflash2"}      # what each helper calls itself
+HELPERS = {"qwen38fn": re.compile(r"flash-?next.*dflash", re.I), "qwen4u": re.compile(r"35b.*dflash", re.I)}
+LOOK_IN = (HOME, Path.home() / "Code", Path.home() / "Downloads", Path.home() / "Desktop", Path.home() / "models",
+           Path.home() / ".cache/huggingface", Path.home() / "Library/Caches/llama.cpp")
+SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
+AHEAD = (3, 5, 7)
+LOAD_SECONDS = 900
+COOL_SECONDS = 600
+PROMPTS = {
+    "code": "Write a Python class LRUCache with get, put, delete, a size limit and a time to live per entry, with docstrings and type hints.",
+    "tests": "Write unittest tests in Python for a function parse_duration(text) that turns '1h30m' into seconds. Cover bad input too.",
+    "prose": "Explain in plain words how a refrigerator moves heat, and why its back is warm.",
+}
+
+
+def find_helper(key: str) -> Path | None:
+    """The smallest helper model for `key` on the disk: a smaller one leaves more memory for the model itself."""
+    found = set()
+    for base in LOOK_IN:
+        for folder, folders, names in os.walk(base):
+            folders[:] = [f for f in folders if f not in SKIP]
+            found |= {Path(folder) / n for n in names if n.endswith(".gguf") and HELPERS[key].search(f"{Path(folder).name}/{n}")}
+    return min(found, key=lambda p: p.stat().st_size, default=None)
+
+
+def without_drafting(command: list[str]) -> list[str]:
+    out, skip = [], False
+    for part in command:
+        if skip:
+            skip = False
+        elif part in ("-md", "--model-draft") or part.startswith("--spec-"):
+            skip = True
+        else:
+            out.append(part)
+    return out
+
+
+def setups(key: str, helper: Path | None) -> dict[str, list[str]]:
+    now = BACKEND.command(key)
+    now[now.index("--port") + 1] = str(PORT)
+    plain = without_drafting(now)
+    ways = {"no drafting": plain, "as it is now": now}
+    for n in AHEAD if helper else ():
+        ways[f"helper, {n} ahead"] = [*plain, "-md", str(helper), "--spec-type", KINDS[key], "--spec-draft-n-max", str(n)]
+    return ways
+
+
+def post(body: dict, timeout: int = 600) -> dict:
+    request = urllib.request.Request(f"http://127.0.0.1:{PORT}/v1/chat/completions", json.dumps(body).encode(),
+                                     {"content-type": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as reply:
+        return json.load(reply)
+
+
+def cool_down() -> None:
+    until = time.time() + COOL_SECONDS
+    while power.thermal_level() and time.time() < until:
+        print("    waiting for the machine to cool down", flush=True)
+        time.sleep(20)
+
+
+def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path) -> list[dict]:
+    """One row per prompt. RuntimeError with the engine's last words when it does not start."""
+    rows = []
+    with log.open("w") as out:
+        server = subprocess.Popen(command, stdout=out, stderr=out)
+        try:
+            until = time.time() + LOAD_SECONDS
+            while True:
+                if server.poll() is not None or time.time() > until:
+                    raise RuntimeError("the engine did not start:\n" + "\n".join(log.read_text(errors="replace").splitlines()[-6:]))
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{PORT}/health", timeout=2)
+                    break
+                except OSError:
+                    time.sleep(1)
+            ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, **extra}
+            engine.warm_up(PORT, key)            # what the dashboard does after loading: it fills the expert cache
+            for name, prompt in PROMPTS.items():
+                heat = power.thermal_level()
+                t = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})["timings"]
+                wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
+                rows.append({"prompt": name, "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
+                             "accepted": right, "per_pass": wrote / max(1, wrote - right), "heat_before": heat,
+                             "heat_after": power.thermal_level()})
+        finally:
+            server.terminate()
+            try:
+                server.wait(30)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+    return rows
+
+
+def table(results: dict[str, list[dict]]) -> str:
+    lines = [f"{'':18}{'code':>8}{'tests':>8}{'prose':>8}{'all':>8}   tokens per pass"]
+    for way, rows in results.items():
+        speed = {p: [r["tok_s"] for r in rows if r["prompt"] == p] for p in PROMPTS}
+        if not rows:
+            lines.append(f"{way:18}  did not run, see its log")
+            continue
+        cells = "".join(f"{statistics.mean(v):8.1f}" if v else f"{'--':>8}" for v in speed.values())
+        lines.append(f"{way:18}{cells}{statistics.mean(r['tok_s'] for r in rows):8.1f}   {statistics.mean(r['per_pass'] for r in rows):.2f}")
+    return "\n".join(lines)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("models", nargs="*", help="qwen38fn, qwen4u (default: both, if installed)")
+    parser.add_argument("--helper", type=Path, help="the helper model to use, when only one model is tested")
+    parser.add_argument("--tokens", type=int, default=300)
+    parser.add_argument("--quick", action="store_true")
+    args = parser.parse_args()
+    keys = args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
+        parser.error(f"not a model this can test: {', '.join(unknown)}")
+    if not keys:
+        parser.error(f"neither model is installed in {HOME}")
+    if running:
+        if (dashboard("/api/agent/current") or {}).get("running"):
+            raise SystemExit("An agent task is running. Let it finish or stop it first.")
+        dashboard("/api/unload", {})
+        time.sleep(2)
+    if model_server_on(PORT) or other_model_servers(PORT):
+        raise SystemExit("Another program holds a model in memory (GGFAT, Ollama or LM Studio). Quit it, then run this again.")
+    folder = HOME / "bench" / time.strftime("draft-%Y%m%d-%H%M")
+    folder.mkdir(parents=True, exist_ok=True)
+    everything = {}
+    for key in keys:
+        helper = args.helper if args.helper and len(keys) == 1 else find_helper(key)
+        print(f"\n{MODELS[key]['label']}\n  helper: {helper or 'none found, so only the ways without one'}", flush=True)
+        ways = setups(key, helper)
+        results = everything[key] = {way: [] for way in ways}
+        order = list(ways) if args.quick else [*ways, *reversed(ways)]
+        for n, way in enumerate(order, 1):
+            cool_down()
+            chat = MODELS[key].get("draft", {}).get("chat")
+            extra = {"speculative.n_max": chat} if chat and way == "as it is now" else {}       # as a chat asks for it
+            try:
+                rows = measure(key, ways[way], extra, args.tokens, folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log")
+                results[way] += rows
+                print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
+            except (RuntimeError, OSError, KeyError) as e:
+                print(f"  {n}/{len(order)} {way}: {e}", flush=True)
+            (folder / "results.json").write_text(json.dumps({"helper": str(helper), "commands": ways, "rows": results}
+                                                            if len(keys) == 1 else {"rows": everything}, indent=1))
+        print("\n" + table(results), flush=True)
+    text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r)}" for k, r in everything.items())
+    (folder / "table.txt").write_text(text + "\n")
+    print(f"\nKept in {folder}")
+
+
+if __name__ == "__main__":
+    main()
