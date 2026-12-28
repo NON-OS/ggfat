@@ -77,14 +77,25 @@ class Speed(unittest.TestCase):
         self.assertEqual(text.count("not measured"), 5)
         self.assertEqual(len(kept["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
 
-    def test_quick_is_two_runs(self):
+    def test_quick_ends_with_the_present_setup_again(self):
         for asked, other in ((("--engine", "--quick"), "all four"), (("qwen38fn", "--quick"), "helper, 60% sure")):
             runs = []
             kept, _ = self.measured(lambda *a, runs=runs, **k: runs.append(k["switches"]) or self.rows(every=20.0), asked=asked)
-            self.assertEqual((list(kept["rows"]), len(runs)), ([speed.NOW, other], 2))
+            self.assertEqual((list(kept["rows"]), len(runs)), ([speed.NOW, other], 3))
             shutil.rmtree(self.home / "bench")
             if "--engine" in asked:
                 self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["all four"]})
+
+    def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
+        slow, fast = self.rows(every=10.3), self.rows(every=20.9)
+        self.assertIn("only once", speed.doubt({speed.NOW: slow, "all four": fast}))
+        self.assertIn("from 10.3 to 20.9", speed.doubt({speed.NOW: slow + fast, "all four": fast}))
+        self.assertEqual(speed.doubt({speed.NOW: fast + self.rows(every=20.0)}), "")
+        write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"rows": {speed.NOW: slow, "all four": fast}, "switches": speed.SWITCHES}})})
+        with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "keep") as keep, mock.patch("builtins.print") as said:
+            speed.use()
+        keep.assert_not_called()
+        self.assertIn("Measure again", said.call_args.args[0])
 
     def test_ctrl_c_shows_what_was_measured(self):
         waits = iter([None, None, KeyboardInterrupt])
@@ -126,7 +137,7 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
     def test_a_switch_is_used_when_it_is_faster_and_never_when_it_writes_something_else(self):
         def rows(tok_s, sha):
             return [{**r, "sha": sha} for r in self.rows(every=tok_s)]
-        measured = {speed.NOW: rows(20, "a"), "direct": rows(25, "a"), "spin": rows(40, "b")}
+        measured = {speed.NOW: rows(20, "a") * 2, "direct": rows(25, "a"), "spin": rows(40, "b")}
         self.assertEqual(speed.other_answers(measured), ["spin"])
         switches = {speed.NOW: {}, **speed.SWITCHES}
         write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"commands": {}, "switches": switches, "rows": measured}})})
@@ -149,7 +160,7 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
             self.addCleanup(patch.stop)
         normal = speed.BACKEND.command("qwen4u")
         ways = speed.setups("qwen4u", self.home / "helper.gguf")
-        kept = {"qwen4u": {"commands": ways, "rows": {w: self.rows(every=60 if w == "helper, 60% sure" else 40) for w in ways}}}
+        kept = {"qwen4u": {"commands": ways, "rows": {w: self.rows(every=60 if w == "helper, 60% sure" else 40) * 2 for w in ways}}}
         write(self.home, {"bench/draft-1/results.json": json.dumps(kept)})
         with mock.patch("builtins.print"):
             speed.use()

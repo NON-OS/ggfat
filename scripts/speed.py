@@ -3,7 +3,7 @@
 
     ggfat speed                 both models, with whatever helpers are on the disk
     ggfat speed qwen38fn        only the 180B
-    ggfat speed --quick         two runs in all: how it is now against the most promising setup. Less certain
+    ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: the switches of its engine, one by one and together
     ggfat speed --use           run with the fastest setup of the last measurement from now on
@@ -73,6 +73,7 @@ QUICK = (NOW, "all four", "helper, 60% sure")      # what `--quick` keeps, or ev
 LOAD_SECONDS = 900
 COOL_SECONDS = 600
 GAIN = 1.05                   # a setup must be this much faster than the present one to be worth a change
+STEADY = 1.12                 # rounds of the same setup may differ by this much
 LOSS = 0.9                    # and may not make any kind of work slower than this
 SOURCE = '''class Order:
     """The lines of one order, and what they cost."""
@@ -154,6 +155,17 @@ def fastest(results: dict[str, list[dict]]) -> str:
     return best
 
 
+def doubt(results: dict[str, list[dict]]) -> str:
+    """Why these numbers cannot decide anything. A hot or busy machine halves the speed of whatever runs at that moment."""
+    rows = results.get(NOW, [])
+    rounds = [statistics.mean(r["tok_s"] for r in rows[i:i + len(PROMPTS)]) for i in range(0, len(rows), len(PROMPTS))]
+    if len(rounds) < 2:
+        return "the present setup ran only once, so a slow moment of the machine would look like a gain"
+    if max(rounds) > STEADY * min(rounds):
+        return f"the present setup itself went from {rounds[0]:.1f} to {rounds[-1]:.1f} tok/s: the machine was hot or busy during a run"
+    return ""
+
+
 def use() -> None:
     """Switches the fastest setup of the newest measurement on."""
     kept = sorted((HOME / "bench").glob("draft-*/results.json"), reverse=True)
@@ -163,6 +175,9 @@ def use() -> None:
         rows = seen["rows"]
         if "switches" in seen:
             rows = {way: r for way, r in rows.items() if way not in other_answers(rows)}
+        if why := doubt(rows):
+            print(f"{MODELS[key]['label']}: nothing changed, {why}. Measure again")
+            continue
         best, now = fastest(rows), speeds(rows.get(NOW, []))
         if best == NOW:
             print(f"{MODELS[key]['label']}: nothing clearly faster was measured, so it stays as it is")
@@ -325,7 +340,7 @@ def main() -> None:
             switches = {way: s for way, s in switches.items() if way in ways}
         results, whys = {way: [] for way in ways}, {}
         everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys, **({"switches": switches} if args.engine else {})}
-        order = list(ways) if args.quick else [*ways, *reversed(ways)]
+        order = [*ways, NOW] if args.quick else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
             try:
                 cool_down()
@@ -358,7 +373,10 @@ def main() -> None:
     text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}\n" + "\n".join(f"{w}: {why}" for w, why in r["time"].items()) for k, r in everything.items())
     (folder / "table.txt").write_text(text + "\n")
     print(f"\nKept in {folder}")
-    if any(fastest(r["rows"]) != NOW for r in everything.values()):
+    for key, r in everything.items():
+        if why := doubt(r["rows"]):
+            print(f"{MODELS[key]['label']}: do not compare these numbers, {why}.")
+    if any(fastest(r["rows"]) != NOW and not doubt(r["rows"]) for r in everything.values()):
         print("A faster setup was found. To use it from now on: ggfat speed --use")
 
 
