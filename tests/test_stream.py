@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "research" / "stream"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import feed
 import record
 

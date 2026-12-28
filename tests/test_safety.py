@@ -6,10 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# setdefault: whichever test module imports nonos_local first picks the sandbox for all of them
-SANDBOX = os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import nonos_local as nl
+
+SANDBOX = os.environ["NONOS_LOCAL_SANDBOX"]
 
 
 class Sandbox(unittest.TestCase):

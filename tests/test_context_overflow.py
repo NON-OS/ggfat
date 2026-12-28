@@ -6,7 +6,6 @@ character-based estimate had said it fit. Now the agent checks the engine's exac
 the engine still refuses, it trims to what the engine counted and asks again; the model is not restarted."""
 import io
 import json
-import os
 import shutil
 import sys
 import tempfile
@@ -15,9 +14,8 @@ import urllib.error
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
-os.environ.setdefault("NONOS_LOCAL_JOBS", tempfile.mkdtemp(prefix="nl-jobs-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import agent
 import backend
 import context

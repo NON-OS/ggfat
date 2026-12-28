@@ -1,13 +1,11 @@
 """INTERNET off means off for the whole agent: the web tool refuses and is not offered to the model."""
-import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import tools
 from prompts import TOOLS
 from sandbox import _LOCAL

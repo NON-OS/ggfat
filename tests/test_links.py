@@ -1,11 +1,10 @@
 """Which words in a chat message are links the dashboard may fetch."""
-import os
 import sys
 import unittest
 from pathlib import Path
 
-os.environ.setdefault("NONOS_LOCAL_SANDBOX", "/tmp/nonos-test-sandbox")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
 from chat_routes import links_in
 
 

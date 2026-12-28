@@ -1,7 +1,6 @@
 """A running agent job takes messages from the user: each is read at the start of the next step, and a message
 that arrives while it finishes keeps it going instead of being lost."""
 import json
-import os
 import shutil
 import sys
 import tempfile
@@ -9,9 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
-os.environ.setdefault("NONOS_LOCAL_JOBS", tempfile.mkdtemp(prefix="nl-jobs-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import agent
 import nonos_local as nl
 

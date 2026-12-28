@@ -1,5 +1,4 @@
 """A follow-up task continues the last job's project and carries what was done; a reload finds the running job."""
-import os
 import shutil
 import sys
 import tempfile
@@ -8,9 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
-os.environ.setdefault("NONOS_LOCAL_JOBS", tempfile.mkdtemp(prefix="nl-jobs-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import nonos_local as nl
 import agent
 from agent import followup
