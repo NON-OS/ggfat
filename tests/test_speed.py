@@ -28,7 +28,9 @@ class Speed(unittest.TestCase):
             self.assertEqual(list(speed.setups("qwen38fn", None)), ["no drafting", "as it is now"])
         plain = ["engine", "-m", "big.gguf", "-ub", "1024", "--port", str(speed.PORT)]
         self.assertEqual(ways["no drafting"], plain)
-        self.assertEqual(ways["helper, 5 ahead"], [*plain, "-md", "helper.gguf", "--spec-type", "draft-dflash", "--spec-draft-n-max", "5"])
+        self.assertEqual(ways["helper, 7 ahead"], [*plain, "-md", "helper.gguf", "--spec-type", "draft-dflash", "--spec-draft-n-max", "7"])
+        self.assertEqual(ways["helper, 60% sure"], [*ways["helper, 7 ahead"], "--spec-draft-p-min", "0.6"])
+        self.assertEqual(tuned.without_drafting(ways["helper, 60% sure"]), plain)
         self.assertEqual(ways["as it is now"][:-1], NOW[:-1])
 
     def test_the_helper_belongs_to_the_model_and_the_smallest_is_taken(self):
@@ -71,7 +73,7 @@ class Speed(unittest.TestCase):
             return self.rows(every=20.0)
         kept, text = self.measured(measure)
         self.assertIn("as it is now          20.0    20.0    20.0    20.0    20.0              2.00", text)
-        self.assertEqual(text.count("not measured"), 3)
+        self.assertEqual(text.count("not measured"), 5)
         self.assertEqual(len(kept["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
 
     def test_ctrl_c_shows_what_was_measured(self):
@@ -137,13 +139,13 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
             self.addCleanup(patch.stop)
         normal = speed.BACKEND.command("qwen4u")
         ways = speed.setups("qwen4u", self.home / "helper.gguf")
-        kept = {"qwen4u": {"commands": ways, "rows": {w: self.rows(every=60 if w == "helper, 5 ahead" else 40) for w in ways}}}
+        kept = {"qwen4u": {"commands": ways, "rows": {w: self.rows(every=60 if w == "helper, 60% sure" else 40) for w in ways}}}
         write(self.home, {"bench/draft-1/results.json": json.dumps(kept)})
         with mock.patch("builtins.print"):
             speed.use()
         command = speed.BACKEND.command("qwen4u")
         self.assertEqual(command[command.index("--spec-type") + 1], "draft-dflash,ngram-simple")
-        self.assertEqual((command.count("--spec-type"), command[command.index("--spec-draft-n-max") + 1]), (1, "5"))
+        self.assertEqual((command.count("--spec-type"), command[command.index("--spec-draft-p-min") + 1]), (1, "0.6"))
         self.assertIn("--jinja", command)
         (self.home / "helper.gguf").unlink()
         self.assertEqual(speed.BACKEND.command("qwen4u"), normal)
