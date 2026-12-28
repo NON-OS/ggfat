@@ -5,15 +5,17 @@
     ggfat speed qwen38fn        only the 180B
     ggfat speed --quick         one round instead of two
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
+    ggfat speed --engine        the 180B only: the switches of its engine, one by one and together
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
 
 Measuring changes no settings and downloads nothing. It unloads the dashboard's model first, unless a task is running.
 Every setup answers the same prompts at temperature 0, in order and then in reverse, and each run waits until the
-machine is cool. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
+machine is cool. J/token is what the whole computer draws, screen included; it needs a battery that reports it. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -51,6 +53,13 @@ from sysinfo import model_server_on, other_model_servers
 
 PORT = 8899
 NOW = "as it is now"
+SWITCHES = {            # what `--engine` compares; none of them may change an answer
+    "direct": {"LLAMA_MOE_DIRECT_MAPS": "1"},
+    "spin": {"LLAMA_METAL_SPIN_US": "2000"},
+    "aligned": {"LLAMA_MOE_ALIGNED_READ": "1"},
+    "small reads": {"LLAMA_MOE_FAST_READ_KB": "256", "LLAMA_MOE_ALIGNED_READ": "1"},
+    "all four": {"LLAMA_MOE_DIRECT_MAPS": "1", "LLAMA_METAL_SPIN_US": "2000", "LLAMA_MOE_ALIGNED_READ": "1", "LLAMA_MOE_FAST_READ_KB": "256"},
+}
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
 HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
@@ -115,6 +124,12 @@ def setups(key: str, helper: Path | None) -> dict[str, list[str]]:
     return ways
 
 
+def other_answers(results: dict[str, list[dict]]) -> list[str]:
+    """The setups that wrote something else than the present one did. For the engine's switches that is a bug."""
+    said = {(r["prompt"], r.get("sha")) for r in results.get(NOW, [])}
+    return [way for way, rows in results.items() if any((r["prompt"], r.get("sha")) not in said for r in rows)]
+
+
 def speeds(rows: list[dict]) -> dict[str, float]:
     return {p: statistics.mean(v) for p in PROMPTS if (v := [r["tok_s"] for r in rows if r["prompt"] == p])}
 
@@ -140,14 +155,20 @@ def use() -> None:
     if not kept:
         raise SystemExit("Nothing measured yet: run `ggfat speed` first.")
     for key, seen in json.loads(kept[0].read_text()).items():
-        best, now = fastest(seen["rows"]), speeds(seen["rows"].get(NOW, []))
+        rows = seen["rows"]
+        if "switches" in seen:
+            rows = {way: r for way, r in rows.items() if way not in other_answers(rows)}
+        best, now = fastest(rows), speeds(rows.get(NOW, []))
         if best == NOW:
             print(f"{MODELS[key]['label']}: nothing clearly faster was measured, so it stays as it is")
             continue
-        command, speed = seen["commands"][best], statistics.mean(speeds(seen["rows"][best]).values())
-        tuned.keep(key, command[len(tuned.without_drafting(command)):], speed,          # setups() puts the drafting last
-                   statistics.mean(now.values()))
-        print(f"{MODELS[key]['label']}: {best}, {statistics.mean(now.values()):.1f} -> {speed:.1f} tok/s from the next time it loads")
+        speed, was = statistics.mean(speeds(rows[best]).values()), statistics.mean(now.values())
+        if "switches" in seen:
+            tuned.keep(key, speed, was, env=seen["switches"][best])
+        else:
+            command = seen["commands"][best]
+            tuned.keep(key, speed, was, args=command[len(tuned.without_drafting(command)):])      # setups() puts the drafting last
+        print(f"{MODELS[key]['label']}: {best}, {was:.1f} -> {speed:.1f} tok/s from the next time it loads")
 
 
 def gpu() -> None:
@@ -179,13 +200,13 @@ def cool_down() -> None:
         time.sleep(20)
 
 
-def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path) -> list[dict]:
+def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
     """One row per prompt. RuntimeError with the engine's last words when it does not start."""
     rows = []
     with log.open("w") as out:
         streams = "--moe-cache-mib" in command          # only this engine knows where its time goes
         server = subprocess.Popen([*command, "-lv", "4"] if streams else command, stdout=out, stderr=out,
-                                  env={**os.environ, "LLAMA_GPU_TIMING": "1"} if streams else None)
+                                  env={**BACKEND.environment(key), **({"LLAMA_GPU_TIMING": "1"} if streams else {}), **(switches or {})})
         try:
             until = time.time() + LOAD_SECONDS
             while True:
@@ -200,10 +221,15 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, log: Path) -
             engine.warm_up(PORT, key)            # what the dashboard does after loading: it fills the expert cache
             for name, prompt in PROMPTS.items():
                 heat = power.thermal_level()
-                t = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})["timings"]
+                meter = power.EnergyMeter().start()
+                answer = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})
+                t = answer["timings"]
+                energy = meter.stop(t["predicted_n"]) or {}
                 wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
                 rows.append({"prompt": name, "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
                              "accepted": right, "per_pass": wrote / max(1, wrote - right), "heat_before": heat,
+                             "watts": energy.get("watts"), "j_per_token": energy.get("j_per_token"),
+                             "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16],
                              "heat_after": power.thermal_level()})
         finally:
             server.terminate()
@@ -232,14 +258,16 @@ def where_time_goes(log: str) -> str:
 
 
 def table(results: dict[str, list[dict]]) -> str:
-    lines = [" " * 18 + "".join(f"{p:>8}" for p in PROMPTS) + f"{'all':>8}   tokens per pass"]
+    lines = [" " * 18 + "".join(f"{p:>8}" for p in PROMPTS) + f"{'all':>8}   tokens per pass   J/token"]
     for way, rows in results.items():
         speed = speeds(rows)
         if not rows:
             lines.append(f"{way:18}  did not run, see its log")
             continue
+        used = [r["j_per_token"] for r in rows if r.get("j_per_token")]
+        joules = f"{statistics.mean(used):7.2f}" if used else f"{'--':>7}"
         cells = "".join(f"{speed[p]:8.1f}" if p in speed else f"{'--':>8}" for p in PROMPTS)
-        lines.append(f"{way:18}{cells}{statistics.mean(speed.values()):8.1f}   {statistics.mean(r['per_pass'] for r in rows):.2f}")
+        lines.append(f"{way:18}{cells}{statistics.mean(speed.values()):8.1f}   {statistics.mean(r['per_pass'] for r in rows):15.2f}   {joules}")
     return "\n".join(lines)
 
 
@@ -249,6 +277,7 @@ def main() -> None:
     parser.add_argument("--helper", type=Path, help="the helper model to use, when only one model is tested")
     parser.add_argument("--tokens", type=int, default=300)
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--engine", action="store_true")
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--reset", action="store_true")
@@ -260,7 +289,9 @@ def main() -> None:
         return gpu()
     if args.use:
         return use()
-    keys = args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    if args.engine and args.models not in ([], ["qwen38fn"]):
+        parser.error("only qwen38fn is streamed by the engine")
+    keys = ["qwen38fn"] if args.engine else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -276,19 +307,23 @@ def main() -> None:
     folder.mkdir(parents=True, exist_ok=True)
     everything = {}
     for key in keys:
-        helper = args.helper if args.helper and len(keys) == 1 else find_helper(key)
-        print(f"\n{MODELS[key]['label']}\n  helper: {helper or 'none found, so only the ways without one'}", flush=True)
+        helper = None if args.engine else args.helper if args.helper and len(keys) == 1 else find_helper(key)
+        found = "comparing the engine's switches" if args.engine else f"helper: {helper or 'none found, so only the ways without one'}"
+        print(f"\n{MODELS[key]['label']}\n  {found}", flush=True)
         ways = setups(key, helper)
+        switches = {way: {**tuned.switches(key), **s} for way, s in ({NOW: {}, **SWITCHES}).items()} if args.engine else {}
+        if args.engine:
+            ways = dict.fromkeys(switches, ways[NOW])
         results, whys = {way: [] for way in ways}, {}
-        everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys}
+        everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys, **({"switches": switches} if args.engine else {})}
         order = list(ways) if args.quick else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
             cool_down()
             chat = MODELS[key].get("draft", {}).get("chat")
-            extra = {"speculative.n_max": chat} if chat and way == NOW and not tuned.drafting(key) else {}       # as a chat asks for it
+            extra = {"speculative.n_max": chat} if chat and (way == NOW or args.engine) and not tuned.drafting(key) else {}       # as a chat asks for it
             try:
                 log = folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log"
-                rows = measure(key, ways[way], extra, args.tokens, log)
+                rows = measure(key, ways[way], extra, args.tokens, log, switches.get(way))
                 results[way] += rows
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
                 if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):
@@ -298,6 +333,8 @@ def main() -> None:
                 print(f"  {n}/{len(order)} {way}: {e}", flush=True)
             (folder / "results.json").write_text(json.dumps(everything, indent=1))
         print("\n" + table(results), flush=True)
+        if args.engine and (wrong := other_answers(results)):
+            print(f"WROTE SOMETHING ELSE, so never used: {', '.join(wrong)}")
     text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}\n" + "\n".join(f"{w}: {why}" for w, why in r["time"].items()) for k, r in everything.items())
     (folder / "table.txt").write_text(text + "\n")
     print(f"\nKept in {folder}")

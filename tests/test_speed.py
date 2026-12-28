@@ -54,7 +54,7 @@ class Speed(unittest.TestCase):
             self.assertEqual(speed.find_helper("qwen4u").name, "qwen4-dflash2-Q8_0.gguf")
 
     def test_a_setup_the_engine_refuses_is_said_and_the_others_run(self):
-        def measure(key, command, extra, tokens, log):
+        def measure(key, command, extra, tokens, log, switches):
             if "-md" in command and "helper.gguf" in command:
                 raise RuntimeError("unknown architecture")
             return [{"prompt": p, "tok_s": 20.0, "per_pass": 2.0} for p in speed.PROMPTS]
@@ -66,7 +66,7 @@ class Speed(unittest.TestCase):
                 mock.patch("builtins.print"):
             speed.main()
         text = next(self.home.rglob("table.txt")).read_text()
-        self.assertIn("as it is now          20.0    20.0    20.0    20.0    20.0   2.00", text)
+        self.assertIn("as it is now          20.0    20.0    20.0    20.0    20.0              2.00", text)
         self.assertEqual(text.count("did not run"), 3)
         kept = json.loads(next(self.home.rglob("results.json")).read_text())
         self.assertEqual(len(kept["qwen38fn"]["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
@@ -87,6 +87,32 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
         self.assertEqual(speed.fastest({speed.NOW: now, "a": self.rows(every=41, edit=190)}), speed.NOW)
         self.assertEqual(speed.fastest({speed.NOW: now, "a": self.rows(every=60, edit=185), "b": self.rows(every=70, edit=185)}), "b")
         self.assertEqual(speed.fastest({"a": now}), speed.NOW)
+
+    def test_the_measured_model_runs_with_the_settings_of_the_dashboard(self):
+        started = {}
+
+        def start(command, **more):
+            started.update(more["env"])
+            raise OSError("enough")
+        with mock.patch.object(speed.subprocess, "Popen", start), self.assertRaises(OSError):
+            speed.measure("qwen38fn", ["engine", "--moe-cache-mib", "1"], {}, 1, self.home / "log", {"LLAMA_METAL_SPIN_US": "9"})
+        self.assertEqual((started["GGML_METAL_NO_RESIDENCY"], started["LLAMA_METAL_SPIN_US"]), ("1", "9"))
+
+    def test_a_switch_is_used_when_it_is_faster_and_never_when_it_writes_something_else(self):
+        def rows(tok_s, sha):
+            return [{**r, "sha": sha} for r in self.rows(every=tok_s)]
+        measured = {speed.NOW: rows(20, "a"), "direct": rows(25, "a"), "spin": rows(40, "b")}
+        self.assertEqual(speed.other_answers(measured), ["spin"])
+        switches = {speed.NOW: {}, **speed.SWITCHES}
+        write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"commands": {}, "switches": switches, "rows": measured}})})
+        with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch("builtins.print"):
+            tuned.keep("qwen38fn", 1, 1, args=["--spec-type", "x"])
+            speed.use()
+            self.assertEqual(speed.BACKEND.environment("qwen38fn")["LLAMA_MOE_DIRECT_MAPS"], "1")
+            self.assertEqual(tuned.drafting("qwen38fn"), ["--spec-type", "x"])      # the drafting measured before stays
+            self.assertNotIn("LLAMA_MOE_DIRECT_MAPS", speed.BACKEND.environment("qwen4u"))
+            write(self.home, {"tuned.json": '{"qwen38fn": {"env": {"PATH": "/evil", "LLAMA_METAL_SPIN_US": "5"}}}'})
+            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_METAL_SPIN_US": "5"})
 
     def test_the_fastest_setup_is_used_until_its_helper_is_gone_or_it_is_reset(self):
         write(self.home, {"helper.gguf": "x", "m/big.gguf": "x"})

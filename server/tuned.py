@@ -1,6 +1,7 @@
-"""The way of drafting that was fastest on this computer, measured by `ggfat speed` and switched on with `--use`.
+"""What was fastest on this computer, measured by `ggfat speed` and switched on with `--use`.
 
-It replaces only the drafting part of a model's settings, and only while the helper model it needs is still there."""
+The way of drafting replaces only that part of a model's settings, and only while the helper model it needs is still
+there. The switches of the engine change its speed and never an answer."""
 from __future__ import annotations
 
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 from config import HOME, log
 
 FILE = HOME / "tuned.json"
+SWITCHES = ("LLAMA_MOE_DIRECT_MAPS", "LLAMA_METAL_SPIN_US", "LLAMA_MOE_ALIGNED_READ", "LLAMA_MOE_FAST_READ_KB")
 
 
 def without_drafting(command: list[str]) -> list[str]:
@@ -43,8 +45,16 @@ def drafting(key: str) -> list[str] | None:
     return args
 
 
-def keep(key: str, args: list[str], tok_s: float, was: float) -> None:
-    FILE.write_text(json.dumps({**_all(), key: {"args": args, "tok_s": round(tok_s, 1), "was": round(was, 1)}}, indent=1))
+def switches(key: str) -> dict[str, str]:
+    """The measured engine switches for a model, only ones GGFAT knows."""
+    env = (_all().get(key) or {}).get("env")
+    return {k: v for k, v in env.items() if k in SWITCHES and isinstance(v, str)} if isinstance(env, dict) else {}
+
+
+def keep(key: str, tok_s: float, was: float, **what) -> None:
+    """Keeps `args` (drafting) or `env` (switches) for a model, and leaves the other one as it was."""
+    now = _all()
+    FILE.write_text(json.dumps({**now, key: {**(now.get(key) or {}), **what, "tok_s": round(tok_s, 1), "was": round(was, 1)}}, indent=1))
 
 
 def reset() -> None:

@@ -91,6 +91,11 @@ class Backend:
                     "--host", HOST, "--port", port]
         raise ValueError(f"unknown kind {m['kind']}")
 
+    def environment(self, key: str) -> dict[str, str]:
+        # engine models run without Metal residency sets: measured faster (13.4 against 11 tok/s)
+        streams = {"GGML_METAL_NO_RESIDENCY": "1", **tuned.switches(key)} if MODELS[key].get("engine") == "nonos" else {}
+        return {**os.environ, **CLOSED_TO_WEB_PAGES, **streams}
+
     def request_model(self, key: str) -> str:
         # mlx_lm.server reads a request's model name as a Hugging Face id.
         return "default_model" if MODELS[key]["kind"] == "mlx" else key
@@ -161,10 +166,8 @@ class Backend:
                 raise RuntimeError(self.error)
             self.state, self.model, self.error = "loading", key, ""
             logf = os.fdopen(os.open(HOME / "backend.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
-            # engine models run without Metal residency sets: measured faster (13.4 against 11 tok/s)
-            env = {**os.environ, **CLOSED_TO_WEB_PAGES, **({"GGML_METAL_NO_RESIDENCY": "1"} if MODELS[key].get("engine") == "nonos" else {})}
             self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
-                                         start_new_session=True, cwd=str(HOME), env=env)
+                                         start_new_session=True, cwd=str(HOME), env=self.environment(key))
             log(f"loading {key} (pid {self.proc.pid})")
             t0 = time.time()
             while time.time() - t0 < timeout:
