@@ -5,14 +5,12 @@ from __future__ import annotations
 import json
 import os
 import re
-import time
 from pathlib import Path
 
 from config import HOME, log
 
 DIR = Path(os.environ.get("NONOS_LOCAL_JOBS", HOME / "agent-jobs"))
-KEEP = 200                 # most recent jobs kept on disk
-MAX_AGE = 30 * 86400       # and no older than this
+IN_MEMORY = 50             # how many are read at the start; the others when they are opened
 TERMINAL = {"final", "done", "error", "stopped"}
 _seen: dict[str, tuple[int, dict]] = {}      # file name -> (mtime, summary), so listing sessions stays fast
 
@@ -32,13 +30,15 @@ def _coalesce(events: list[dict]) -> list[dict]:
 def save(job: dict) -> None:
     try:
         DIR.mkdir(parents=True, exist_ok=True)
-        rec = {"id": job["id"], "task": job["task"], "model": job["model"], "net": job["net"],
+        os.chmod(DIR, 0o700)
+        rec = {"id": job["id"], "task": job["task"], "title": job.get("title", ""), "model": job["model"], "net": job["net"],
                "root": str(job["root"]), "done": job["done"], "plan": job.get("plan", []),
                "notes": job.get("notes", []), "tainted": bool(job.get("tainted")), "snaps": job.get("snaps", []),
                "events": _coalesce(job["events"])}
         f = DIR / (job["id"] + ".json")
         tmp = f.with_suffix(".tmp")
         tmp.write_text(json.dumps(rec))
+        os.chmod(tmp, 0o600)       # a session holds the user's code: this user only
         tmp.replace(f)
     except Exception as e:  # persistence is best effort; never break a run over it
         log(f"jobstore save failed: {e}")
@@ -51,7 +51,7 @@ def summarize(rec: dict) -> dict:
     gate = next((e.get("verdict") for e in reversed(ev) if e.get("kind") == "gate"), "")
     status = ("running" if not rec.get("done") else "error" if "error" in kinds else "stopped" if "stopped" in kinds
               else "verified" if gate == "pass" else "failed" if gate == "fail" else "done" if "final" in kinds else "stopped")
-    return {"id": rec["id"], "task": rec["task"][:300], "folder": str(rec["root"]), "net": rec.get("net", "off"),
+    return {"id": rec["id"], "task": rec["task"][:300], "title": rec.get("title", ""), "folder": str(rec["root"]), "net": rec.get("net", "off"),
             "model": rec.get("model", ""), "started": ev[0]["t"] if ev else 0, "ended": ev[-1]["t"] if ev else 0,
             "steps": sum(e.get("kind") == "step" for e in ev), "status": status}
 
@@ -67,6 +67,13 @@ def load(jid: str) -> dict | None:
     except (OSError, ValueError) as e:
         log(f"jobstore: {jid} not readable: {type(e).__name__}")
         return None
+
+
+def delete(jid: str) -> None:
+    """Removes a job from disk. OSError when the disk refuses it."""
+    if re.fullmatch(r"[0-9a-f]{12}", jid):
+        (DIR / f"{jid}.json").unlink(missing_ok=True)
+        _seen.pop(f"{jid}.json", None)
 
 
 def summaries() -> list[dict]:
@@ -88,17 +95,13 @@ def should_save(kind: str, n_events: int) -> bool:
 
 
 def load_all() -> dict[str, dict]:
-    """The saved jobs, newest first, pruning the oldest and anything past MAX_AGE."""
+    """The newest saved jobs, newest first. Nothing is ever deleted here: that is for the user to do."""
     jobs: dict[str, dict] = {}
     if not DIR.is_dir():
         return jobs
     files = sorted(DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    now = time.time()
-    for i, f in enumerate(files):
+    for f in files[:IN_MEMORY]:
         try:
-            if i >= KEEP or now - f.stat().st_mtime > MAX_AGE:
-                f.unlink()
-                continue
             rec = json.loads(f.read_text())
             jobs[rec["id"]] = rec
         except Exception as e:

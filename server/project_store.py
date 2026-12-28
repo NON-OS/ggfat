@@ -35,6 +35,23 @@ def load(pid: str) -> dict | None:
         return None
 
 
+def forget_job(jid: str) -> None:
+    """Deletes every project whose last remaining session was this one, and drops the session from the others."""
+    for file in DIR.glob("*.json"):
+        project = load(file.stem)
+        if not project:
+            continue
+        stones = [m for m in project.get("milestones", []) if m.get("job")]
+        if jid not in [m["job"] for m in stones] + [project.get("job")]:
+            continue
+        for stone in stones:
+            stone["job"] = "" if stone["job"] == jid else stone["job"]
+        if any(m["job"] for m in stones):
+            save(project)
+        else:
+            file.unlink(missing_ok=True)
+
+
 def newest() -> dict | None:
     """The project saved last, or None."""
     files = sorted(DIR.glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)

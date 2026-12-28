@@ -22,24 +22,28 @@
 .list ul { list-style: none; padding: 0; overflow-y: auto; flex: 1; min-height: 0; }
 .list .none { padding: 8px 12px; font-size: 13px; color: var(--rail-soft); cursor: default; }
 .list .fine { color: var(--rail-soft); padding: 0 12px; }
-#sessList button { display: block; width: 100%; text-align: left; background: transparent; color: var(--rail-ink); padding: 8px 12px; font-weight: 500; }
-#sessList button:hover, #histList li:hover:not(.none), #sessList button.on, #histList li.on { background: var(--rail-fill); filter: none; }
-#sessList button.on, #histList li.on { box-shadow: inset 0 0 0 1.5px var(--rail-ink); }
-#sessList .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
-#sessList .m { display: flex; gap: 8px; font-size: 12px; color: var(--rail-soft); }
-#sessList .m span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list li { position: relative; }
+.list .open { display: block; width: 100%; text-align: left; background: transparent; color: var(--rail-ink); padding: 8px 12px; font-weight: 500; }
+.list li:hover > .open, .list li.on > .open { background: var(--rail-fill); filter: none; }
+.list li.on > .open { box-shadow: inset 0 0 0 1.5px var(--rail-ink); }
+.list .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.list .m { display: flex; gap: 8px; font-size: 12px; color: var(--rail-soft); }
+.list .m span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st { font-style: normal; white-space: nowrap; }
 .st::before { content: "●"; margin-right: 5px; font-size: 9px; vertical-align: 1px; }
 .st.verified::before { content: "✓"; font-size: 12px; }
 .st.failed::before, .st.error::before { content: "✕"; font-size: 11px; }
 .st.stopped::before { content: "■"; }
 .st.running::before { animation: breathe 1.2s ease-in-out infinite; }
-#histList li { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; font-size: 14px; cursor: pointer; }
-#histList .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#histList .d { font-size: 12px; color: var(--rail-soft); }
-#histList .x { padding: 0 6px; font-size: 12px; background: transparent; color: inherit; opacity: 0; }
-#histList li:hover .x, #histList .x:focus-visible, #histList .x.sure { opacity: 1; }
-#histList .x.sure { background: var(--rail-on); color: var(--rail-on-ink); }
+.list .tools { position: absolute; right: 6px; top: 6px; display: flex; gap: 2px; opacity: 0; }
+.list li:hover .t, .list li:focus-within .t { padding-right: 58px; }
+#histList li:hover .t, #histList li:focus-within .t { padding-right: 86px; }
+.list .tools[hidden] { display: none; }
+.list li:hover .tools, .list li:focus-within .tools { opacity: 1; }
+.list .tools button { padding: 3px 8px; font-size: 13px; background: transparent; color: var(--rail-ink); border-radius: 8px; }
+.list .tools button:hover { background: var(--rail-on); color: var(--rail-on-ink); filter: none; }
+.list li input { width: 100%; }
+@media (hover: none) { .list .tools { opacity: 1; } }
 .machine { display: grid; gap: 7px; background: var(--rail-fill); color: var(--rail-ink); padding: 11px 12px; font-size: 12.5px; font-weight: 500; }
 .machine:hover { filter: none; box-shadow: inset 0 0 0 1.5px var(--rail-ink); }
 .machine .line { display: flex; justify-content: space-between; gap: 10px; white-space: nowrap; }
@@ -63,6 +67,11 @@
 #paletteList li small { color: var(--ink2); }
 #paletteList li[aria-selected=true] { background: var(--accent); color: var(--accent-ink); }
 #paletteList li[aria-selected=true] small { color: inherit; }
+
+#ask { width: min(460px, calc(100vw - 32px)); margin: auto; padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); color: var(--ink); box-shadow: 0 30px 90px rgba(0,0,0,.35); }
+#ask::backdrop { background: rgba(10,0,7,.4); }
+#ask p { margin: 8px 0 16px; overflow-wrap: anywhere; }
+#ask .btnrow { justify-content: flex-end; margin-top: 18px; }
 
 @media (max-width: 860px) {
   body { grid-template-columns: minmax(0, 1fr); }

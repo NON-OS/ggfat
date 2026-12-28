@@ -1,0 +1,114 @@
+"""Deletes a chat or an agent session together with everything GGFAT kept about it.
+
+A chat leaves signed receipts with the question and the answer in them. A session leaves receipts, a line in the
+project's memory, and a private history of the folder for undo. All of that goes too. The files the agent made are the
+user's work: they stay, unless the user asks to delete a folder GGFAT itself created."""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+import jobstore
+import memory_store
+import project_store
+from agent import AGENT
+from chats import chat_vault
+from checkpoints import history_of
+from config import HOME, SANDBOX, log
+from project import OPEN, PROJECTS
+
+RECEIPTS = HOME / "receipts"
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _drop_receipts(wanted) -> int:
+    """Deletes the receipts for which `wanted(receipt)` holds."""
+    gone = 0
+    for file in RECEIPTS.glob("*.json"):
+        try:
+            receipt = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(receipt, dict) and "signature" in receipt and wanted(receipt):
+            file.unlink(missing_ok=True)
+            gone += 1
+    return gone
+
+
+def chat(cid: str) -> int:
+    """Deletes one chat and the receipts of its answers. Returns how many receipts went."""
+    vault = chat_vault()
+    try:
+        answers = {_digest(m["content"]) for m in vault.get(cid)["messages"] if m.get("role") == "assistant"}
+    except FileNotFoundError:
+        answers = set()
+    vault.delete(cid)
+    return _drop_receipts(lambda r: r.get("kind") == "chat" and r.get("output_sha256") in answers)
+
+
+def all_chats() -> int:
+    """Deletes every chat, also those that can no longer be read, and every receipt of a chat answer."""
+    vault, gone = chat_vault(), 0
+    for file in vault.dir.glob("*.chat"):
+        file.unlink(missing_ok=True)
+        gone += 1
+    _drop_receipts(lambda r: r.get("kind") == "chat")
+    return gone
+
+
+def session(jid: str, *, files: bool = False) -> None:
+    """Deletes one agent session. `files` also deletes its folder, if GGFAT created it and no other session uses it.
+    KeyError when there is no such session, ValueError when it cannot go now."""
+    job = AGENT.get(jid)
+    root = Path(job["root"])
+    if any(not j["done"] and Path(j["root"]) == root for j in list(AGENT.jobs.values())):
+        raise ValueError("a task is running in this folder: stop it first")
+    shared = any(s["id"] != jid and Path(s["folder"]) == root for s in AGENT.sessions())
+    if files and not made_by_ggfat(root):
+        raise ValueError("this folder was yours before the task: delete it yourself if you want it gone")
+    if files and shared:
+        raise ValueError("another task used this folder: delete that task first")
+    AGENT.jobs.pop(jid, None)
+    jobstore.delete(jid)
+    _drop_receipts(lambda r: r.get("kind") == "agent" and r.get("input_sha256") == _digest(job["task"])
+                   and (r.get("agent") or {}).get("sandbox") == str(root))
+    memory_store.forget(root, job["task"])
+    project_store.forget_job(jid)
+    if not shared:                                 # the undo history holds copies of the files
+        shutil.rmtree(history_of(root), ignore_errors=True)
+        if files:
+            shutil.rmtree(root)
+
+
+def all_sessions() -> int:
+    """Deletes every session. The folders with the work stay. ValueError while a task is running."""
+    if AGENT.current()["running"] or (PROJECTS.current() or {}).get("status") in OPEN:
+        raise ValueError("a task is running: stop it first")
+    gone = len(AGENT.sessions())
+    AGENT.jobs.clear()
+    _drop_receipts(lambda r: r.get("kind") == "agent")
+    for folder in (memory_store.DIR, project_store.DIR, jobstore.DIR, HOME / "checkpoints"):
+        shutil.rmtree(folder, ignore_errors=True)
+    log(f"deleted {gone} sessions")
+    return gone
+
+
+def made_by_ggfat(root: Path) -> bool:
+    """Whether this is a folder GGFAT made for a task: directly in the workspace, and not a link to somewhere else."""
+    return root.parent == SANDBOX and not root.is_symlink()
+
+
+def kept() -> dict:
+    """What is on this computer now: how much of each kind, and how big."""
+    def size(folder: Path) -> int:
+        return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink()) if folder.is_dir() else 0
+    sessions = AGENT.sessions()
+    return {"chats": len(list((HOME / "chats").glob("*.chat"))), "chats_bytes": size(HOME / "chats"),
+            "sessions": len(sessions), "sessions_bytes": size(jobstore.DIR) + size(memory_store.DIR) + size(project_store.DIR),
+            "receipts": sum(1 for _ in RECEIPTS.glob("*.json")), "receipts_bytes": size(RECEIPTS),
+            "undo_bytes": size(HOME / "checkpoints")}

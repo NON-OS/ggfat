@@ -22,7 +22,7 @@
     <button data-tab="setup">Machine<kbd>⌘4</kbd></button>
   </nav>
   <section class="list" data-for="agent">
-    <div class="listhead"><h2>Sessions</h2><button type="button" id="sessNew" class="plus">New task</button></div>
+    <div class="listhead"><h2>Tasks</h2><button type="button" id="sessNew" class="plus">New task</button></div>
     <input id="sessFind" placeholder="Search tasks" aria-label="search tasks" spellcheck="false">
     <ul id="sessList"></ul>
   </section>
@@ -30,7 +30,7 @@
     <div class="listhead"><h2>Chats</h2><button type="button" id="histNew" class="plus">New chat</button></div>
     <input id="histFind" placeholder="Search titles" aria-label="search chats" spellcheck="false">
     <ul id="histList"></ul>
-    <p class="fine" id="histBadge" title="Saved on this Mac, encrypted with AES-256-GCM. The key is in your macOS Keychain.">Encrypted on this Mac</p>
+    <p class="fine" id="histBadge" title="Saved on this computer, encrypted with AES-256-GCM.">Encrypted on this computer</p>
   </section>
   <button type="button" id="pulse" class="machine" title="Open the machine panel">
     <span class="line"><b id="footState">No model loaded</b><span><span id="toks">--</span> tok/s</span></span>
@@ -114,17 +114,24 @@
           <div class="kv"><span>Memory it holds</span><b><span id="rss">--</span> GB</b></div>
           <button type="button" id="unload" class="ghost">Unload the model</button></div>
         <div class="stack">
-          <div class="box" id="powerStat" hidden><h3>Power <small id="powerProf">--</small></h3><div class="big" id="powerTxt">--</div><div class="meter"><i id="powerBar"></i></div><p id="powerSub">--</p><label class="toggle" title="The whole Mac, screen included. While it draws more, the model pauses for part of every half second. Same answers, slower.">Power limit <select id="wattLimit"><option value="0">None, full speed</option><option value="15">15 W</option><option value="12">12 W, cooler</option><option value="9">9 W, coolest</option></select></label></div>
+          <div class="box" id="powerStat" hidden><h3>Power <small id="powerProf">--</small></h3><div class="big" id="powerTxt">--</div><div class="meter"><i id="powerBar"></i></div><p id="powerSub">--</p><label class="toggle" title="The whole computer, screen included. While it draws more, the model pauses for part of every half second. Same answers, slower.">Power limit <select id="wattLimit"><option value="0">None, full speed</option><option value="15">15 W</option><option value="12">12 W, cooler</option><option value="9">9 W, coolest</option></select></label></div>
           <div class="box"><h3>Tor</h3>
             <label class="toggle"><input type="checkbox" id="torOn"> Route the web through Tor</label>
-            <label class="toggle" title="Nothing GGFAT sends leaves this Mac except through Tor: links, the agent, model downloads, the engine build. If Tor is down, it waits instead of going direct."><input type="checkbox" id="torOnly"> Tor only, never direct</label>
+            <label class="toggle" title="Nothing GGFAT sends leaves this computer except through Tor: links, the agent, model downloads, the engine build. If Tor is down, it waits instead of going direct."><input type="checkbox" id="torOnly"> Tor only, never direct</label>
             <div class="kv"><span>Daemon</span><b id="torRun">--</b></div>
             <div class="kv"><span>Circuit</span><b id="torBoot">--</b></div>
             <div class="kv"><span>Exit</span><b id="torIp">--</b></div>
             <div class="kv"><span>Isolation</span><b id="torIso">--</b></div>
             <div class="btnrow"><button type="button" id="torCheck" class="ghost">Check exit</button><button type="button" id="torLeak" class="ghost">Leak test</button><button type="button" id="torNew" class="ghost" title="Ask Tor for fresh circuits">New identity</button></div>
             <ul class="checks" id="torLeakOut"></ul></div>
-          <div class="box"><h3>Stays here</h3><p>Listens on 127.0.0.1 only. No accounts, no telemetry. The agent is locked to one folder by the macOS kernel.</p><div class="kv"><span>Workspace</span><b id="sandbox">--</b></div></div>
+          <div class="box" id="kept"><h3>Your data</h3>
+            <div class="kv"><span>Chats, encrypted</span><b id="keptChats">--</b></div>
+            <div class="kv"><span>Tasks</span><b id="keptTasks">--</b></div>
+            <div class="kv"><span>Undo history</span><b id="keptUndo">--</b></div>
+            <div class="kv"><span>Signed receipts</span><b id="keptReceipts">--</b></div>
+            <div class="btnrow"><button type="button" id="wipeChats" class="ghost">Delete all chats</button><button type="button" id="wipeTasks" class="ghost">Delete all tasks</button></div>
+            <p class="fine">Everything stays until you delete it.</p></div>
+          <div class="box"><h3>Stays here</h3><p>Listens on 127.0.0.1 only. No accounts, no telemetry. The agent is locked to one folder by the system.</p><div class="kv"><span>Workspace</span><b id="sandbox">--</b></div></div>
         </div>
       </div>
       <div class="setup" id="setup"></div>
@@ -132,6 +139,11 @@
   </section>
 </main>
 
+<dialog id="ask" aria-labelledby="askTitle">
+  <form method="dialog"><h3 id="askTitle"></h3><p id="askText"></p>
+    <label class="toggle" id="askMore" hidden><input type="checkbox"> <span></span></label>
+    <div class="btnrow"><button value="no" class="ghost">Cancel</button><button value="yes" class="danger" id="askYes"></button></div></form>
+</dialog>
 <dialog id="palette" aria-label="command palette">
   <input id="paletteIn" placeholder="Type a command, a session or a chat" aria-label="command" spellcheck="false" autocomplete="off">
   <ul id="paletteList" role="listbox"></ul>

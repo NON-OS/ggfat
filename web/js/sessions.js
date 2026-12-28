@@ -1,16 +1,21 @@
-// The agent's sessions: every job still kept, with how it ended. Click one to read it again or carry on from it.
+// The agent's tasks: every one still kept, with how it ended. Open, rename or delete them.
 import { api } from "./api.js";
+import { ask, renameInPlace } from "./ask.js";
 import { ago } from "./chat.js";
-import { $, $$, state } from "./dom.js";
+import { $, state } from "./dom.js";
 import { esc } from "./markdown.js";
 
 const LABEL = { running: "running", verified: "tests pass", failed: "tests fail", stopped: "stopped", error: "error", done: "done" };
 let all = [];
 let open = () => {};
+let deleted = () => {};
 
 export function onOpenSession(fn) { open = fn; }
+export function onDeleteSession(fn) { deleted = fn; }
+export const afterDelete = (id) => deleted(id);          // null: all of them
 export const sessions = () => all;
 export const openSession = (s) => open(s);
+export const nameOf = (s) => s.title || s.task.split("\n")[0];
 export async function loadSessions() {
   try {
     const answer = await api("/api/agent/sessions");
@@ -18,19 +23,44 @@ export async function loadSessions() {
     all = answer.sessions;
     render();
   } catch (e) {
-    $("#sessList").innerHTML = `<li class="none">cannot list the sessions: ${esc(e.message)}</li>`;
+    $("#sessList").innerHTML = `<li class="none">cannot list the tasks: ${esc(e.message)}</li>`;
   }
 }
-const project = (f) => (/\/local-ai\/workspace\//.test(f) ? "new project" : String(f).replace(/\/+$/, "").split("/").pop());
+const inWorkspace = (f) => /\/workspace\/[^/]+\/?$/.test(f);
+const project = (f) => String(f).replace(/\/+$/, "").split("/").pop();
+
+async function remove(s) {
+  const shared = all.some((o) => o.id !== s.id && o.folder === s.folder);
+  const yes = await ask({
+    title: "Delete this task?",
+    text: `“${nameOf(s).slice(0, 90)}” goes for good, with its log, receipts, project memory${shared ? "" : " and undo history"}. The files it made stay.`,
+    yes: "Delete",
+    more: inWorkspace(s.folder) && !shared ? `Also delete the folder ${project(s.folder)} and everything in it` : "",
+  });
+  if (!yes) return;
+  const r = await api("/api/agent/delete", { id: s.id, files: yes.more });
+  if (r.error) await ask({ title: "Not deleted", text: r.error, yes: "OK" });
+  else deleted(s.id);
+  loadSessions();
+}
+function row(s) {
+  const li = document.createElement("li");
+  li.className = s.id === state.lastJob ? "on" : "";
+  li.innerHTML = `<button type="button" class="open" title="${esc(s.task)}"><span class="t">${esc(nameOf(s))}</span>
+    <span class="m"><i class="st ${esc(s.status)}">${LABEL[s.status] || esc(s.status)}</i><span>${esc(project(s.folder))}</span><span>${ago(s.started)}</span></span></button>
+    <span class="tools"><button type="button" class="name" title="Rename" aria-label="rename this task">✎</button><button type="button" class="x" title="Delete" aria-label="delete this task">✕</button></span>`;
+  $(".open", li).onclick = () => open(s);
+  $(".name", li).onclick = () => renameInPlace($(".open", li), nameOf(s), (title) => api("/api/agent/rename", { id: s.id, title }), loadSessions);
+  $(".x", li).onclick = () => remove(s);
+  $(".tools", li).hidden = s.status === "running";
+  return li;
+}
 function render() {
+  if ($("#sessList input")) return;                     // a name is being typed: leave the list alone
   const want = $("#sessFind").value.trim().toLowerCase();
-  const rows = all.filter((s) => !want || `${s.task} ${s.folder}`.toLowerCase().includes(want));
-  $("#sessList").innerHTML = rows.length
-    ? rows.map((s) => `<li><button type="button" data-id="${esc(s.id)}" class="${s.id === state.lastJob ? "on" : ""}" title="${esc(s.task)}">
-        <span class="t">${esc(s.task.split("\n")[0])}</span>
-        <span class="m"><i class="st ${esc(s.status)}">${LABEL[s.status] || esc(s.status)}</i><span>${esc(project(s.folder))}</span><span>${ago(s.started)}</span></span></button></li>`).join("")
-    : `<li class="none">${all.length ? "No match" : "Your tasks will be listed here"}</li>`;
-  $$("#sessList button").forEach((b) => (b.onclick = () => open(all.find((s) => s.id === b.dataset.id))));
+  const rows = all.filter((s) => !want || `${s.title} ${s.task} ${s.folder}`.toLowerCase().includes(want));
+  $("#sessList").replaceChildren(...rows.map(row));
+  if (!rows.length) $("#sessList").innerHTML = `<li class="none">${all.length ? "No match" : "Your tasks will be listed here"}</li>`;
 }
 $("#sessFind").addEventListener("input", render);
 loadSessions();

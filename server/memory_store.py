@@ -49,6 +49,18 @@ def remember(folder: Path, task: str, report: str, notes: list[str], verified: s
         log(f"project memory not saved: {e}")
 
 
+def forget(folder: Path, task: str) -> None:
+    """Removes what was remembered of one task."""
+    file, kept = _file(folder), [s for s in recall(folder) if s.get("task") != task[:MAX_TASK_CHARS]]
+    try:
+        if kept:
+            file.write_text(json.dumps({"folder": str(folder), "sessions": kept}))
+        else:
+            file.unlink(missing_ok=True)
+    except OSError as e:
+        log(f"project memory not changed: {e}")
+
+
 def as_text(folder: Path, room: int) -> str:
     """The newest sessions that fit in `room` characters, oldest first."""
     out: list[str] = []

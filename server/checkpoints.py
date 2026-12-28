@@ -13,6 +13,11 @@ from tools import SKIP_DIRS
 GIT_TIMEOUT_SECONDS = 120
 
 
+def history_of(folder: Path) -> Path:
+    """Where the undo history of a work folder is kept."""
+    return HOME / "checkpoints" / (hashlib.sha256(str(folder).encode()).hexdigest()[:16] + ".git")
+
+
 class Checkpoints:
     """A private git history of the work folder, kept outside it (the user's own .git is never touched).
     One snapshot before every change, so any step can be undone. Git runs in the agent's sandbox, without a network and
@@ -20,7 +25,7 @@ class Checkpoints:
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
-        self.git_dir = HOME / "checkpoints" / (hashlib.sha256(str(folder).encode()).hexdigest()[:16] + ".git")
+        self.git_dir = history_of(folder)
         if not (self.git_dir / "HEAD").exists():
             self.git_dir.mkdir(parents=True, exist_ok=True)
             os.chmod(self.git_dir.parent, 0o700)   # copies of the user's files: this user only

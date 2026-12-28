@@ -5,11 +5,13 @@ import "./theme.js";
 import "./council.js";
 import "./agent.js";
 import "./palette.js";
+import "./kept.js";
 import { loadHistory, migrateOldChat, openChat, renderChat, startNewChat } from "./chat.js";
 import { state } from "./dom.js";
 import { loadModels, poll, torStatus } from "./status.js";
 import { openTab } from "./tabs.js";
 
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll("#rail kbd").forEach((k) => (k.textContent = k.textContent.replace("⌘", "Ctrl ")));
 loadModels();
 renderChat();
 migrateOldChat().then(async () => {

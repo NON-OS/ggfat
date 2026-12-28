@@ -102,7 +102,7 @@ export async function poll() {
     $("#cWebTxt").textContent = s.tor.enabled && s.tor.running ? "Read links via Tor" : "Read links, direct";
     $("#cWeb").parentElement.title = `Reads any link or domain you mention, ${route}. Sites see your IP when it is direct.`;
     const hb = $("#histBadge");
-    if (hb && s.chats_key === "file") { hb.textContent = "Encrypted, but the key is in a file"; hb.title = "The Keychain refused the key, so it is in ~/local-ai/chats.key. Chats are encrypted, but the key sits next to them."; }
+    if (hb && s.chats_key === "file") { hb.title = "Encrypted with AES-256-GCM. The key is in the file chats.key next to the chats, readable by you only, because there is no system keychain here or it refused the key."; }
     paintModels(s);
   } catch {
     $("#state").textContent = "dashboard offline";

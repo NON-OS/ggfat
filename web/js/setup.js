@@ -11,7 +11,7 @@ export async function loadSetup() {
   const r = await api("/api/setup").catch(() => ({ missing: true }));
   if (r.missing || r.error) {
     el.innerHTML = `<div class="box wide"><h3>Setup</h3>
-      <p>Run the setup from a terminal. It reads your Mac and downloads only the models that fit.</p>
+      <p>Run the setup from a terminal. It reads your machine and downloads only the models that fit.</p>
       <code class="cmd">scripts/setup.sh</code></div>`;
     return;
   }
@@ -50,9 +50,9 @@ export async function loadSetup() {
       <code class="cmd">github.com/NON-OS/ggfat/issues</code>
     </div>
     <div class="box wide"><h3>Connect your apps</h3>
-      <p>Editors, scripts and chat apps can use Qwen and DeepSeek from this Mac. Give them this address as the server, any text as the key, and a model name. They speak the common chat format most AI apps use, so no plugin is needed. Nothing leaves this Mac, and web pages cannot reach it.</p>
+      <p>Editors, scripts and chat apps can use Qwen and DeepSeek from this computer. Give them this address as the server, any text as the key, and a model name. They speak the common chat format most AI apps use, so no plugin is needed. Nothing leaves this computer, and web pages cannot reach it.</p>
       <code class="cmd">http://127.0.0.1:7777/v1</code>
-      <p class="dim" style="font-size:14px">Models: ${Object.entries(state.models || {}).filter(([, m]) => m.installed).map(([k]) => esc(k)).join(", ") || "none installed yet"}. A name this Mac does not have gets the model that is loaded. While an agent task runs, its model stays put.</p>
+      <p class="dim" style="font-size:14px">Models: ${Object.entries(state.models || {}).filter(([, m]) => m.installed).map(([k]) => esc(k)).join(", ") || "none installed yet"}. A name this computer does not have gets the model that is loaded. While an agent task runs, its model stays put.</p>
       <code class="cmd">curl http://127.0.0.1:7777/v1/chat/completions -H 'content-type: application/json' -d '{"model":"qwen4u","messages":[{"role":"user","content":"hi"}]}'</code>
     </div>`;
 }

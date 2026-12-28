@@ -1,11 +1,12 @@
 // The chat panel: messages, encrypted history, read links and streaming answers.
 import { api, stream } from "./api.js";
+import { ask, renameInPlace } from "./ask.js";
 import { $, $$, state } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { enterSends } from "./tabs.js";
 
 export const SUGGESTIONS = [
-  "Explain how this dashboard keeps my data on my Mac",
+  "Explain how this dashboard keeps my data on my computer",
   "Write a Rust function that parses an ELF header",
   "Read nonos.software and tell me what it is",
   "Roast my monthly AI subscriptions",
@@ -32,7 +33,7 @@ export function renderChat() {
   log.innerHTML = "";
   if (!state.chat.length) {
     log.innerHTML = `<div class="hero empty"><h1>Your AI.<br>Your machine.</h1>
-      <p>Nothing you type here leaves this Mac. Ask anything.</p>
+      <p>Nothing you type here leaves this computer. Ask anything.</p>
       <div class="starters">${SUGGESTIONS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div></div>`;
     $$(".starters button", log).forEach((b) => (b.onclick = () => { $("#chatIn").value = b.textContent; $("#chatIn").focus(); }));
     return;
@@ -42,7 +43,7 @@ export function renderChat() {
     d.dataset.raw = m.content;
   }
 }
-// Chats are saved on this Mac by the server, encrypted (AES-256-GCM, key in the macOS Keychain).
+// Chats are saved on this computer by the server, encrypted (AES-256-GCM).
 // The browser keeps only which chat is open.
 export async function saveChat() {
   if (!state.chat.length) return;
@@ -64,7 +65,25 @@ export function ago(t) {
   if (s < 86400) return Math.round(s / 3600) + "h";
   return Math.round(s / 86400) + "d";
 }
+async function remove(c) {
+  const yes = await ask({ title: "Delete this chat?", text: `“${c.title}” and the signed receipts of its answers are deleted from this computer. This cannot be undone.`, yes: "Delete" });
+  if (!yes) return;
+  const r = await api("/api/chats/delete", { id: c.id });
+  if (r.error) return void ($("#chatStatus").textContent = `not deleted: ${r.error}`);
+  if (c.id === state.chatId) startNewChat();
+  loadHistory();
+}
+async function download(c) {
+  const chat = await api("/api/chats/" + c.id);
+  const text = `# ${chat.title}\n\n` + chat.messages.map((m) => `**${m.role === "user" ? "You" : modelName(m.model)}**\n\n${m.content}\n`).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+  a.download = (chat.title.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "chat") + ".md";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 export function renderHistory() {
+  if ($("#histList input")) return;                     // a name is being typed: leave the list alone
   const q = $("#histFind").value.trim().toLowerCase();
   const list = state.chats.filter((c) => !q || c.title.toLowerCase().includes(q));
   const ul = $("#histList");
@@ -72,34 +91,14 @@ export function renderHistory() {
   for (const c of list) {
     const li = document.createElement("li");
     li.className = c.id === state.chatId ? "on" : "";
-    li.title = "Click to open, double-click to rename";
-    li.innerHTML = `<span class="t">${esc(c.title)}</span><span class="d">${ago(c.updated)}</span><button type="button" class="x" title="delete">✕</button>`;
-    li.onclick = () => openChat(c.id);
-    li.ondblclick = (e) => { e.stopPropagation(); renameChat(li, c); };
-    const x = $(".x", li);
-    x.onclick = async (e) => {
-      e.stopPropagation();
-      if (!x.classList.contains("sure")) { x.classList.add("sure"); x.textContent = "sure?"; setTimeout(() => { x.classList.remove("sure"); x.textContent = "✕"; }, 2500); return; }
-      await api("/api/chats/delete", { id: c.id });
-      if (c.id === state.chatId) startNewChat();
-      loadHistory();
-    };
+    li.innerHTML = `<button type="button" class="open"><span class="t">${esc(c.title)}</span><span class="m"><span>${c.count} message${c.count === 1 ? "" : "s"}</span><span></span><span>${ago(c.updated)}</span></span></button>
+      <span class="tools"><button type="button" class="save" title="Download as a text file" aria-label="download this chat">↓</button><button type="button" class="name" title="Rename" aria-label="rename this chat">✎</button><button type="button" class="x" title="Delete" aria-label="delete this chat">✕</button></span>`;
+    $(".open", li).onclick = () => openChat(c.id);
+    $(".save", li).onclick = () => download(c);
+    $(".name", li).onclick = () => renameInPlace($(".open", li), c.title, (title) => api("/api/chats/rename", { id: c.id, title }), loadHistory);
+    $(".x", li).onclick = () => remove(c);
     ul.appendChild(li);
   }
-}
-export function renameChat(li, c) {
-  const t = $(".t", li);
-  const input = document.createElement("input");
-  input.value = c.title;
-  t.replaceWith(input);
-  input.focus(); input.select();
-  const done = async (keep) => {
-    if (keep && input.value.trim() && input.value !== c.title) await api("/api/chats/rename", { id: c.id, title: input.value.trim() });
-    loadHistory();
-  };
-  input.onkeydown = (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
-  input.onblur = () => done(true);
-  input.onclick = (e) => e.stopPropagation();
 }
 export async function openChat(id) {
   if (state.busy) return;
@@ -138,6 +137,7 @@ $("#chatForm").onsubmit = async (e) => {
   $("#chatStop").hidden = false;
   state.chat.push({ role: "user", content: text });
   bubble("user", md(text), "You");
+  await saveChat();                       // a closed tab or a crash must not lose the question
 
   const model = state.current;
   const d = bubble("ai", "", modelName(model));
@@ -200,6 +200,7 @@ $("#chatForm").onsubmit = async (e) => {
   d.classList.remove("streaming");
   d.dataset.raw = answer;
   if (answer) { state.chat.push({ role: "assistant", content: answer, model }); saveChat(); }
+  else if (!d.classList.contains("err")) body.textContent = "stopped before the first word";
   state.busy = false;
   $("#chatStop").hidden = true;
   chatAbort = null;

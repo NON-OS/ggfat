@@ -4,7 +4,7 @@ import { $, state } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { checked as showChecked, diffLines, resetInspector, touched } from "./inspector.js";
 import { onProjectJob, projectRunning, startProject, stopProject } from "./project.js";
-import { loadSessions, onOpenSession } from "./sessions.js";
+import { loadSessions, onDeleteSession, onOpenSession } from "./sessions.js";
 import { enterSends } from "./tabs.js";
 
 export const ACT = {
@@ -110,13 +110,16 @@ const followBar = document.createElement("div");
 followBar.className = "followbar";
 followBar.hidden = true;
 $("#agentForm").prepend(followBar);
-const home = (f) => String(f || "").replace(/^\/Users\/[^/]+/, "~");
-function offerFollowUp(id, folder) {
-  if (!folder || /\/local-ai\/workspace\/?$/.test(folder)) return;   // small talk: no project to continue
-  followId = id;
-  followBar.innerHTML = `<span>Your next task continues in <b>${esc(home(folder))}</b> and knows what was done</span><button type="button" class="ghost">New project</button>`;
+const home = (f) => String(f || "").replace(/^\/(?:Users|home)\/[^/]+/, "~");
+// `on`: continue unless told otherwise. After a reload it is the other way round: the next task is most likely a new one.
+function offerFollowUp(id, folder, on = true) {
+  if (!folder || /\/workspace\/?$/.test(folder)) return;   // small talk: no project to continue
+  followId = on ? id : "";
+  followBar.innerHTML = on
+    ? `<span>Your next task continues in <b>${esc(home(folder))}</b> and knows what was done</span><button type="button" class="ghost">Start fresh</button>`
+    : `<span>Your next task starts in a folder of its own</span><button type="button" class="ghost">Continue in ${esc(folder.replace(/\/+$/, "").split("/").pop())}</button>`;
   followBar.hidden = false;
-  $("button", followBar).onclick = () => { followId = ""; followBar.hidden = true; $("#agentIn").focus(); };
+  $("button", followBar).onclick = () => { offerFollowUp(id, folder, !on); $("#agentIn").focus(); };
 }
 
 let events = null;                       // the open event stream: only one session is on screen
@@ -142,6 +145,15 @@ onOpenSession((s) => {
   taskCard(s.task, s.folder, s.net, false);
   watch(s.id, performance.now() - (s.ended - s.started) * 1000, s.folder, false);
   loadSessions();
+});
+
+onDeleteSession((id) => {               // null: every task went
+  if (id && id !== state.lastJob) return;
+  leave();
+  followId = "";
+  followBar.hidden = true;
+  state.lastJob = null;
+  idle();
 });
 
 function taskCard(task, folder, net, isFollowUp) {
@@ -199,11 +211,11 @@ api("/api/agent/current").then((c) => {
   } else if (c.last) {
     const j = c.last;                     // reload must not lose the log: replay the finished job, then offer follow-up
     taskCard(j.task, j.folder, j.net, false);
-    watch(j.id, performance.now() - (j.ended - j.started) * 1000, j.folder, false);
+    watch(j.id, performance.now() - (j.ended - j.started) * 1000, j.folder, false, false);
   }
 });
 
-function watch(id, t0, folder, live = true) {
+function watch(id, t0, folder, live = true, follow = true) {
   leave();
   state.lastJob = id;
   loadSessions();
@@ -215,6 +227,7 @@ function watch(id, t0, folder, live = true) {
     $("#agentForm").classList.add("running");
   }
   $("#agentUndo").hidden = true;
+  let cooling = null, rests = 0, rested = 0;
   let card = null, thought = null, said = "", step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
   let ending = ["✓", "finished"];      // what the tab and the bar say once the task is over
   const bar = $("#agentBar");
@@ -238,6 +251,7 @@ function watch(id, t0, folder, live = true) {
         tStep = performance.now();
         action = "thinking";
         title("●");
+        if (card && !thought && $(".what", card)?.textContent === "thinking…") $(".what", card).textContent = "no action";
         card = addCard("step", `<div class="hd"><span class="n">${x.n}</span><span class="what">thinking…</span><span class="time"></span></div>`);
         thought = null;
         break;
@@ -374,8 +388,13 @@ function watch(id, t0, folder, live = true) {
       case "stalled":
         addCard("changes", `<div class="lbl">Going in circles</div>it repeated itself without changing a file, so GGFAT stepped in`);
         break;
-      case "cool":
-        addCard("changes", `<div class="lbl">Cooling</div>the machine is hot: resting ${x.seconds} s before the next step`);
+      case "cool":                       // one line for the whole task, moved along: a hot day has dozens of rests
+        rests += 1;
+        rested += x.seconds;
+        cooling ||= addCard("changes", "");
+        cooling.innerHTML = `<div class="lbl">Cooling</div>the machine is hot: rested ${rests} time${rests === 1 ? "" : "s"}, ${clock(rested)} in all`;
+        $("#agentLog").appendChild(cooling);
+        action = `cooling for ${x.seconds} s`;
         break;
       case "redacted":
         addCard("changes", `<div class="lbl">Secrets hidden</div>${x.count} secret${x.count === 1 ? "" : "s"} in ${esc(x.name)} output masked before the model saw them`);
@@ -387,8 +406,9 @@ function watch(id, t0, folder, live = true) {
         addCard("changes", `undone: back to before step ${esc(x.step)}`);
         break;
       case "error":
-        addCard("error", esc(x.text));
-        ending = ["✕", "failed"];
+        if (card && !thought && $(".what", card)?.textContent === "thinking…") card.remove();     // that step never came
+        addCard("error", `<div class="lbl">It stopped with an error</div>${esc(x.text || "no reason was recorded")}`);
+        ending = ["✕", `failed: ${x.text || "no reason was recorded"}`.slice(0, 160)];
         break;
       case "stopped":
         addCard("error", "stopped by you");
@@ -406,7 +426,7 @@ function watch(id, t0, folder, live = true) {
         $("#agentUndo").hidden = edits + runs === 0;   // nothing changed, nothing to undo
         action = ending[1];
         title(ending[0]);
-        if (!projectRunning()) offerFollowUp(id, folder);
+        if (!projectRunning()) offerFollowUp(id, folder, follow);
         paint(false);
         break;
     }

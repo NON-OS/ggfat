@@ -1,6 +1,7 @@
 // Switching panels, the rail that goes with them, and keyboard shortcuts.
 import { $, $$ } from "./dom.js";
 import { loadSetup } from "./setup.js";
+import { loadKept } from "./kept.js";
 
 const ORDER = ["agent", "chat", "council", "setup"];
 
@@ -10,7 +11,7 @@ export function openTab(name) {
   $$(".list").forEach((l) => (l.hidden = l.dataset.for !== name));
   document.body.classList.remove("rail");
   localStorage.setItem("nl.tab", name);
-  if (name === "setup") loadSetup();
+  if (name === "setup") { loadSetup(); loadKept(); }
 }
 $$("[data-tab]").forEach((b) => (b.onclick = () => openTab(b.dataset.tab)));
 $("#pulse").onclick = () => openTab("setup");

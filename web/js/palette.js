@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { openChat, startNewChat } from "./chat.js";
 import { $, $$, state } from "./dom.js";
 import { esc } from "./markdown.js";
-import { openSession, sessions } from "./sessions.js";
+import { nameOf, openSession, sessions } from "./sessions.js";
 import { openTab } from "./tabs.js";
 import { setTheme } from "./theme.js";
 
@@ -23,7 +23,7 @@ function commands() {
     ...Object.entries(state.models).filter(([, m]) => m.installed).map(([key, m]) => [`Use ${m.label}`, "model", () => $(`.model[data-key="${CSS.escape(key)}"]`).click()]),
     ["Unload the model", "machine", () => api("/api/unload", {})],
     ...["rosa", "white", "dark", "black"].map((name) => [`Theme: ${name}`, "theme", () => setTheme(name)]),
-    ...sessions().map((s) => [s.task.split("\n")[0], "session", () => { openTab("agent"); openSession(s); }]),
+    ...sessions().map((s) => [nameOf(s), "task", () => { openTab("agent"); openSession(s); }]),
     ...state.chats.map((c) => [c.title, "saved chat", () => { openTab("chat"); openChat(c.id); }]),
   ];
 }

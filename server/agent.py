@@ -102,6 +102,12 @@ class Agent:
                 rows[j["id"]] = jobstore.summarize({**j, "root": str(j["root"])})
         return sorted(rows.values(), key=lambda r: -r["started"])
 
+    def rename(self, jid: str, title: str) -> None:
+        """Gives a session a name of its own. An empty one brings back the first line of its task."""
+        job = self.get(jid)
+        job["title"] = title.strip()[:120]
+        jobstore.save(job)
+
     def new_job(self, task: str, model: str, auto: bool, work: Path, net: str = "off") -> dict:
         if net not in NET_MODES:
             raise ValueError(f"net must be one of {NET_MODES}")
@@ -116,7 +122,7 @@ class Agent:
     def summary(self, job: dict) -> dict:
         """What the page needs to show a job again after a reload, or to offer a follow-up."""
         final = next((e.get("text", "") for e in reversed(job["events"]) if e["kind"] == "final"), "")
-        return {"id": job["id"], "task": job["task"], "folder": str(job["root"]), "net": job["net"],
+        return {"id": job["id"], "task": job["task"], "title": job.get("title", ""), "folder": str(job["root"]), "net": job["net"],
                 "model": job["model"], "started": job["events"][0]["t"] if job["events"] else time.time(),
                 "ended": job["events"][-1]["t"] if job["events"] else time.time(),
                 "done": job["done"], "final": final}

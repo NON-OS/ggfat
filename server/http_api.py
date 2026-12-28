@@ -11,6 +11,7 @@ from project import PROJECTS
 from backend import BACKEND, memory
 from chat_routes import ChatRoutes
 import chats
+import erase
 import governor
 import power
 from chats import chat_vault
@@ -121,6 +122,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
             return self._json(AGENT.current())
         if path == "/api/project/current":
             return self._json({"project": PROJECTS.current()})
+        if path == "/api/kept":
+            return self._json(erase.kept())
         if path == "/api/agent/sessions":
             return self._json({"sessions": AGENT.sessions()})
         if path.startswith("/api/agent/events/"):
@@ -170,8 +173,23 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 chat_vault().rename(body["id"], str(body.get("title", "")))
                 return self._json({"ok": True})
             if path == "/api/chats/delete":
-                chat_vault().delete(body["id"])
+                return self._json({"ok": True, "receipts": erase.chat(body["id"])})
+            if path == "/api/chats/delete-all":
+                return self._json({"ok": True, "chats": erase.all_chats()})
+            if path == "/api/agent/rename":
+                AGENT.rename(body["id"], str(body.get("title", "")))
                 return self._json({"ok": True})
+            if path == "/api/agent/delete":
+                try:
+                    erase.session(body["id"], files=bool(body.get("files")))
+                except (KeyError, ValueError) as e:
+                    return self._json({"error": str(e) if isinstance(e, ValueError) else "no such session"}, 409)
+                return self._json({"ok": True})
+            if path == "/api/agent/delete-all":
+                try:
+                    return self._json({"ok": True, "sessions": erase.all_sessions()})
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 409)
             if path == "/api/chat":
                 return self._chat(body)
             if path == "/api/council":
