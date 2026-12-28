@@ -20,11 +20,12 @@ import threading
 import uuid
 from pathlib import Path
 
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 VERSION = 1
+HASHES = "model-hashes.json"        # what the weights hash to; it lives next to the receipts
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -74,7 +75,7 @@ class Fingerprints:
     """Model hashes, computed once in the background and cached by path, size and mtime."""
 
     def __init__(self, home: Path) -> None:
-        self.path = home / "receipts" / "model-hashes.json"
+        self.path = home / "receipts" / HASHES
         self.lock = threading.Lock()
         try:
             self.cache = json.loads(self.path.read_text())
@@ -129,7 +130,11 @@ def sockets_of_group(pgid: int) -> dict:
 
 
 class Signer:
-    def __init__(self, home: Path) -> None:
+    """Signs receipts and keeps them. The receipt of a chat holds the question and the answer, so when `vault` (a function
+    that gives the chat store) is there, it is encrypted with the key of the chats."""
+
+    def __init__(self, home: Path, vault=None) -> None:
+        self.vault = vault
         self.dir = home / "receipts"
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)   # receipts hold questions and answers: this user only
@@ -148,16 +153,52 @@ class Signer:
     def sign(self, body: dict) -> dict:
         r = {"receipt": VERSION, "id": uuid.uuid4().hex[:16], "created": now(), "device": self.pub_hex, **body}
         r["signature"] = self.key.sign(canonical(r)).hex()
-        fd = os.open(self.dir / f"{r['id']}.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(json.dumps(r, indent=1, ensure_ascii=False))
+        if self.vault and r.get("kind") == "chat":
+            self._write_sealed(r)
+        else:
+            self._write(self.dir / f"{r['id']}.json", json.dumps(r, indent=1, ensure_ascii=False).encode())
         return r
+
+    @staticmethod
+    def _write(path: Path, data: bytes) -> None:
+        tmp = path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+
+    def _write_sealed(self, r: dict) -> None:
+        self._write(self.dir / f"{r['id']}.sealed", self.vault().seal(r["id"], r))
+
+    def files(self) -> list[Path]:
+        """Every receipt, and nothing else that lives in the folder."""
+        return [p for p in self.dir.iterdir() if p.suffix in (".json", ".sealed") and p.name != HASHES]
+
+    def read(self, path: Path) -> dict | None:
+        """The receipt in this file. None when it cannot be read or opened."""
+        try:
+            blob = path.read_bytes()
+            r = self.vault().unseal(path.stem, blob) if path.suffix == ".sealed" else json.loads(blob)
+        except (OSError, ValueError, TypeError, InvalidTag):
+            return None
+        return r if isinstance(r, dict) and "signature" in r else None
+
+    def seal_old(self) -> int:
+        """Encrypts the chat receipts that earlier versions left readable. Each stays until its sealed copy opens again."""
+        done = 0
+        for path in self.files():
+            r = self.read(path) if path.suffix == ".json" else None
+            if self.vault and r and r.get("kind") == "chat" and r.get("id") == path.stem:
+                self._write_sealed(r)
+                if self.read(path.with_suffix(".sealed")) == r:
+                    path.unlink()
+                    done += 1
+        return done
 
     def load(self, rid: str) -> dict | None:
         if not rid.isalnum():
             return None
-        p = self.dir / f"{rid}.json"
-        return json.loads(p.read_text()) if p.exists() else None
+        return self.read(self.dir / f"{rid}.sealed") or self.read(self.dir / f"{rid}.json")
 
 
 # ---------------------------------------------------------------- verification

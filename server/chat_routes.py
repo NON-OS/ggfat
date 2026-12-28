@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import contextlib
 import re
-import urllib.parse
 import threading
 import time
 import uuid
@@ -67,7 +66,7 @@ class ChatRoutes:
                             break
                         except Exception as e:
                             err = str(e)[:200]
-                    log(f"chat read {urllib.parse.urlsplit(url).hostname}: {len(text)} chars" + (f", error {err}" if not text else ""))
+                    log(f"chat read a page: {len(text)} chars")          # not which one: the log outlives the chat
                     if raw:
                         sources.append({"url": url, "sha256": receipt.sha256_bytes(raw) if receipt else "",
                                         "bytes": len(raw), "via": "tor" if TOR.enabled else "direct",
@@ -121,18 +120,31 @@ class ChatRoutes:
         self._sse_start()
         msgs = body["messages"]
         drafter, judge = body.get("drafter", "deepseek"), body.get("judge", DEFAULT_MODEL)
+        name = {k: MODELS.get(k, {}).get("label", k) for k in (drafter, judge)}
         try:
-            self._sse({"kind": "status", "text": f"{drafter} drafting"})
+            self._sse({"kind": "status", "text": f"loading {name[drafter]}"})
+            BACKEND.ensure(drafter)
+            self._sse({"kind": "status", "text": f"{name[drafter]} is drafting"})
             draft = ""
-            for kind, piece in BACKEND.stream(drafter, msgs, max_tokens=2048):
+            # without the hidden reasoning: it used up the whole length and left no draft. The judge is the one who thinks
+            for kind, piece in BACKEND.stream(drafter, msgs, max_tokens=2048, think=False):
                 if kind == "text":
                     draft += piece
-                    self._sse({"kind": "draft", "text": piece})
-            self._sse({"kind": "status", "text": f"swapping to {judge} for review"})
+                self._sse({"kind": "draft" if kind == "text" else "draft_think", "text": piece})
+            if not draft.strip():
+                raise RuntimeError(f"{name[drafter]} wrote no draft. Pick another drafter.")
+            self._sse({"kind": "status", "text": f"loading {name[judge]}"})
+            BACKEND.ensure(judge)
+            self._sse({"kind": "status", "text": f"{name[judge]} is checking the draft"})
             request = msgs[-1]["content"]
             review = [*msgs[:-1], {"role": "user", "content": COUNCIL_REVIEW.format(request=request, draft=draft)}]
-            for kind, piece in BACKEND.stream(judge, review, max_tokens=4096):
+            final = ""
+            for kind, piece in BACKEND.stream(judge, review, max_tokens=8192):
+                if kind == "text":
+                    final += piece
                 self._sse({"kind": kind, "text": piece})
+            if not final.strip():
+                raise RuntimeError(f"{name[judge]} used up its length on reasoning and wrote no answer.")
             self._sse({"kind": "done", "tok_s": round(BACKEND.last_tok_s, 1)})
         except (BrokenPipeError, ConnectionResetError):
             pass

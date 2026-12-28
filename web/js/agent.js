@@ -116,7 +116,7 @@ function offerFollowUp(id, folder, on = true) {
   if (!folder || /\/workspace\/?$/.test(folder)) return;   // small talk: no project to continue
   followId = on ? id : "";
   followBar.innerHTML = on
-    ? `<span>Your next task continues in <b>${esc(home(folder))}</b> and knows what was done</span><button type="button" class="ghost">Start fresh</button>`
+    ? `<span title="${esc(home(folder))}">Your next task continues in <b>${esc(folder.replace(/\/+$/, "").split("/").pop())}</b></span><button type="button" class="ghost">Start fresh</button>`
     : `<span>Your next task starts in a folder of its own</span><button type="button" class="ghost">Continue in ${esc(folder.replace(/\/+$/, "").split("/").pop())}</button>`;
   followBar.hidden = false;
   $("button", followBar).onclick = () => { offerFollowUp(id, folder, !on); $("#agentIn").focus(); };

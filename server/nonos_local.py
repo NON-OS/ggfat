@@ -106,6 +106,7 @@ def main() -> None:
     for private in ("dashboard.log", "backend.log", "checkpoints", "receipts"):
         if (HOME / private).exists():
             os.chmod(HOME / private, 0o700 if (HOME / private).is_dir() else 0o600)
+    signing.seal_old_receipts()
     prune_checkpoints(HOME / "checkpoints", days=14)
     threading.Thread(target=battery_watch, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)

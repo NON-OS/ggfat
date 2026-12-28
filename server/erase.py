@@ -6,7 +6,6 @@ user's work: they stay, unless the user asks to delete a folder GGFAT itself cre
 from __future__ import annotations
 
 import hashlib
-import json
 import shutil
 from pathlib import Path
 
@@ -18,8 +17,7 @@ from chats import chat_vault
 from checkpoints import history_of
 from config import HOME, SANDBOX, log
 from project import OPEN, PROJECTS
-
-RECEIPTS = HOME / "receipts"
+from signing import SIGNER
 
 
 def _digest(text: str) -> str:
@@ -29,12 +27,9 @@ def _digest(text: str) -> str:
 def _drop_receipts(wanted) -> int:
     """Deletes the receipts for which `wanted(receipt)` holds."""
     gone = 0
-    for file in RECEIPTS.glob("*.json"):
-        try:
-            receipt = json.loads(file.read_text())
-        except (OSError, ValueError):
-            continue
-        if isinstance(receipt, dict) and "signature" in receipt and wanted(receipt):
+    for file in SIGNER.files() if SIGNER else []:
+        receipt = SIGNER.read(file)
+        if receipt and wanted(receipt):
             file.unlink(missing_ok=True)
             gone += 1
     return gone
@@ -58,6 +53,8 @@ def all_chats() -> int:
         file.unlink(missing_ok=True)
         gone += 1
     _drop_receipts(lambda r: r.get("kind") == "chat")
+    for file in SIGNER.dir.glob("*.sealed") if SIGNER else []:       # those of chats are the only sealed ones
+        file.unlink(missing_ok=True)
     return gone
 
 
@@ -108,7 +105,8 @@ def kept() -> dict:
     def size(folder: Path) -> int:
         return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink()) if folder.is_dir() else 0
     sessions = AGENT.sessions()
+    receipts = SIGNER.files() if SIGNER else []
     return {"chats": len(list((HOME / "chats").glob("*.chat"))), "chats_bytes": size(HOME / "chats"),
             "sessions": len(sessions), "sessions_bytes": size(jobstore.DIR) + size(memory_store.DIR) + size(project_store.DIR),
-            "receipts": sum(1 for _ in RECEIPTS.glob("*.json")), "receipts_bytes": size(RECEIPTS),
+            "receipts": len(receipts), "receipts_bytes": sum(f.stat().st_size for f in receipts),
             "undo_bytes": size(HOME / "checkpoints")}

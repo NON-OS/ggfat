@@ -76,6 +76,13 @@ class Vault:
     def _open(self, cid: str, blob: bytes) -> dict:
         return json.loads(self.aead.decrypt(blob[:12], blob[12:], cid.encode()))
 
+    def seal(self, name: str, obj: dict) -> bytes:
+        """Encrypts something that belongs to a chat, such as the receipt of an answer. It opens under the same name only."""
+        return self._seal(f"with-chats/{name}", obj)
+
+    def unseal(self, name: str, blob: bytes) -> dict:
+        return self._open(f"with-chats/{name}", blob)
+
     def save(self, messages: list[dict], cid: str | None = None, title: str | None = None) -> dict:
         cid = cid or secrets.token_hex(8)
         path = self._path(cid)

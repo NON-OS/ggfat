@@ -4,10 +4,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from chats import chat_vault
 from config import HOME, MODELS, log, receipt
 
-SIGNER = receipt.Signer(HOME) if receipt else None
+SIGNER = receipt.Signer(HOME, chat_vault) if receipt else None
 FINGERPRINTS = receipt.Fingerprints(HOME) if receipt else None
+
+
+def seal_old_receipts() -> None:
+    """Runs once at start, before anything can be deleted."""
+    try:
+        if SIGNER and (n := SIGNER.seal_old()):
+            log(f"encrypted {n} chat receipts that were readable")
+    except Exception as e:                      # the dashboard still starts; the next start tries again
+        log(f"old chat receipts could not be encrypted: {type(e).__name__}")
 
 
 def model_dir(key: str) -> Path:

@@ -29,7 +29,8 @@ class Erase(ProjectFolder):
         self.home = Path(keep.name)
         self.signer = receipt.Signer(self.home)
         self.vault = vault.Vault(self.home / "chats", b"k" * 32)
-        for patch in (mock.patch.object(erase, "RECEIPTS", self.home / "receipts"), mock.patch.object(erase, "HOME", self.home),
+        self.signer.vault = lambda: self.vault
+        for patch in (mock.patch.object(erase, "SIGNER", self.signer), mock.patch.object(erase, "HOME", self.home),
                       mock.patch.object(checkpoints, "HOME", self.home), mock.patch.object(erase, "chat_vault", lambda: self.vault),
                       mock.patch.object(jobstore, "DIR", self.home / "jobs"), mock.patch.object(memory_store, "DIR", self.home / "memory"),
                       mock.patch.object(project_store, "DIR", self.home / "projects"), mock.patch.dict(agent.AGENT.jobs, clear=True)):
@@ -57,10 +58,38 @@ class Erase(ProjectFolder):
         self.sign("chat", SECRET, "answer one")
         other = self.sign("chat", "hello", "answer two")
         cid = self.vault.save([{"role": "user", "content": SECRET}, {"role": "assistant", "content": "answer one"}])["id"]
-        self.assertTrue(self.left(SECRET))
+        self.assertEqual(self.left(SECRET), [])                  # readable nowhere, even before it is deleted
+        self.assertEqual(erase.kept()["receipts"], 2)
         self.assertEqual(erase.chat(cid), 1)
-        self.assertEqual(self.left(SECRET), [])
+        self.assertEqual(erase.kept()["receipts"], 1)
         self.assertIsNotNone(self.signer.load(other))
+
+    def test_old_readable_receipts_of_chats_are_encrypted_and_still_valid(self):
+        self.signer.vault = None                                 # how earlier versions wrote them
+        old, task = self.sign("chat", SECRET, "answer"), self.sign("agent", "a task", "done")
+        before = self.signer.load(old)
+        self.assertTrue(self.left(SECRET))
+        self.assertEqual(self.signer.seal_old(), 0)              # without the chat store nothing is touched
+        self.signer.vault = lambda: self.vault
+        self.assertEqual((self.signer.seal_old(), self.signer.seal_old()), (1, 0))
+        self.assertEqual(self.left(SECRET), [])
+        self.assertEqual(self.signer.load(old), before)
+        self.assertTrue(all(passed for _, passed, _ in receipt.verify(self.signer.load(old))))
+        self.assertTrue((self.home / "receipts" / f"{task}.json").exists())
+
+    def test_a_receipt_of_another_key_or_name_does_not_open_but_still_goes(self):
+        a, b = self.sign("chat", SECRET, "a"), self.sign("chat", "b", "b")
+        folder = self.home / "receipts"
+        (folder / f"{a}.sealed").write_bytes((folder / f"{b}.sealed").read_bytes())
+        self.assertIsNone(self.signer.load(a))
+        erase.all_chats()
+        self.assertEqual(list(folder.glob("*.sealed")), [])
+
+    def test_the_hashes_of_the_models_are_not_counted_as_a_receipt(self):
+        (self.home / "receipts" / receipt.HASHES).write_text("{}")
+        self.assertEqual(erase.kept()["receipts"], 0)
+        erase.all_chats()
+        self.assertTrue((self.home / "receipts" / receipt.HASHES).exists())
 
     def test_all_chats_also_takes_receipts_of_chats_deleted_long_ago(self):
         self.sign("chat", SECRET, "orphan")
