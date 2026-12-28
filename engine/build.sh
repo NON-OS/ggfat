@@ -95,6 +95,11 @@ cmake --build build --target llama-server -j "$jobs"
 mkdir -p $OUT
 # the engine you had stays next to it: to go back, copy llama-server.previous over llama-server
 [[ ! -f $OUT/llama-server ]] || cp "$OUT/llama-server" "$OUT/llama-server.previous"
-cp build/bin/llama-server "$OUT/llama-server"
+cp build/bin/llama-server "$OUT/llama-server.new"
+mv -f "$OUT/llama-server.new" "$OUT/llama-server"      # a model that is running keeps the file it started from
+if [[ $OS == Darwin ]]; then      # for `ggfat speed --gpu`
+  clang++ -std=c++17 -O2 "$HERE/skip_bench.cpp" -I ggml/include $(find build -name 'libggml*.a') \
+    -framework Foundation -framework Metal -framework MetalKit -framework Accelerate -o "$OUT/skip_bench"
+fi
 git checkout -q --force $COMMIT      # leave the clone clean; the patch lives in this repo
 echo "built $OUT/llama-server"

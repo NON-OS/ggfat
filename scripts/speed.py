@@ -4,6 +4,7 @@
     ggfat speed                 both models, with whatever helpers are on the disk
     ggfat speed qwen38fn        only the 180B
     ggfat speed --quick         one round instead of two
+    ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
 
@@ -50,8 +51,9 @@ from sysinfo import model_server_on, other_model_servers
 
 PORT = 8899
 NOW = "as it is now"
-KINDS = {"qwen38fn": "draft-dflash", "qwen4u": "draft-dflash2"}      # what each helper calls itself
-HELPERS = {"qwen38fn": re.compile(r"flash-?next.*dflash", re.I), "qwen4u": re.compile(r"35b.*dflash", re.I)}
+KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
+BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
+HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
 LOOK_IN = (HOME, Path.home() / "Code", Path.home() / "Downloads", Path.home() / "Desktop", Path.home() / "models",
            Path.home() / ".cache/huggingface", Path.home() / "Library/Caches/llama.cpp")
 SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
@@ -106,7 +108,7 @@ def setups(key: str, helper: Path | None) -> dict[str, list[str]]:
     now[now.index("--port") + 1] = str(PORT)
     plain = tuned.without_drafting(now)
     kinds = now[now.index("--spec-type") + 1].split(",") if "--spec-type" in now else []
-    kind = ",".join([KINDS[key], *(k for k in kinds if k.startswith("ngram"))])
+    kind = ",".join([KIND, *(k for k in kinds if k.startswith("ngram"))])
     ways = {"no drafting": plain, NOW: now}
     for n in AHEAD if helper else ():
         ways[f"helper, {n} ahead"] = [*plain, "-md", str(helper), "--spec-type", kind, "--spec-draft-n-max", str(n)]
@@ -146,6 +148,21 @@ def use() -> None:
         tuned.keep(key, command[len(tuned.without_drafting(command)):], speed,          # setups() puts the drafting last
                    statistics.mean(now.values()))
         print(f"{MODELS[key]['label']}: {best}, {statistics.mean(now.values()):.1f} -> {speed:.1f} tok/s from the next time it loads")
+
+
+def gpu() -> None:
+    """Runs both ways of clearing skipped experts in turn, and checks that they compute the same."""
+    program = HOME / "engine" / "bin" / "skip_bench"
+    if not program.exists():
+        raise SystemExit("Build the engine first: engine/build.sh (on a Mac)")
+    sums = set()
+    for once in ("0", "1", "1", "0"):
+        done = subprocess.run([str(program)], env={**os.environ, "LLAMA_MOE_ZERO_ONCE": once}, capture_output=True, text=True, timeout=300)
+        if done.returncode:
+            raise SystemExit("The test did not run:\n" + "\n".join(done.stderr.splitlines()[-6:]))
+        print(f"\n{'new' if once == '1' else 'old'} way: {done.stdout.strip()}", flush=True)
+        sums.add(tuple(re.findall(r"checksum (\w+)", done.stdout)))
+    print("\nBoth ways compute the same." if len(sums) == 1 else "\nTHE RESULTS DIFFER: do not use this engine. Go back with llama-server.previous.")
 
 
 def post(body: dict, timeout: int = 600) -> dict:
@@ -232,12 +249,15 @@ def main() -> None:
     parser.add_argument("--helper", type=Path, help="the helper model to use, when only one model is tested")
     parser.add_argument("--tokens", type=int, default=300)
     parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--reset", action="store_true")
     args = parser.parse_args()
     if args.reset:
         tuned.reset()
         return print("Back to the normal settings from the next time a model loads.")
+    if args.gpu:
+        return gpu()
     if args.use:
         return use()
     keys = args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]

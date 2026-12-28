@@ -38,6 +38,21 @@ class Speed(unittest.TestCase):
             self.assertEqual(speed.find_helper("qwen38fn").name, "Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf")
             self.assertEqual(speed.find_helper("qwen4u").parent.name, "Qwen4-35B-A3B-Dflash2")
 
+    def test_a_gpu_that_computes_something_else_is_said(self):
+        program = write(self.home, {"engine/bin/skip_bench": ""}) / "engine/bin/skip_bench"
+        program.chmod(0o755)
+        for script, word in (("echo checksum abc", "compute the same"), ("echo checksum a$LLAMA_MOE_ZERO_ONCE", "DIFFER")):
+            program.write_text(f"#!/bin/sh\n{script}\n")
+            with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print") as said:
+                speed.gpu()
+            self.assertIn(word, said.call_args.args[0])
+
+    def test_short_names_of_helpers_in_one_folder(self):
+        write(self.home, {"models/dflash2/qwen38fn-dflash2-Q8_0.gguf": "x", "models/dflash2/qwen4-dflash2-Q8_0.gguf": "x"})
+        with mock.patch.object(speed, "LOOK_IN", (self.home,)):
+            self.assertEqual(speed.find_helper("qwen38fn").name, "qwen38fn-dflash2-Q8_0.gguf")
+            self.assertEqual(speed.find_helper("qwen4u").name, "qwen4-dflash2-Q8_0.gguf")
+
     def test_a_setup_the_engine_refuses_is_said_and_the_others_run(self):
         def measure(key, command, extra, tokens, log):
             if "-md" in command and "helper.gguf" in command:
@@ -88,7 +103,7 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
         with mock.patch("builtins.print"):
             speed.use()
         command = speed.BACKEND.command("qwen4u")
-        self.assertEqual(command[command.index("--spec-type") + 1], "draft-dflash2,ngram-simple")
+        self.assertEqual(command[command.index("--spec-type") + 1], "draft-dflash,ngram-simple")
         self.assertEqual((command.count("--spec-type"), command[command.index("--spec-draft-n-max") + 1]), (1, "5"))
         self.assertIn("--jinja", command)
         (self.home / "helper.gguf").unlink()
