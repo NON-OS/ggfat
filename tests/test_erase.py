@@ -14,6 +14,7 @@ import checkpoints
 import erase
 import jobstore
 import memory_store
+import nonos_local
 import project_store
 import receipt
 import vault
@@ -40,6 +41,21 @@ class Erase(ProjectFolder):
     def sign(self, kind, question, answer, **more):
         return self.signer.sign({"kind": kind, "input": question, "input_sha256": receipt.sha256_text(question),
                                  "output": answer, "output_sha256": receipt.sha256_text(answer), **more})["id"]
+
+    def test_starting_ggfat_deletes_no_old_undo_history(self):
+        old = self.home / "checkpoints" / "0123456789abcdef.git"
+        old.mkdir(parents=True)
+        os.utime(old, (0, 0))
+        with (mock.patch.object(nonos_local, "HOME", self.home), mock.patch.object(nonos_local, "SANDBOX", self.home / "workspace"),
+              mock.patch.object(nonos_local, "FINGERPRINTS", None), mock.patch.object(nonos_local, "log"),
+              mock.patch.object(nonos_local.signing, "seal_old_receipts"), mock.patch.object(nonos_local.threading, "Thread"),
+              mock.patch.object(nonos_local.signal, "signal"),
+              mock.patch.object(nonos_local, "ThreadingHTTPServer") as server):
+            server.return_value.serve_forever.side_effect = KeyboardInterrupt
+            with self.assertRaises(KeyboardInterrupt):
+                nonos_local.main()
+        server.assert_called_once()
+        self.assertTrue(old.is_dir())
 
     def session(self, task, root=None):
         root = root or self.dir

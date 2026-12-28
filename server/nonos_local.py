@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import threading
 import time
 import signal
@@ -74,16 +73,6 @@ if __name__ in sys.modules:
     sys.modules[__name__].__class__ = _Shared
 
 
-def prune_checkpoints(folder: Path, days: int) -> None:
-    """Undo history older than `days` is copies of old files nobody will undo to. Remove it."""
-    if not folder.is_dir():
-        return
-    cutoff = time.time() - days * 86400
-    for d in folder.glob("*.git"):
-        if d.stat().st_mtime < cutoff:
-            shutil.rmtree(d, ignore_errors=True)
-
-
 def battery_watch() -> None:
     """On battery, a loaded model that nobody uses only costs memory and standby power.
     Free it after the profile's idle minutes; the next question loads it again."""
@@ -107,7 +96,6 @@ def main() -> None:
         if (HOME / private).exists():
             os.chmod(HOME / private, 0o700 if (HOME / private).is_dir() else 0o600)
     signing.seal_old_receipts()
-    prune_checkpoints(HOME / "checkpoints", days=14)
     threading.Thread(target=battery_watch, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
