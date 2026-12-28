@@ -371,6 +371,9 @@ function watch(id, t0, folder, live = true) {
         addCard("changes", `<div class="lbl">Self-review</div>rereading everything it wrote against a senior engineer's checklist, then fixing and testing again`);
         action = "reviewing";
         break;
+      case "stalled":
+        addCard("changes", `<div class="lbl">Going in circles</div>it repeated itself without changing a file, so GGFAT stepped in`);
+        break;
       case "cool":
         addCard("changes", `<div class="lbl">Cooling</div>the machine is hot: resting ${x.seconds} s before the next step`);
         break;

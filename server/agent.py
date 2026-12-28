@@ -21,8 +21,8 @@ from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GOING_ROUND, KEEP_GOING, LAST_STEPS,
-                     NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK, SMALL_TALK_REPLY,
-                     STALLED, TESTS_PASS, TOOLS, USER_SAID, calls_in_text)
+                     NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE, OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SMALL_TALK,
+                     SMALL_TALK_REPLY, STALLED, TESTS_PASS, TOOLS, USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, jail_description, project_folder
@@ -34,6 +34,7 @@ from tools import run_tool
 HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks before going on
 
 
+PLAN_REPEATS = 2                # the same plan sent again this often switches the plan tool off until a file changes
 STALL = 8                       # repeated calls without a file change before GGFAT steps in
 DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
 
@@ -278,6 +279,8 @@ class Agent:
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
             repeats, told_pytest = 0, False
             plans: set[str] = set()           # plans sent since the last file change
+            again = 0                         # how many of them it had sent before
+            every_tool = tools
             idle, stalled = 0, False          # repeated calls since then, and whether the model was already told
             cap = max_steps
             step = 0
@@ -316,6 +319,7 @@ class Agent:
                     if not told:
                         stalled = True
                         told = STALLED.format(n=STALL, tests=TESTS_PASS if job["verified"] == "passed" else "")
+                    self.emit(job, "stalled", text=told[-600:])
                     msgs.append({"role": "user", "content": told})
                 if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"])):
                     self.emit(job, "cool", seconds=rest)
@@ -334,7 +338,7 @@ class Agent:
                 # the token count in fit() is an estimate; the server counts exactly. If it refuses the request as too
                 # long, budget against what it counted and ask again, instead of ending the job
                 for attempt in range(4):
-                    fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active: BACKEND.count_tokens(k, m, tools)))
+                    fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active, t=tools: BACKEND.count_tokens(k, m, t)))
                     try:
                         # the hard moments (stuck, reviewing, tests failing again) get reasoning; plain steps stay fast
                         hard = bool(job["phase"])
@@ -402,6 +406,10 @@ class Agent:
                     self.emit(job, "result", name=name, text=told)
                     msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": told})
                     continue
+                if name == "plan" and again >= PLAN_REPEATS:      # switched off, and called all the same
+                    idle += 1
+                    msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": PLAN_HELD.format(n=again + 1)})
+                    continue
                 if name not in offered:
                     msgs.append({"role": "tool", "tool_call_id": c0["id"],
                                  "content": f"ERROR: there is no such tool. The tools are: {', '.join(sorted(offered))}."})
@@ -419,7 +427,9 @@ class Agent:
                 if name in ("plan", "note"):
                     if name == "plan":
                         before = job["plan"]
-                        idle += str(args) in plans
+                        repeated = str(args) in plans
+                        idle += repeated
+                        again += repeated
                         plans.add(str(args))
                         job["plan"] = [str(x) for x in (args.get("steps") or [])][:40]
                         self.emit(job, "plan", steps=job["plan"])
@@ -436,6 +446,10 @@ class Agent:
                     job["trace"].append({"step": step, "tool": name, "args": args, "decision": "no approval needed",
                                          "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                          "tainted": job["tainted"], "output_sha256": ""})
+                    if name == "plan" and again >= PLAN_REPEATS:
+                        ack = PLAN_HELD.format(n=again + 1)
+                        tools = [t for t in every_tool if t["function"]["name"] != "plan"]
+                        self.emit(job, "stalled", text=ack)
                     msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": ack})
                     continue
                 stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -480,7 +494,7 @@ class Agent:
                     else:
                         since_edit.clear()
                         plans.clear()
-                        idle, stalled = 0, False
+                        idle, stalled, again, tools = 0, False, 0, every_tool
                 elif since_edit.get(key) == (steady := DURATION.sub("", result)):
                     # the same call, the same answer, nothing edited in between: it is going round in circles
                     repeats += 1

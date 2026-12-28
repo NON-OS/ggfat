@@ -46,6 +46,14 @@ class Stalled(ScriptedAgent):
         self.assertTrue(any("I ran `" in str(m["content"]) for m in seen[-1] if m["role"] == "user"))
         self.assertEqual(project.verdict(job)[0], "failed")
 
+    def test_the_same_plan_again_switches_the_plan_tool_off_until_a_file_changes(self):
+        # on 28 December a job designed a B-tree and then sent its plan 17 times instead of writing the code
+        job, seen = self.drive([PLAN, PLAN, PLAN, self.files(self.GOOD)[0], "DONE: x", "DONE: x"])
+        self.assertEqual(["plan" in names for names in self.offered[:5]], [True, True, True, False, True])
+        self.assertTrue(any("plan tool is off" in str(m["content"]) for m in seen[3]))
+        self.assertEqual(job["plan"], PLAN[1]["steps"])
+        self.assertEqual([e["kind"] for e in job["events"]].count("stalled"), 1)
+
     def test_a_model_that_changed_nothing_has_failed(self):
         job, _ = self.drive(itertools.cycle([PLAN]))
         self.assertEqual(self.finals(job), [])

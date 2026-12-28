@@ -44,9 +44,11 @@ class ScriptedAgent(ProjectFolder):
         self.addCleanup(nl.AGENT.jobs.pop, job["id"], None)
         self.addCleanup(lambda: (jobstore.DIR / (job["id"] + ".json")).unlink(missing_ok=True))
         seen, it = [], iter(replies)
+        self.offered = []                   # the tool names of every request
 
         def fake_stream(key, msgs, **kw):
             seen.append([dict(m) for m in msgs])
+            self.offered.append({t["function"]["name"] for t in kw["tools"]})
             r = next(it, "DONE: done")
             if isinstance(r, tuple):
                 yield "tool_calls", [{"id": f"c{len(seen)}", "name": r[0], "arguments": json.dumps(r[1])}]

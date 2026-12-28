@@ -152,6 +152,9 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. Read eve
           "Fix everything you find, run the tests and the program again, then reply DONE: with what you built, how you "
           "verified it, and what you fixed in this review.")
 
+PLAN_HELD = ("Your plan is saved and stays in view. You sent it {n} times without changing a file, so the plan tool is off "
+             "until you do. Do the first open step now: write the file with write_file or edit_file, one file at a time, "
+             "or run what has to be run.")
 STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests} Look at your plan: what is already done is "
            "done, do not plan it again. If a step is really missing, do it now with write_file or edit_file. Otherwise "
            "reply DONE: with the report now.")
