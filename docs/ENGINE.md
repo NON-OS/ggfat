@@ -194,11 +194,17 @@ The text it predicts is as good, but about one token in twelve differs from the 
 
 **Which expert to drop.** The engine scores every cached expert by its chance of being needed next, instead of llama.cpp's age rule. The answers are the same and there are fewer reads. Replaying routing recorded from two small models (OLMoE 7B and Granite 1B MoE) through the engine's own code, the cache finds 3 to 7 points more of the experts at one token per pass, and 14 to 33 points more when four drafted tokens are checked at once with a quarter of the experts cached. The gain shrinks as the cache holds more. On the 180B it changes nothing you would notice: 89.83% of experts found against 89.65%, and a speed difference of 1.7%, less than two runs of the same rule differ (M5 with 24 GB, 10 GB cache, [27 December 2026](../bench/2026-12-27/README.md#the-eviction-rule-on-the-180b)). [research/eviction](../research/eviction/README.md) has the replays and the script.
 
+## Being tried: reading ahead of the next layer
+
+**Off by default, speed not measured yet.** With `LLAMA_MOE_EARLY=4` the engine runs the next layer's router on what the current layer starts from, and reads up to four of the experts it names that are not in the cache. The next layer picks its experts as always. The ones already read are copied in, the others are read as before, and a wrong guess costs one read. The guesses land in memory of their own and never push an expert out of the cache.
+
+`ggfat speed --engine` compares 2, 4 and 8 experts read ahead with the engine as it is.
+
 ## What did not work
 
 These are not in the patch:
 
-- **Predicting the next layer's experts** and asking macOS to read them early, from co-occurrence counts and from running the next layer's router ahead. The guesses were right 5 to 28% of the time and the wasted reads slowed the real ones.
+- **Asking macOS to read the next layer's experts early** (`madvise`), guessed from co-occurrence counts and from running the next layer's router ahead. The guesses were right 5 to 28% of the time and the wasted reads slowed the real ones. A second try, with direct reads, is below.
 - **Long n-gram drafts.** On a dense model they make edits fly; here they sank an edit to 3.9 tok/s although every draft was accepted. Checking 64 drafted tokens at once touches hundreds of different experts per layer, and each miss is an SSD read. Capped at 6 they tie MTP on edits and cost prose a little. On a model bigger than memory, drafts must stay short.
 - **Turning off the CPU's busy-waiting** for the GPU, and fewer CPU threads: 15.6 and 14.8 tok/s against 16.0.
 

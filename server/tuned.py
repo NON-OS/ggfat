@@ -11,7 +11,7 @@ from config import HOME, log
 
 FILE = HOME / "tuned.json"
 SWITCHES = ("LLAMA_MOE_DIRECT_MAPS", "LLAMA_METAL_SPIN_US", "LLAMA_MOE_ALIGNED_READ", "LLAMA_MOE_FAST_READ_KB",
-            "LLAMA_MOE_ZERO_ONCE")
+            "LLAMA_MOE_ZERO_ONCE", "LLAMA_MOE_EARLY")
 
 
 def without_drafting(command: list[str]) -> list[str]:

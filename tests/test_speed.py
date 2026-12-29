@@ -80,20 +80,20 @@ class Speed(unittest.TestCase):
         self.assertEqual(len(kept["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
 
     def test_quick_ends_with_the_present_setup_again(self):
-        for asked, other in ((("--engine", "--quick"), "all four"), (("qwen38fn", "--quick"), "helper, 60% sure")):
+        for asked, other in ((("--engine", "--quick"), "early 4"), (("qwen38fn", "--quick"), "helper, 60% sure")):
             runs = []
             kept, _ = self.measured(lambda *a, runs=runs, **k: runs.append(k["switches"]) or self.rows(every=20.0), asked=asked)
             self.assertEqual((list(kept["rows"]), len(runs)), ([speed.NOW, other], 3))
             shutil.rmtree(self.home / "bench")
             if "--engine" in asked:
-                self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["all four"]})
+                self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["early 4"]})
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)
-        self.assertIn("only once", speed.doubt({speed.NOW: slow, "all four": fast}))
-        self.assertIn("from 10.3 to 20.9", speed.doubt({speed.NOW: slow + fast, "all four": fast}))
+        self.assertIn("only once", speed.doubt({speed.NOW: slow, "early 4": fast}))
+        self.assertIn("from 10.3 to 20.9", speed.doubt({speed.NOW: slow + fast, "early 4": fast}))
         self.assertEqual(speed.doubt({speed.NOW: fast + self.rows(every=20.0)}), "")
-        write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"rows": {speed.NOW: slow, "all four": fast}, "switches": speed.SWITCHES}})})
+        write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"rows": {speed.NOW: slow, "early 4": fast}, "switches": speed.SWITCHES}})})
         with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "keep") as keep, mock.patch("builtins.print") as said:
             speed.use()
         keep.assert_not_called()
@@ -103,7 +103,7 @@ class Speed(unittest.TestCase):
         speeds = iter([10.3, 22.0, 20.9, 20.8])
         kept, _ = self.measured(lambda *a, **k: self.rows(every=next(speeds)), asked=("--engine", "--quick"))
         self.assertEqual([r["tok_s"] for r in kept["rows"][speed.NOW][::len(speed.PROMPTS)]], [20.9, 20.8])
-        self.assertEqual((kept["slow_start"][0]["tok_s"], speed.doubt(kept["rows"]), speed.fastest(kept["rows"])), (10.3, "", "all four"))
+        self.assertEqual((kept["slow_start"][0]["tok_s"], speed.doubt(kept["rows"]), speed.fastest(kept["rows"])), (10.3, "", "early 4"))
 
     def test_swings_shows_the_chip_next_to_every_answer(self):
         program = self.home / "macmon"
@@ -167,16 +167,16 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
     def test_a_switch_is_used_when_it_is_faster_and_never_when_it_writes_something_else(self):
         def rows(tok_s, sha):
             return [{**r, "sha": sha} for r in self.rows(every=tok_s)]
-        measured = {speed.NOW: rows(20, "a") * 2, "direct": rows(25, "a"), "spin": rows(40, "b")}
-        self.assertEqual(speed.other_answers(measured), ["spin"])
+        measured = {speed.NOW: rows(20, "a") * 2, "early 2": rows(25, "a"), "early 8": rows(40, "b")}
+        self.assertEqual(speed.other_answers(measured), ["early 8"])
         switches = {speed.NOW: {}, **speed.SWITCHES}
         write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"commands": {}, "switches": switches, "rows": measured}})})
         with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch("builtins.print"):
             tuned.keep("qwen38fn", 1, 1, args=["--spec-type", "x"])
             speed.use()
-            self.assertEqual(speed.BACKEND.environment("qwen38fn")["LLAMA_MOE_DIRECT_MAPS"], "1")
+            self.assertEqual(speed.BACKEND.environment("qwen38fn")["LLAMA_MOE_EARLY"], "2")
             self.assertEqual(tuned.drafting("qwen38fn"), ["--spec-type", "x"])      # the drafting measured before stays
-            self.assertNotIn("LLAMA_MOE_DIRECT_MAPS", speed.BACKEND.environment("qwen4u"))
+            self.assertNotIn("LLAMA_MOE_EARLY", speed.BACKEND.environment("qwen4u"))
             write(self.home, {"tuned.json": '{"qwen38fn": {"env": {"PATH": "/evil", "LLAMA_METAL_SPIN_US": "5"}}}'})
             self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_METAL_SPIN_US": "5"})
 

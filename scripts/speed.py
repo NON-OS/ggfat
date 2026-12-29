@@ -5,7 +5,7 @@
     ggfat speed qwen38fn        only the 180B
     ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
-    ggfat speed --engine        the 180B only: the switches of its engine, one by one and together
+    ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
@@ -57,14 +57,9 @@ from sysinfo import model_server_on, other_model_servers
 
 PORT = 8899
 NOW = "as it is now"
-SWITCHES = {            # what `--engine` compares; none of them may change an answer
-    "old clearing": {"LLAMA_MOE_ZERO_ONCE": "0"},
-    "direct": {"LLAMA_MOE_DIRECT_MAPS": "1"},
-    "spin": {"LLAMA_METAL_SPIN_US": "2000"},
-    "aligned": {"LLAMA_MOE_ALIGNED_READ": "1"},
-    "small reads": {"LLAMA_MOE_FAST_READ_KB": "256", "LLAMA_MOE_ALIGNED_READ": "1"},
-    "all four": {"LLAMA_MOE_DIRECT_MAPS": "1", "LLAMA_METAL_SPIN_US": "2000", "LLAMA_MOE_ALIGNED_READ": "1", "LLAMA_MOE_FAST_READ_KB": "256"},
-}
+# What `--engine` compares: how many experts of the next layer the engine reads before that layer asks for them.
+# A wrong guess costs a read; none may change an answer
+SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (2, 4, 8)}
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
 HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
@@ -73,7 +68,7 @@ LOOK_IN = (HOME, Path.home() / "Code", Path.home() / "Downloads", Path.home() / 
 SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
 AHEAD = (3, 7)              # a fixed number of tokens guessed ahead
 SURE = (0.4, 0.6, 0.8)      # or up to 7, stopping at the first one the helper gives less than this chance
-QUICK = (NOW, "all four", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
+QUICK = (NOW, "early 4", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
 ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
 LOAD_SECONDS = 900
 COOL_SECONDS = 600
@@ -323,6 +318,8 @@ def where_time_goes(log: str) -> str:
     parts = [f"GPU at work {float(gpu[-1][1]):.0f}% of the time"]
     if fills:
         parts += [f"SSD reading {100 * float(fills[-1][2]) / span:.0f}%", f"waiting for the router {100 * float(fills[-1][1]) / span:.0f}%"]
+    if early := re.findall(r"read early: .* ([\d.]+)% of the misses", log):
+        parts.append(f"{float(early[-1]):.0f}% of the missing ones were read early")
     if hits:
         parts.append(f"{hits[-1]}% of the experts were in memory")
     return ", ".join(parts)
@@ -385,7 +382,7 @@ def main() -> None:
     everything, stopped = {}, False
     for key in keys:
         helper = None if args.engine else args.helper if args.helper and len(keys) == 1 else find_helper(key)
-        found = "comparing the engine's switches" if args.engine else f"helper: {helper or 'none found, so only the ways without one'}"
+        found = "comparing how far the engine reads ahead" if args.engine else f"helper: {helper or 'none found, so only the ways without one'}"
         print(f"\n{MODELS[key]['label']}\n  {found}", flush=True)
         ways = setups(key, helper)
         switches = {way: {**tuned.switches(key), **s} for way, s in ({NOW: {}, **SWITCHES}).items()} if args.engine else {}
@@ -410,6 +407,8 @@ def main() -> None:
                 rows = measure(key, ways[way], extra, args.tokens, log=log, switches=switches.get(way))
                 results[way] += rows
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
+                if "LLAMA_MOE_EARLY" in (switches.get(way) or {}) and log.exists() and "read early:" not in log.read_text(errors="replace"):
+                    raise SystemExit("This engine cannot read ahead yet. Build the new one with engine/build.sh, then run this again.")
                 if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):
                     whys[way] = why
                     print(f"      {why}", flush=True)
