@@ -160,7 +160,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 return self._json({"ok": True, "model": BACKEND.model})
             if path == "/api/power":
                 try:
-                    governor.set_limit(int(body.get("watts") or 0))
+                    watts = body.get("watts") or 0
+                    governor.set_limit(watts if watts == governor.COOL else int(watts))
                 except (TypeError, ValueError) as e:
                     return self._json({"error": str(e)}, 400)
                 return self._json({"watts": governor.limit()})

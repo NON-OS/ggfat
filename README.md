@@ -84,7 +84,7 @@ ggfat                     # opens http://127.0.0.1:7777
 
 **Models bigger than your memory.** The NØNOS engine patches llama.cpp to stream a mixture-of-experts model from the SSD into a cache sized to your RAM. Bring any GGUF of that kind.
 
-**Heat and battery under control.** Set a limit in watts and the model is paced by what the Mac really draws. The agent rests when macOS reports heat. On battery the model frees its memory when idle.
+**Heat and battery under control.** Set a limit in watts and the model is paced by what the Mac really draws, or choose Keep cool and it follows the heat macOS reports. The agent rests when macOS reports heat. On battery the model frees its memory when idle.
 
 **One page, no framework.** Sessions, live plan, diffs, test results, and ⌘K for everything. Four themes. Plain Python and JavaScript that you can read in an evening: no account, no telemetry, no CDN.
 

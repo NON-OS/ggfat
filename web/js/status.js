@@ -127,7 +127,7 @@ export async function torStatus() {
   $("#torIso").className = t.isolation ? "ok" : "warn";
 }
 $("#wattLimit").onchange = async (e) => {
-  const answer = await api("/api/power", { watts: Number(e.target.value) });
+  const answer = await api("/api/power", { watts: e.target.value === "cool" ? "cool" : Number(e.target.value) });
   if (answer.error) $("#powerSub").textContent = answer.error;
   poll();
 };

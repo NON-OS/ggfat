@@ -1,8 +1,10 @@
-"""Keeps the whole Mac under a power limit while a model writes, so it stays cool and the battery lasts.
+"""Keeps the whole Mac cool, or under a power limit, while a model writes.
 
 The battery controller says what the machine draws. While that is above the limit, the model's process is paused for
 part of every half second, and the part follows the reading. The answer is the same, only slower. Nothing is paused
-while the machine is under the limit, so an idle model still answers at once."""
+while the machine is under the limit, so an idle model still answers at once.
+
+With the limit set to COOL there is no number to choose: the part follows the heat that macOS itself reports."""
 from __future__ import annotations
 
 import os
@@ -19,13 +21,18 @@ MIN_WATTS, MAX_WATTS = 6, 60
 PERIOD_SECONDS = 0.5
 READ_SECONDS = 2.0
 LEAST_SHARE = 0.2             # the model always runs at least this part of the time
+COOL = "cool"
+COOLER = (1.05, 0.95, 0.8, 0.5, 0.5)      # what one reading does to the share when macOS says cool, warm, hot, critical
 MOST_CHANGE = 0.8             # one reading moves the share by at most this factor: readings lag behind the load
 
 
-def limit() -> int | None:
-    """The limit in watts for the whole machine, or None for full speed."""
+def limit() -> int | str | None:
+    """The limit in watts for the whole machine, COOL to follow its heat, or None for full speed."""
     try:
-        watts = int(LIMIT_FILE.read_text())
+        saved = LIMIT_FILE.read_text().strip()
+        if saved == COOL:
+            return COOL
+        watts = int(saved)
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as e:
@@ -34,10 +41,15 @@ def limit() -> int | None:
     return watts if MIN_WATTS <= watts <= MAX_WATTS else None
 
 
-def set_limit(watts: int | None) -> None:
+def set_limit(watts: int | str | None) -> None:
     """Saves the limit; None or 0 takes it away. ValueError when it is out of range or the machine cannot be measured."""
     if not watts:
         LIMIT_FILE.unlink(missing_ok=True)
+        return
+    if watts == COOL:
+        if power.thermal_level() is None:
+            raise ValueError("this machine does not report its heat, so it cannot be kept cool")
+        LIMIT_FILE.write_text(COOL)
         return
     if not MIN_WATTS <= watts <= MAX_WATTS:
         raise ValueError(f"a power limit is {MIN_WATTS} to {MAX_WATTS} watts")
@@ -54,12 +66,19 @@ def next_share(share: float, watts: float | None, most: int | None) -> float:
     return min(1.0, max(LEAST_SHARE, share * change))
 
 
+def cooler_share(share: float, heat: int | None) -> float:
+    """The part of the time the model may run, after macOS reported its heat (power.THERMAL_NAMES). Slowly up, quickly down."""
+    if heat is None:
+        return 1.0
+    return min(1.0, max(LEAST_SHARE, share * COOLER[min(heat, len(COOLER) - 1)]))
+
+
 class Governor:
     """Paces one process group from start() to stop()."""
 
-    def __init__(self, reader: Callable[[], dict | None] = power.read, most: Callable[[], int | None] = limit,
-                 period: float = PERIOD_SECONDS, read_every: float = READ_SECONDS) -> None:
-        self.reader, self.most, self.period, self.read_every = reader, most, period, read_every
+    def __init__(self, reader: Callable[[], dict | None] = power.read, most: Callable[[], int | str | None] = limit,
+                 heat: Callable[[], int | None] = power.thermal_level, period: float = PERIOD_SECONDS, read_every: float = READ_SECONDS) -> None:
+        self.reader, self.most, self.heat, self.period, self.read_every = reader, most, heat, period, read_every
         self.share = 1.0
         self._end = threading.Event()
         self._thread: threading.Thread | None = None
@@ -93,7 +112,8 @@ class Governor:
                 if since_read >= self.read_every:
                     since_read = 0.0
                     most = self.most()
-                    self.share = next_share(self.share, (self.reader() or {}).get("watts") if most else None, most)
+                    self.share = (cooler_share(self.share, self.heat()) if most == COOL else
+                                  next_share(self.share, (self.reader() or {}).get("watts") if most else None, most))
         except ProcessLookupError:                   # the model has ended: nothing left to pace
             self.share = 1.0
 
