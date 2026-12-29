@@ -80,35 +80,35 @@ class Speed(unittest.TestCase):
         self.assertEqual(len(kept["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
 
     def test_quick_ends_with_the_present_setup_again(self):
-        for asked, other in ((("--engine", "--quick"), "early 4"), (("qwen38fn", "--quick"), "helper, 60% sure")):
+        for asked, other in ((("--engine", "--quick"), "early 8"), (("qwen38fn", "--quick"), "helper, 60% sure")):
             runs = []
             kept, _ = self.measured(lambda *a, runs=runs, **k: runs.append(k["switches"]) or self.rows(every=20.0), asked=asked)
             self.assertEqual((list(kept["rows"]), len(runs)), ([speed.NOW, other], 3))
             shutil.rmtree(self.home / "bench")
             if "--engine" in asked:
-                self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["early 4"]})
+                self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["early 8"]})
 
     def test_record_reads_experts_early_on_top_of_the_helper_and_use_keeps_both(self):
         runs = []
 
         def measure(key, command, extra, tokens, *, log, switches):
             runs.append(("helper.gguf" in command, switches.get("LLAMA_MOE_EARLY")))
-            return self.rows(every={None: 20.0, "4": 30.0, "8": 25.0}[switches.get("LLAMA_MOE_EARLY")])
+            return self.rows(every=20.0 if len(runs) in (1, 6) else 20.0 + len(runs))
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
             kept, _ = self.measured(measure, asked=("--record",))
-            self.assertEqual(runs, [(False, None), (True, None), (True, "4"), (True, "8"), (False, None)])
-            self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, early 4")
+            self.assertEqual(runs, [(False, None), (False, "8"), (False, "12"), (True, "8"), (True, "12"), (False, None)])
+            self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, early 12")
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
-            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "4"})
+            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "12"})
             self.assertIn("helper.gguf", json.loads(tuned.FILE.read_text())["qwen38fn"]["args"])
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)
-        self.assertIn("only once", speed.doubt({speed.NOW: slow, "early 4": fast}))
-        self.assertIn("from 10.3 to 20.9", speed.doubt({speed.NOW: slow + fast, "early 4": fast}))
+        self.assertIn("only once", speed.doubt({speed.NOW: slow, "early 8": fast}))
+        self.assertIn("from 10.3 to 20.9", speed.doubt({speed.NOW: slow + fast, "early 8": fast}))
         self.assertEqual(speed.doubt({speed.NOW: fast + self.rows(every=20.0)}), "")
-        write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"rows": {speed.NOW: slow, "early 4": fast}, "switches": speed.SWITCHES}})})
+        write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"rows": {speed.NOW: slow, "early 8": fast}, "switches": speed.SWITCHES}})})
         with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "keep") as keep, mock.patch("builtins.print") as said:
             speed.use()
         keep.assert_not_called()
@@ -118,7 +118,7 @@ class Speed(unittest.TestCase):
         speeds = iter([10.3, 22.0, 20.9, 20.8])
         kept, _ = self.measured(lambda *a, **k: self.rows(every=next(speeds)), asked=("--engine", "--quick"))
         self.assertEqual([r["tok_s"] for r in kept["rows"][speed.NOW][::len(speed.PROMPTS)]], [20.9, 20.8])
-        self.assertEqual((kept["slow_start"][0]["tok_s"], speed.doubt(kept["rows"]), speed.fastest(kept["rows"])), (10.3, "", "early 4"))
+        self.assertEqual((kept["slow_start"][0]["tok_s"], speed.doubt(kept["rows"]), speed.fastest(kept["rows"])), (10.3, "", "early 8"))
 
     def test_swings_shows_the_chip_next_to_every_answer(self):
         program = self.home / "macmon"
@@ -156,7 +156,7 @@ class Speed(unittest.TestCase):
         log = """0.9 I llama_moe_cache: 480 layer fills, waiting for the router 200.0 ms, reading experts 900.0 ms, whole fill 13.9 ms (per fill 270 / 4021 / 291 us)
 0.9 I llama_moe_cache: ubatch <= 8: hits = 9, misses = 1 (0 on the CPU), hit rate = 90.00%, uploaded = 1187.87 MiB
 nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 ms per buffer"""
-        self.assertEqual(speed.where_time_goes(log), "GPU at work 50% of the time, SSD reading 45%, waiting for the router 10%, 90.00% of the experts were in memory")
+        self.assertEqual(speed.where_time_goes(log), "GPU at work 50% of the time at 10.00 ms a step, SSD reading 45%, waiting for the router 10%, 90.00% of the experts were in memory")
         self.assertEqual(speed.where_time_goes("the 35B says nothing"), "")
 
     def rows(self, **tok_s):
@@ -182,14 +182,14 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
     def test_a_switch_is_used_when_it_is_faster_and_never_when_it_writes_something_else(self):
         def rows(tok_s, sha):
             return [{**r, "sha": sha} for r in self.rows(every=tok_s)]
-        measured = {speed.NOW: rows(20, "a") * 2, "early 2": rows(25, "a"), "early 8": rows(40, "b")}
-        self.assertEqual(speed.other_answers(measured), ["early 8"])
+        measured = {speed.NOW: rows(20, "a") * 2, "early 8": rows(25, "a"), "early 12": rows(40, "b")}
+        self.assertEqual(speed.other_answers(measured), ["early 12"])
         switches = {speed.NOW: {}, **speed.SWITCHES}
         write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"commands": {}, "switches": switches, "rows": measured}})})
         with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch("builtins.print"):
             tuned.keep("qwen38fn", 1, 1, args=["--spec-type", "x"])
             speed.use()
-            self.assertEqual(speed.BACKEND.environment("qwen38fn")["LLAMA_MOE_EARLY"], "2")
+            self.assertEqual(speed.BACKEND.environment("qwen38fn")["LLAMA_MOE_EARLY"], "8")
             self.assertEqual(tuned.drafting("qwen38fn"), ["--spec-type", "x"])      # the drafting measured before stays
             self.assertNotIn("LLAMA_MOE_EARLY", speed.BACKEND.environment("qwen4u"))
             write(self.home, {"tuned.json": '{"qwen38fn": {"env": {"PATH": "/evil", "LLAMA_METAL_SPIN_US": "5"}}}'})

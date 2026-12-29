@@ -6,7 +6,7 @@
     ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
-    ggfat speed --record        the 180B with the helper that is fastest at code edits, and experts read ahead on top
+    ggfat speed --record        the 180B with experts read ahead, on its own and with the helper that is fastest at code edits
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
@@ -60,8 +60,8 @@ PORT = 8899
 NOW = "as it is now"
 # What `--engine` compares: how many experts of the next layer the engine reads before that layer asks for them.
 # A wrong guess costs a read; none may change an answer
-SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (2, 4, 8)}
-RECORD = {f"helper, 7 ahead, early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8)}      # what `--record` adds to the helper alone
+SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
+RECORD = {f"{way}early {n}": {"LLAMA_MOE_EARLY": str(n)} for way in ("", "helper, 7 ahead, ") for n in (8, 12)}      # what `--record` tries
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
 HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
@@ -70,7 +70,7 @@ LOOK_IN = (HOME, Path.home() / "Code", Path.home() / "Downloads", Path.home() / 
 SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
 AHEAD = (3, 7)              # a fixed number of tokens guessed ahead
 SURE = (0.4, 0.6, 0.8)      # or up to 7, stopping at the first one the helper gives less than this chance
-QUICK = (NOW, "early 4", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
+QUICK = (NOW, "early 8", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
 ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
 LOAD_SECONDS = 900
 COOL_SECONDS = 600
@@ -291,9 +291,12 @@ def swings(key: str, folder: Path) -> list[dict]:
 def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
     """One row per prompt. RuntimeError with the engine's last words when it does not start."""
     rows = []
-    with started(key, command, log, switches):
+    with started(key, command, log, switches), contextlib.ExitStack() as stop:
         ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, **extra}
+        watch = chip.Watch()
+        stop.callback(watch.close)
         for name, prompt in PROMPTS.items():
+            watch.take()
             heat = power.thermal_level()
             meter = power.EnergyMeter().start()
             answer = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})
@@ -306,19 +309,19 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path
                          "watts": energy.get("watts"), "charger": charger,
                          "j_per_token": None if charger else energy.get("j_per_token"),       # on the charger the reading jumps about
                          "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16],
-                         "heat_after": power.thermal_level()})
+                         "heat_after": power.thermal_level(), "chip": watch.take()})
     return rows
 
 
 def where_time_goes(log: str) -> str:
     """What the engine said when it closed: how busy the GPU was, how long the SSD read, how often an expert was in memory."""
-    gpu = re.findall(r"GPU busy [\d.]+ ms of ([\d.]+) ms \(([\d.]+)%\)", log)
+    gpu = re.findall(r"GPU busy [\d.]+ ms of ([\d.]+) ms \(([\d.]+)%\)(?:, ([\d.]+) ms per buffer)?", log)
     fills = re.findall(r"(\d+) layer fills, waiting for the router ([\d.]+) ms, reading experts ([\d.]+) ms", log)
     hits = re.findall(r"ubatch <= 8: .*hit rate = ([\d.]+)%", log)
     if not gpu or not float(gpu[-1][0]):
         return ""
     span = float(gpu[-1][0])
-    parts = [f"GPU at work {float(gpu[-1][1]):.0f}% of the time"]
+    parts = [f"GPU at work {float(gpu[-1][1]):.0f}% of the time" + (f" at {float(gpu[-1][2]):.2f} ms a step" if gpu[-1][2] else "")]
     if fills:
         parts += [f"SSD reading {100 * float(fills[-1][2]) / span:.0f}%", f"waiting for the router {100 * float(fills[-1][1]) / span:.0f}%"]
     if early := re.findall(r"read early: .* ([\d.]+)% of the misses", log):
@@ -396,7 +399,7 @@ def main() -> None:
             if not helper:
                 raise SystemExit("This needs the helper model of the 180B: give its file with --helper.")
             alone = f"helper, {max(AHEAD)} ahead"
-            ways = {NOW: ways[NOW], alone: ways[alone], **dict.fromkeys(RECORD, ways[alone])}
+            ways = {NOW: ways[NOW], **{way: ways[alone if way.startswith("helper") else NOW] for way in RECORD}}
             switches = {way: {**tuned.switches(key), **RECORD.get(way, {})} for way in ways}
         if args.quick and len(short := [way for way in ways if way in QUICK]) > 1:
             ways = {way: ways[way] for way in short}
@@ -411,12 +414,14 @@ def main() -> None:
                 stopped = True
                 break
             chat = MODELS[key].get("draft", {}).get("chat")
-            extra = {"speculative.n_max": chat} if chat and (way == NOW or args.engine) and not tuned.drafting(key) else {}       # as a chat asks for it
+            extra = {"speculative.n_max": chat} if chat and (way == NOW or args.engine or way in SWITCHES) and not tuned.drafting(key) else {}       # as a chat asks for it
             try:
                 log = folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log"
                 rows = measure(key, ways[way], extra, args.tokens, log=log, switches=switches.get(way))
                 results[way] += rows
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
+                if clocks := [f"{r['chip']['gpu MHz']:.0f}" for r in rows if (r.get("chip") or {}).get("gpu MHz")]:
+                    print(f"      GPU clock {', '.join(clocks)} MHz", flush=True)
                 if "LLAMA_MOE_EARLY" in (switches.get(way) or {}) and log.exists() and "read early:" not in log.read_text(errors="replace"):
                     raise SystemExit("This engine cannot read ahead yet. Build the new one with engine/build.sh, then run this again.")
                 if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):

@@ -196,9 +196,14 @@ The text it predicts is as good, but about one token in twelve differs from the 
 
 ## Being tried: reading ahead of the next layer
 
-**Off by default, speed not measured yet.** With `LLAMA_MOE_EARLY=4` the engine runs the next layer's router on what the current layer starts from, and reads up to four of the experts it names that are not in the cache. The next layer picks its experts as always. The ones already read are copied in, the others are read as before, and a wrong guess costs one read. The guesses land in memory of their own and never push an expert out of the cache.
+**Off by default.** With `LLAMA_MOE_EARLY=8` the engine runs the next layer's router on what the current layer starts from, and reads up to eight of the experts it names that are not in the cache. The next layer picks its experts as always. The ones already read are copied in, the others are read as before, and a wrong guess costs one read. The guesses land in memory of their own and never push an expert out of the cache.
 
-`ggfat speed --engine` compares 2, 4 and 8 experts read ahead with the engine as it is.
+On the 180B and a 24 GB M5 (29 December, one round, temperature 0) the answers were identical and the time spent waiting for the
+SSD fell from 22.0 to 10.3 seconds, with the DFlash2 helper drafting. Whether tokens come sooner is open: the same setup swung
+between 15 and 21 tok/s that morning. The [numbers](../bench/2026-12-29/README.md) are from the first version, which also asked the GPU
+for the guess in a trip of its own. That trip is gone.
+
+`ggfat speed --engine` compares 4, 8 and 12 experts read ahead with the engine as it is, and `--record` tries them with the helper too.
 
 ## What did not work
 
