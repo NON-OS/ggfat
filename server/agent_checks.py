@@ -12,11 +12,12 @@ import memory_store
 from checkpoints import Checkpoints
 from config import log, receipt
 from context import CHARS_PER_TOKEN
-from prompts import MEMORY, PROJECT_MAP, TESTS_ARE
+from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, TESTS_ARE
 from safety import fence, injection_reason, needs_approval, redact
 from tools import run_tool
 
 BRIEFING_SHARE = 10           # the briefing takes one part in this many of the context
+BRIEFING_CONTEXT = 32768      # of a longer context it takes no more than of this one: a bigger map is slower to read, not better
 MEMORY_SHARE = 3              # and memory at most one part in this many of the briefing
 MAX_TRACE_CHARS = 4000
 NO_PYTEST_HERE = re.compile(r"No module named ['\"]?pytest\b|\bpytest: (?:command )?not found")
@@ -33,16 +34,24 @@ def _screened(job: dict, text: str, emit: Emit, *, what: str, tool: str, step: i
     return safe
 
 
+def is_empty(folder: Path) -> bool:
+    """Whether a folder holds nothing but hidden files."""
+    try:
+        return all(entry.name.startswith(".") for entry in Path(folder).iterdir())
+    except OSError:
+        return False
+
+
 def briefing(job: dict, ctx: int, emit: Emit) -> str:
     """The project's map, what earlier sessions recorded, and its test command. The job starts without it on an error."""
-    room = int(ctx * CHARS_PER_TOKEN / BRIEFING_SHARE)
+    room = int(min(ctx, BRIEFING_CONTEXT) * CHARS_PER_TOKEN / BRIEFING_SHARE)
     try:
         past = "" if job.get("prior") else memory_store.as_text(job["root"], room // MEMORY_SHARE)
         code = codemap.project_map(Path(job["root"]).resolve(), job["task"], room - len(past))
     except OSError as e:
         log(f"agent starts without a project map: {e.strerror}")
         return ""
-    parts = []
+    parts = [EMPTY_FOLDER] if is_empty(job["root"]) else []
     if past:
         safe = _screened(job, past, emit, what="project memory", tool="memory", step=0)
         parts.append(MEMORY.format(memory=fence("memory", "", safe)))

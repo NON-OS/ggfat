@@ -168,6 +168,9 @@ SAME_LOOK = ("NOTE: you already made this exact call. The result is the same and
              "around a match you saw, or if you can answer, reply DONE: with the answer.")
 LOOK_HELD = ("You keep calling {name} for what you already have, so {name} is off for now. Go on with another tool: read_file the lines around "
              "the best match so far, or find_symbol with a few plain words. If you can answer, reply DONE: with the answer.")
+EMPTY_FOLDER = ("This folder is empty: there is no code here to search or read. If the task contains code, that text is the code: "
+                "work from it, and save it to a file first if you need to run or change it. If the task is about code you were not "
+                "given, do not look for it: reply DONE: and ask for the project's folder. If the task is to build something new, start.")
 NOTHING_FOUND = ("{n} searches in a row found nothing, so the names you try are not the ones used here. Do not try the same "
                  "pattern on more files. Call find_symbol with a few plain words about what the code does, or read_file the lines around a "
                  "match you already had. If you can answer now, reply DONE: with the answer.")

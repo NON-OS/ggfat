@@ -22,7 +22,7 @@ from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
-                     KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
+                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
                      OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, TESTS_PASS, TOOLS, USER_SAID,
                      calls_in_text)
@@ -40,6 +40,7 @@ HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks
 PLAN_REPEATS = 2                # the same plan sent again this often switches the plan tool off until a file changes
 EMPTY_SEARCHES = 4              # searches in a row that find nothing before GGFAT suggests another way
 LOOKING = frozenset({"search", "find_symbol", "outline", "read_file", "tree", "list_dir"})      # tools that only look
+SEARCHING = LOOKING - {"read_file"}     # in an empty folder these have nothing to look at
 SAME_LOOKS = 2                  # old looks repeated this often switch that tool off
 LOOKS_BACK = 2                  # new results from other tools that switch it on again, the first time
 STALL = 8                       # repeated calls without a file change before GGFAT steps in
@@ -527,7 +528,8 @@ class Agent:
                     job["phase"] = "stuck"      # next turn runs on the brain if one is set
                 else:
                     try:
-                        result = run_tool(name, args)
+                        bare = name in SEARCHING and agent_checks.is_empty(job["root"])
+                        result = EMPTY_FOLDER if bare else run_tool(name, args)
                     except Exception as e:
                         result = f"ERROR: {e}"
                 if result.startswith("ERROR") or (name == "web_fetch" and result[:4].strip().isdigit()):

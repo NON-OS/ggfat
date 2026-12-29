@@ -54,6 +54,14 @@ class NoCircles(unittest.TestCase):
             self.assertEqual(len(told), 1, said)
             self.assertIn("python3 -m unittest", told[0])
 
+    def test_an_empty_folder_is_not_searched(self):
+        # on 28 December a question about pasted code sent the agent round an empty folder for 13 steps
+        msgs = self.drive([("search", {"pattern": "shift"}), ("write_file", {"path": "a.py", "content": "shift = 1\n"}), ("search", {"pattern": "shift"})])
+        self.assertIn("This folder is empty", msgs[1]["content"])
+        out = [m["content"] for m in msgs if m["role"] == "tool"]
+        self.assertIn("This folder is empty", out[0])
+        self.assertIn("a.py", out[2])
+
     def test_pytest_that_works_is_left_alone(self):
         msgs = self.drive([("run", {"command": "echo 'pytest: 3 passed'"})])
         self.assertFalse(any("pytest is not installed" in m["content"] for m in msgs if m["role"] == "user"))
