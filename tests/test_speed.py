@@ -88,6 +88,21 @@ class Speed(unittest.TestCase):
             if "--engine" in asked:
                 self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["early 4"]})
 
+    def test_record_reads_experts_early_on_top_of_the_helper_and_use_keeps_both(self):
+        runs = []
+
+        def measure(key, command, extra, tokens, *, log, switches):
+            runs.append(("helper.gguf" in command, switches.get("LLAMA_MOE_EARLY")))
+            return self.rows(every={None: 20.0, "4": 30.0, "8": 25.0}[switches.get("LLAMA_MOE_EARLY")])
+        with mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
+            kept, _ = self.measured(measure, asked=("--record",))
+            self.assertEqual(runs, [(False, None), (True, None), (True, "4"), (True, "8"), (False, None)])
+            self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, early 4")
+            with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
+                speed.use()
+            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "4"})
+            self.assertIn("helper.gguf", json.loads(tuned.FILE.read_text())["qwen38fn"]["args"])
+
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)
         self.assertIn("only once", speed.doubt({speed.NOW: slow, "early 4": fast}))

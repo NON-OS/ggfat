@@ -6,6 +6,7 @@
     ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
+    ggfat speed --record        the 180B with the helper that is fastest at code edits, and experts read ahead on top
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
@@ -60,6 +61,7 @@ NOW = "as it is now"
 # What `--engine` compares: how many experts of the next layer the engine reads before that layer asks for them.
 # A wrong guess costs a read; none may change an answer
 SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (2, 4, 8)}
+RECORD = {f"helper, 7 ahead, early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8)}      # what `--record` adds to the helper alone
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
 HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
@@ -193,7 +195,8 @@ def use() -> None:
             tuned.keep(key, speed, was, env=seen["switches"][best])
         else:
             command = seen["commands"][best]
-            tuned.keep(key, speed, was, args=command[len(tuned.without_drafting(command)):])      # setups() puts the drafting last
+            env = (seen.get("env") or {}).get(best)
+            tuned.keep(key, speed, was, args=command[len(tuned.without_drafting(command)):], **({"env": env} if env else {}))  # setups() puts the drafting last
         print(f"{MODELS[key]['label']}: {best}, {was:.1f} -> {speed:.1f} tok/s from the next time it loads")
 
 
@@ -347,6 +350,7 @@ def main() -> None:
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--engine", action="store_true")
     parser.add_argument("--gpu", action="store_true")
+    parser.add_argument("--record", action="store_true")
     parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--reset", action="store_true")
@@ -358,9 +362,9 @@ def main() -> None:
         return gpu()
     if args.use:
         return use()
-    if (args.engine or args.swings) and args.models not in ([], ["qwen38fn"]):
+    if (args.engine or args.swings or args.record) and args.models not in ([], ["qwen38fn"]):
         parser.error("only qwen38fn is streamed by the engine")
-    keys = ["qwen38fn"] if args.engine or args.swings else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen38fn"] if args.engine or args.swings or args.record else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -388,12 +392,18 @@ def main() -> None:
         switches = {way: {**tuned.switches(key), **s} for way, s in ({NOW: {}, **SWITCHES}).items()} if args.engine else {}
         if args.engine:
             ways = dict.fromkeys(switches, ways[NOW])
+        if args.record:
+            if not helper:
+                raise SystemExit("This needs the helper model of the 180B: give its file with --helper.")
+            alone = f"helper, {max(AHEAD)} ahead"
+            ways = {NOW: ways[NOW], alone: ways[alone], **dict.fromkeys(RECORD, ways[alone])}
+            switches = {way: {**tuned.switches(key), **RECORD.get(way, {})} for way in ways}
         if args.quick and len(short := [way for way in ways if way in QUICK]) > 1:
             ways = {way: ways[way] for way in short}
             switches = {way: s for way, s in switches.items() if way in ways}
         results, whys = {way: [] for way in ways}, {}
-        everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys, **({"switches": switches} if args.engine else {})}
-        order = [*ways, NOW] if args.quick else [*ways, *reversed(ways)]
+        everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys, **({"switches": switches} if args.engine else {"env": switches} if args.record else {})}
+        order = [*ways, NOW] if args.quick or args.record else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
             try:
                 cool_down()
