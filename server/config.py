@@ -22,7 +22,40 @@ except ImportError:          # cryptography missing: chats then live only in the
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("NONOS_LOCAL_HOME", Path.home() / "local-ai"))
 WEB = ROOT / "web"
-MODELS = json.loads((ROOT / "server" / "models.json").read_text())
+
+
+def ram_gb() -> float:
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    except (OSError, ValueError):
+        return 0.0
+
+
+def with_context(models: dict, ram: float, asked: str = "") -> dict:
+    """The models with the context asked for in NONOS_LOCAL_CONTEXT: `long` for the longest one this computer has room for,
+    where a model has one, or a number of tokens for all of them."""
+    out = {}
+    for key, spec in models.items():
+        args, more = list(spec.get("args", [])), spec.get("long_context") or {}
+        if asked == "long" and more and ram >= more["from_ram_gb"] - 0.5:
+            args = _replaced(args, more["args"])
+        if asked.isdigit() and int(asked) >= 4096 and spec.get("kind") == "llama":
+            args = _replaced(args, ["-c", asked])
+        out[key] = {**spec, "args": args} if args else spec
+    return out
+
+
+def _replaced(args: list[str], pairs: list[str]) -> list[str]:
+    args = list(args)
+    for flag, value in zip(pairs[::2], pairs[1::2], strict=True):
+        if flag in args:
+            args[args.index(flag) + 1] = value
+        else:
+            args += [flag, value]
+    return args
+
+
+MODELS = with_context(json.loads((ROOT / "server" / "models.json").read_text()), ram_gb(), os.environ.get("NONOS_LOCAL_CONTEXT", ""))
 DEFAULT_MODEL = next(iter(MODELS))   # the first entry in models.json
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("NONOS_LOCAL_PORT", "7777"))

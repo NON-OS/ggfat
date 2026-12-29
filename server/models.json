@@ -24,7 +24,18 @@
       "draft-mtp,ngram-simple",
       "--spec-draft-n-max",
       "2"
-    ]
+    ],
+    "long_context": {
+      "from_ram_gb": 24,
+      "args": [
+        "-c",
+        "131072",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0"
+      ]
+    }
   },
   "deepseek": {
     "label": "DeepSeek 9B Uncensored",

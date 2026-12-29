@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import throwaway  # noqa: F401  first: it points the server at throwaway folders
+import config
 import context
 
 
@@ -75,3 +76,10 @@ class Fit(unittest.TestCase):
     def test_ctx_from_model_args(self):
         self.assertEqual(context.model_ctx({"args": ["-c", "8192"]}), 8192)
         self.assertEqual(context.model_ctx({"args": []}), 32768)
+
+    def test_the_long_context_needs_asking_and_room(self):
+        spec = {"m": {"kind": "llama", "args": ["-c", "32768", "--jinja"], "long_context": {"from_ram_gb": 24, "args": ["-c", "131072", "-ctk", "q8_0"]}}}
+        for ram, asked, want in ((24, "", 32768), (16, "long", 32768), (23.6, "long", 131072), (24, "65536", 65536), (24, "junk", 32768), (24, "12", 32768)):
+            got = config.with_context(spec, ram, asked)["m"]
+            self.assertEqual((context.model_ctx(got), "-ctk" in got["args"]), (want, want == 131072), (ram, asked))
+        self.assertEqual(spec["m"]["args"], ["-c", "32768", "--jinja"])
