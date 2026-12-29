@@ -32,12 +32,12 @@ def ram_gb() -> float:
 
 
 def with_context(models: dict, ram: float, asked: str = "") -> dict:
-    """The models with the context asked for in NONOS_LOCAL_CONTEXT: `long` for the longest one this computer has room for,
-    where a model has one, or a number of tokens for all of them."""
+    """The models with their long context where this computer has the memory for it. `asked` (NONOS_LOCAL_CONTEXT) is a
+    number of tokens for all of them instead."""
     out = {}
     for key, spec in models.items():
         args, more = list(spec.get("args", [])), spec.get("long_context") or {}
-        if asked == "long" and more and ram >= more["from_ram_gb"] - 0.5:
+        if more and ram >= more["from_ram_gb"] - 0.5:
             args = _replaced(args, more["args"])
         if asked.isdigit() and int(asked) >= 4096 and spec.get("kind") == "llama":
             args = _replaced(args, ["-c", asked])
