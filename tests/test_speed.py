@@ -121,6 +121,18 @@ class Speed(unittest.TestCase):
         self.assertEqual(ran, [("1024", "0", "10240"), ("1024", "3", "10240"), ("4096", "3", "6144"), ("8192", "3", "3072"), ("1024", "0", "10240")])
         self.assertEqual([line.rsplit("   ", 1)[-1] for line in speed.prompt_table(rows).splitlines()[2:]], ["the same", "DIFFERENT", "the same", "the same"])
 
+    def test_where_shows_what_the_engine_said_and_asks_for_a_new_one_when_it_said_nothing(self):
+        @contextlib.contextmanager
+        def started(key, command, log, switches):
+            log.write_text(says.pop(0))
+            self.assertEqual(switches["LLAMA_METAL_PROFILE"], "1")
+            yield
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", lambda ask: {}), mock.patch.object(speed, "cool_down", lambda: None), \
+                mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)):
+            says = ["x\nnonos_prof: 40.0% MUL_MAT_ID\n", ""]
+            for want in ("40.0% MUL_MAT_ID", "build it again"):
+                self.assertIn(want, speed.where("qwen38fn", Path("helper.gguf"), self.home))
+
     def test_record_reads_experts_early_on_top_of_the_helper_and_use_keeps_both(self):
         runs = []
 

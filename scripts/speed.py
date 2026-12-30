@@ -9,6 +9,7 @@
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
+    ggfat speed --where         which operations of the 180B the GPU spends its time on
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --use --lean    the same, and also allow leaning toward experts in memory: as good on test text, but some words differ
@@ -358,6 +359,18 @@ def prompts(key: str, folder: Path) -> list[dict]:
     return rows
 
 
+def where(key: str, helper: Path | None, folder: Path) -> str:
+    """The operations the GPU spent most time on while the model wrote one edit, leaning toward experts in memory."""
+    command = setups(key, helper)[f"helper, {max(AHEAD)} ahead" if helper else NOW]
+    log = folder / f"{key}-where.log"
+    cool_down()
+    with started(key, command, log, {**tuned.switches(key), tuned.LEAN: "0.25", "LLAMA_METAL_PROFILE": "1"}):
+        post({"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 120,
+              "messages": [{"role": "user", "content": PROMPTS["edit"]}]})
+    found = re.findall(r"nonos_prof: (.*)", log.read_text(errors="replace"))
+    return "\n".join(found) or "This engine cannot tell: build it again (engine/build.sh)."
+
+
 def prompt_table(rows: list[dict]) -> str:
     lines = [f"{'':30}{'tokens':>8}{'seconds':>9}{'tok/s':>8}   answer"]
     for r in rows:
@@ -434,6 +447,7 @@ def main() -> None:
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--prompt", action="store_true")
+    parser.add_argument("--where", action="store_true")
     parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--lean", action="store_true")
@@ -448,11 +462,11 @@ def main() -> None:
         return gpu()
     if args.use:
         return use(args.lean)
-    if (args.engine or args.swings or args.record or args.prompt) and args.models not in ([], ["qwen38fn"]):
+    if (args.engine or args.swings or args.record or args.prompt or args.where) and args.models not in ([], ["qwen38fn"]):
         parser.error("only qwen38fn is streamed by the engine")
-    if args.context and (args.engine or args.swings or args.record or args.prompt or args.models):
+    if args.context and (args.engine or args.swings or args.record or args.prompt or args.where or args.models):
         parser.error("--context compares the 35B with itself, on its own")
-    keys = ["qwen4u"] if args.context else ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen4u"] if args.context else ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.where else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -469,6 +483,11 @@ def main() -> None:
     if args.swings:
         print(f"\n{MODELS[keys[0]]['label']}: the same answer {ANSWERS} times", flush=True)
         text = chip.table(swings(keys[0], folder))
+        (folder / "table.txt").write_text(text + "\n")
+        return print(f"\n{text}\n\nKept in {folder}")
+    if args.where:
+        print(f"\n{MODELS[keys[0]]['label']}: where the GPU spends its time, slower than normal on purpose", flush=True)
+        text = where(keys[0], args.helper or find_helper(keys[0]), folder)
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     if args.prompt:
