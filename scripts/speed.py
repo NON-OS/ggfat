@@ -8,7 +8,7 @@
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, and leaning toward experts in memory
-    ggfat speed --prompt        how fast the 180B reads a prompt of about 4,000 tokens, with the SSD reading ahead and in bigger chunks
+    ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
@@ -66,8 +66,10 @@ SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 # what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` never keeps it
 RECORD = {"helper, 7 ahead, early 8": {"LLAMA_MOE_EARLY": "8"}, "helper, 7 ahead, lean 0.25": {"LLAMA_MOE_ROUTE_BIAS": "0.25"},
           **{f"helper, 7 ahead, early 8, lean {b}": {"LLAMA_MOE_EARLY": "8", "LLAMA_MOE_ROUTE_BIAS": b} for b in ("0.25", "0.5")}}
-PROMPT_CHARS = 16_000
-READING = (("as it is now", 0, 0), ("SSD reads ahead", 0, 3), ("chunks of 2048", 2048, 0), ("chunks of 2048, reads ahead", 2048, 3))
+PROMPT_CHARS = 48_000
+# way, tokens per chunk, weights read ahead, GB of expert cache. A chunk reads every expert once however long it is, so a chunk
+# eight times as long reads the SSD an eighth as often. It needs room to work in, which the expert cache can lend: it hardly helps a prompt
+READING = (("as it is now", 0, 0, 0), ("SSD reads ahead", 0, 3, 0), ("chunks of 4096, 6 GB cache", 4096, 3, 6), ("chunks of 8192, 3 GB cache", 8192, 3, 3))
 SHORT = "32k context"
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
@@ -307,15 +309,17 @@ def swings(key: str, folder: Path) -> list[dict]:
 
 def prompts(key: str, folder: Path) -> list[dict]:
     """One row per way to read the same long prompt. The present way runs first and last."""
-    text = "\n\n".join(p.read_text() for p in sorted(Path(chip.__file__).parent.glob("a*.py")))[:PROMPT_CHARS]
+    text = "\n\n".join(p.read_text() for p in sorted(Path(chip.__file__).parent.glob("*.py")))[:PROMPT_CHARS]
     ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 32,
            "messages": [{"role": "user", "content": f"{text}\n\nSay in one sentence what this code does."}]}
     rows = []
-    for n, (way, chunk, ahead) in enumerate([*READING, READING[0]], 1):
+    for n, (way, chunk, ahead, cache) in enumerate([*READING, READING[0]], 1):
         command = BACKEND.command(key)
         command[command.index("--port") + 1] = str(PORT)
         for flag in ("-ub", "-b") if chunk else ():
             command[command.index(flag) + 1] = str(chunk)
+        if cache:
+            command[command.index("--moe-cache-mib") + 1] = str(cache * 1024)
         log = folder / f"{key}-prompt-{n}.log"
         try:
             cool_down()

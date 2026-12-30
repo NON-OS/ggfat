@@ -108,7 +108,7 @@ class Speed(unittest.TestCase):
 
         @contextlib.contextmanager
         def started(key, command, log, switches):
-            ran.append((command[command.index("-ub") + 1], switches["LLAMA_MOE_PROMPT_AHEAD"]))
+            ran.append((command[command.index("-ub") + 1], switches["LLAMA_MOE_PROMPT_AHEAD"], command[command.index("--moe-cache-mib") + 1]))
             log.write_text("llama_moe_cache: read ahead for prompts: 9 weights used" if switches["LLAMA_MOE_PROMPT_AHEAD"] != "0" else "")
             yield
 
@@ -116,9 +116,9 @@ class Speed(unittest.TestCase):
             return {"timings": {"prompt_n": 4000, "prompt_ms": 50000.0, "prompt_per_second": 80.0},
                     "choices": [{"message": {"content": "other" if len(ran) == 3 else "same"}}]}
         with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", post), mock.patch.object(speed, "cool_down", lambda: None), \
-                mock.patch.object(speed.BACKEND, "command", lambda key: ["x", "--port", "1", "-ub", "1024", "-b", "1024"]), mock.patch("builtins.print"):
+                mock.patch.object(speed.BACKEND, "command", lambda key: ["x", "--port", "1", "-ub", "1024", "-b", "1024", "--moe-cache-mib", "10240"]), mock.patch("builtins.print"):
             rows = speed.prompts("qwen38fn", self.home)
-        self.assertEqual(ran, [("1024", "0"), ("1024", "3"), ("2048", "0"), ("2048", "3"), ("1024", "0")])
+        self.assertEqual(ran, [("1024", "0", "10240"), ("1024", "3", "10240"), ("4096", "3", "6144"), ("8192", "3", "3072"), ("1024", "0", "10240")])
         self.assertEqual([line.rsplit("   ", 1)[-1] for line in speed.prompt_table(rows).splitlines()[2:]], ["the same", "DIFFERENT", "the same", "the same"])
 
     def test_record_reads_experts_early_on_top_of_the_helper_and_use_keeps_both(self):
