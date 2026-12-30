@@ -190,7 +190,7 @@ Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5
 | 0.25 | 93.3% | a third fewer | 5.40 | 91.6% | **10.6 tok/s (+7%)** |
 | 0.5 | 94.6% | 46% fewer | 5.36 | 91.1% | no faster |
 
-The text it predicts is as good, but about one token in twelve differs from the unbiased model's, so it stays off unless you ask for it: start the dashboard with `LLAMA_MOE_ROUTE_BIAS=0.25` in the environment. On a cool Mac it is not measured yet.
+The text it predicts is as good, but about one token in twelve differs from the unbiased model's, so it stays off unless you ask for it: `ggfat speed --use --lean` keeps it when the last `--record` found it fastest, and `LLAMA_MOE_ROUTE_BIAS=0.25` in the environment switches it on by hand. On 30 December, with the helper model, the engine waited for the SSD 3% of the time with it and 15 to 19% without. Which one writes faster is still open: the chip slowed down during that run.
 
 **Using fewer experts: tried, not built.** On the 35B, 6 experts per token instead of 8 raised the perplexity from 3.19 to 3.45, 4 to 4.15 and 2 to 14.07. Leaving out only the experts with a small share of the weight did no better ([30 December 2026](../bench/2026-12-30/README.md)).
 

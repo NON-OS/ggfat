@@ -7,10 +7,11 @@
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
-    ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, and leaning toward experts in memory
+    ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
+    ggfat speed --use --lean    the same, and also allow leaning toward experts in memory: as good on test text, but some words differ
     ggfat speed --reset         back to the normal settings
 
 Measuring changes no settings and downloads nothing. It unloads the dashboard's model first, unless a task is running.
@@ -63,9 +64,14 @@ NOW = "as it is now"
 # What `--engine` compares: how many experts of the next layer the engine reads before that layer asks for them.
 # A wrong guess costs a read; none may change an answer
 SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
-# what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` never keeps it
-RECORD = {"helper, 7 ahead, early 8": {"LLAMA_MOE_EARLY": "8"}, "helper, 7 ahead, lean 0.25": {"LLAMA_MOE_ROUTE_BIAS": "0.25"},
-          **{f"helper, 7 ahead, early 8, lean {b}": {"LLAMA_MOE_EARLY": "8", "LLAMA_MOE_ROUTE_BIAS": b} for b in ("0.25", "0.5")}}
+# what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` keeps it only with `--lean`
+SOON = {"LLAMA_METAL_CHUNK": "32"}      # the GPU starts on a layer while the rest of it is still being written out
+RECORD = {f"{NOW}, GPU starts sooner": SOON, "helper, 7 ahead, early 8, sooner, copies": {"LLAMA_MOE_EARLY": "8", **SOON},
+          "helper, 7 ahead, lean 0.25, sooner, copies": {"LLAMA_MOE_ROUTE_BIAS": "0.25", **SOON}}
+RECORD_REST = 120             # seconds before each setup: a chip that got hot stays slow for a while after it has cooled
+# text that repeats the prompt is taken over 12 tokens at a time: with the last one that makes 13 a pass, and the 130 experts they can
+# need in one layer fit in the expert cache of a computer with 24 GB. A copy starts after 8 tokens that match
+COPIES = ["--spec-ngram-simple-size-n", "8", "--spec-ngram-simple-size-m", "12"]
 PROMPT_CHARS = 48_000
 # way, tokens per chunk, weights read ahead, GB of expert cache. A chunk reads every expert once however long it is, so a chunk
 # eight times as long reads the SSD an eighth as often. It needs room to work in, which the expert cache can lend: it hardly helps a prompt
@@ -141,6 +147,14 @@ def setups(key: str, helper: Path | None) -> dict[str, list[str]]:
     return ways
 
 
+def with_copies(command: list[str]) -> list[str]:
+    out = [*command, *COPIES]
+    kind = out.index("--spec-type") + 1
+    if "ngram-simple" not in out[kind]:
+        out[kind] += ",ngram-simple"
+    return out
+
+
 def short_context(command: list[str]) -> list[str]:
     """The same command with a 32k context stored at full precision, as computers with less memory run it."""
     out = list(command)
@@ -193,8 +207,8 @@ def doubt(results: dict[str, list[dict]]) -> str:
     return ""
 
 
-def use() -> None:
-    """Switches the fastest setup of the newest measurement on."""
+def use(lean: bool = False) -> None:
+    """Switches the fastest setup of the newest measurement on. `lean` also allows the ones that change some words of the answers."""
     kept = sorted((HOME / "bench").glob("draft-*/results.json"), reverse=True)
     if not kept:
         raise SystemExit("Nothing measured yet: run `ggfat speed` first.")
@@ -202,6 +216,8 @@ def use() -> None:
         rows = {way: r for way, r in seen["rows"].items() if way != SHORT}      # how long the context is, is not a way to draft
         if "switches" in seen:
             rows = {way: r for way, r in rows.items() if way not in other_answers(rows)}
+        # a setup with a switch that may not be kept was not measured without it
+        rows = {way: r for way, r in rows.items() if set((seen.get("env") or {}).get(way, {})) <= {*tuned.SWITCHES, *([tuned.LEAN] if lean else [])}}
         if why := doubt(rows):
             print(f"{MODELS[key]['label']}: nothing changed, {why}. Measure again")
             continue
@@ -420,15 +436,18 @@ def main() -> None:
     parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
+    parser.add_argument("--lean", action="store_true")
     parser.add_argument("--reset", action="store_true")
     args = parser.parse_args()
     if args.reset:
         tuned.reset()
         return print("Back to the normal settings from the next time a model loads.")
+    if args.lean and not args.use:
+        parser.error("--lean belongs to --use")
     if args.gpu:
         return gpu()
     if args.use:
-        return use()
+        return use(args.lean)
     if (args.engine or args.swings or args.record or args.prompt) and args.models not in ([], ["qwen38fn"]):
         parser.error("only qwen38fn is streamed by the engine")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.models):
@@ -473,6 +492,7 @@ def main() -> None:
                 raise SystemExit("This needs the helper model of the 180B: give its file with --helper.")
             alone = f"helper, {max(AHEAD)} ahead"
             ways = {NOW: ways[NOW], **{way: ways[alone if way.startswith("helper") else NOW] for way in RECORD}}
+            ways = {way: with_copies(command) if way.endswith("copies") else command for way, command in ways.items()}
             switches = {way: {**tuned.switches(key), **RECORD.get(way, {})} for way in ways}
         if args.quick and len(short := [way for way in ways if way in QUICK]) > 1:
             ways = {way: ways[way] for way in short}
@@ -482,6 +502,8 @@ def main() -> None:
         order = [*ways, NOW] if args.quick or args.record else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
             try:
+                if args.record and n > 1:
+                    time.sleep(RECORD_REST)
                 cool_down()
             except KeyboardInterrupt:
                 stopped = True
