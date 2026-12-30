@@ -205,7 +205,7 @@ SSD fell from 22.0 to 10.3 seconds, with the DFlash2 helper drafting. Whether to
 between 15 and 21 tok/s that morning. The [numbers](../bench/2026-12-29/README.md) are from the first version, which also asked the GPU
 for the guess in a trip of its own. That trip is gone.
 
-`ggfat speed --engine` compares 4, 8 and 12 experts read ahead with the engine as it is, and `--record` tries them with the helper too.
+`ggfat speed --engine` compares 4, 8 and 12 experts read ahead with the engine as it is, and `--record` tries 8 with the helper, with and without cache-aware routing.
 
 ## What did not work
 

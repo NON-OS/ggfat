@@ -6,7 +6,7 @@
     ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
-    ggfat speed --record        the 180B with experts read ahead, on its own and with the helper that is fastest at code edits
+    ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, and leaning toward experts in memory
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
@@ -61,7 +61,9 @@ NOW = "as it is now"
 # What `--engine` compares: how many experts of the next layer the engine reads before that layer asks for them.
 # A wrong guess costs a read; none may change an answer
 SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
-RECORD = {f"{way}early {n}": {"LLAMA_MOE_EARLY": str(n)} for way in ("", "helper, 7 ahead, ") for n in (8, 12)}      # what `--record` tries
+# what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` never keeps it
+RECORD = {"helper, 7 ahead, early 8": {"LLAMA_MOE_EARLY": "8"}, "helper, 7 ahead, lean 0.25": {"LLAMA_MOE_ROUTE_BIAS": "0.25"},
+          **{f"helper, 7 ahead, early 8, lean {b}": {"LLAMA_MOE_EARLY": "8", "LLAMA_MOE_ROUTE_BIAS": b} for b in ("0.25", "0.5")}}
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
 HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
@@ -309,7 +311,7 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path
                          "watts": energy.get("watts"), "charger": charger,
                          "j_per_token": None if charger else energy.get("j_per_token"),       # on the charger the reading jumps about
                          "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16],
-                         "heat_after": power.thermal_level(), "chip": watch.take()})
+                         "heat_after": power.thermal_level(), "chip": watch.take(), "answer": answer["choices"][0]["message"]["content"]})
     return rows
 
 
@@ -440,8 +442,8 @@ def main() -> None:
         if stopped:
             print(f"\nStopped after {n - 1} of {len(order)} runs. Setups that ran only once are less certain.")
         print("\n" + table(results), flush=True)
-        if args.engine and (wrong := other_answers(results)):
-            print(f"WROTE SOMETHING ELSE, so never used: {', '.join(wrong)}")
+        if (args.engine or args.record) and (wrong := other_answers(results)):
+            print(f"WROTE SOMETHING ELSE, so never used: {', '.join(wrong)}" + (" (leaning always may)" if args.record else ""))
         if stopped:
             break
     text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}\n" + "\n".join(f"{w}: {why}" for w, why in r["time"].items()) for k, r in everything.items())
