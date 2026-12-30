@@ -8,6 +8,7 @@
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, and leaning toward experts in memory
+    ggfat speed --prompt        how fast the 180B reads a prompt of about 4,000 tokens, with the SSD reading ahead and in bigger chunks
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --reset         back to the normal settings
@@ -65,6 +66,8 @@ SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 # what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` never keeps it
 RECORD = {"helper, 7 ahead, early 8": {"LLAMA_MOE_EARLY": "8"}, "helper, 7 ahead, lean 0.25": {"LLAMA_MOE_ROUTE_BIAS": "0.25"},
           **{f"helper, 7 ahead, early 8, lean {b}": {"LLAMA_MOE_EARLY": "8", "LLAMA_MOE_ROUTE_BIAS": b} for b in ("0.25", "0.5")}}
+PROMPT_CHARS = 16_000
+READING = (("as it is now", 0, 0), ("SSD reads ahead", 0, 3), ("chunks of 2048", 2048, 0), ("chunks of 2048, reads ahead", 2048, 3))
 SHORT = "32k context"
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
@@ -302,6 +305,47 @@ def swings(key: str, folder: Path) -> list[dict]:
     return rows
 
 
+def prompts(key: str, folder: Path) -> list[dict]:
+    """One row per way to read the same long prompt. The present way runs first and last."""
+    text = "\n\n".join(p.read_text() for p in sorted(Path(chip.__file__).parent.glob("a*.py")))[:PROMPT_CHARS]
+    ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 32,
+           "messages": [{"role": "user", "content": f"{text}\n\nSay in one sentence what this code does."}]}
+    rows = []
+    for n, (way, chunk, ahead) in enumerate([*READING, READING[0]], 1):
+        command = BACKEND.command(key)
+        command[command.index("--port") + 1] = str(PORT)
+        for flag in ("-ub", "-b") if chunk else ():
+            command[command.index(flag) + 1] = str(chunk)
+        log = folder / f"{key}-prompt-{n}.log"
+        try:
+            cool_down()
+            with started(key, command, log, {**tuned.switches(key), "LLAMA_MOE_PROMPT_AHEAD": str(ahead)}):
+                heat = power.thermal_level()
+                answer = post(ask)
+        except KeyboardInterrupt:
+            print("\nStopped.")
+            break
+        except RuntimeError as e:
+            print(f"  {way}: {e}", flush=True)
+            continue
+        t, said = answer["timings"], log.read_text(errors="replace")
+        rows.append({"way": way, "tokens": t["prompt_n"], "seconds": t["prompt_ms"] / 1000, "tok_s": t["prompt_per_second"], "heat": [heat, power.thermal_level()],
+                     "read_ahead": "read ahead for prompts:" in said, "answer": answer["choices"][0]["message"]["content"]})
+        print(f"  {n}/{len(READING) + 1} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
+        if ahead and not rows[-1]["read_ahead"]:
+            print("      this engine does not read ahead for prompts: build it again (engine/build.sh)", flush=True)
+        (folder / "prompt.json").write_text(json.dumps(rows, indent=1))
+    return rows
+
+
+def prompt_table(rows: list[dict]) -> str:
+    lines = [f"{'':30}{'tokens':>8}{'seconds':>9}{'tok/s':>8}   answer"]
+    for r in rows:
+        same = "" if r is rows[0] else "the same" if r["answer"] == rows[0]["answer"] else "DIFFERENT"
+        lines.append(f"{r['way']:30}{r['tokens']:8}{r['seconds']:9.1f}{r['tok_s']:8.1f}   {same}")
+    return "\n".join(lines)
+
+
 def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path, switches: dict[str, str] | None = None) -> list[dict]:
     """One row per prompt. RuntimeError with the engine's last words when it does not start."""
     rows = []
@@ -369,6 +413,7 @@ def main() -> None:
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--context", action="store_true")
+    parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--reset", action="store_true")
@@ -380,11 +425,11 @@ def main() -> None:
         return gpu()
     if args.use:
         return use()
-    if (args.engine or args.swings or args.record) and args.models not in ([], ["qwen38fn"]):
+    if (args.engine or args.swings or args.record or args.prompt) and args.models not in ([], ["qwen38fn"]):
         parser.error("only qwen38fn is streamed by the engine")
-    if args.context and (args.engine or args.swings or args.record or args.models):
+    if args.context and (args.engine or args.swings or args.record or args.prompt or args.models):
         parser.error("--context compares the 35B with itself, on its own")
-    keys = ["qwen4u"] if args.context else ["qwen38fn"] if args.engine or args.swings or args.record else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen4u"] if args.context else ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -401,6 +446,11 @@ def main() -> None:
     if args.swings:
         print(f"\n{MODELS[keys[0]]['label']}: the same answer {ANSWERS} times", flush=True)
         text = chip.table(swings(keys[0], folder))
+        (folder / "table.txt").write_text(text + "\n")
+        return print(f"\n{text}\n\nKept in {folder}")
+    if args.prompt:
+        print(f"\n{MODELS[keys[0]]['label']}: reading one long prompt", flush=True)
+        text = prompt_table(prompts(keys[0], folder))
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     everything, stopped = {}, False
