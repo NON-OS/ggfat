@@ -4,7 +4,7 @@
     ggfat speed                 both models, with whatever helpers are on the disk
     ggfat speed qwen38fn        only the 180B
     ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
-    ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
+    ggfat speed --gpu           less than a minute, no model: the ways this GPU can unpack an expert, and whether they compute right
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
@@ -70,6 +70,8 @@ SOON = {"LLAMA_METAL_CHUNK": "32"}      # the GPU starts on a layer while the re
 RECORD = {"helper, 7 ahead, early 8, sooner, copies": {"LLAMA_MOE_EARLY": "8", **SOON},
           "helper, 7 ahead, lean 0.25, sooner, copies": {tuned.LEAN: "0.25", **SOON},
           "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies": {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}}
+# how the GPU unpacks the 1 and 2-bit formats most of the 180B's experts are in. The sums are rounded in another order, so a word can differ
+IQ = {"0": "as it was", "1": "16 lanes a row, so that none idles", "2": "four weights at a time", "3": "both"}
 RECORD_REST = 120             # seconds before each setup: a chip that got hot stays slow for a while after it has cooled
 # text that repeats the prompt is taken over 12 tokens at a time: with the last one that makes 13 a pass, and the 130 experts they can
 # need in one layer fit in the expert cache of a computer with 24 GB. A copy starts after 8 tokens that match
@@ -238,19 +240,30 @@ def use(lean: bool = False) -> None:
         print(f"{MODELS[key]['label']}: {best}, {was:.1f} -> {speed:.1f} tok/s from the next time it loads")
 
 
-def gpu() -> None:
-    """Runs both ways of clearing skipped experts in turn, and checks that they compute the same."""
+def gpu(say=print) -> str:
+    """Times the ways the engine can unpack an expert, twice each and the last one first the second time. The fastest that computes right."""
     program = HOME / "engine" / "bin" / "skip_bench"
     if not program.exists():
         raise SystemExit("Build the engine first: engine/build.sh (on a Mac)")
-    sums = set()
-    for once in ("0", "1", "1", "0"):
-        done = subprocess.run([str(program)], env={**os.environ, "LLAMA_MOE_ZERO_ONCE": once}, capture_output=True, text=True, timeout=300)
-        if done.returncode:
-            raise SystemExit("The test did not run:\n" + "\n".join(done.stderr.splitlines()[-6:]))
-        print(f"\n{'new' if once == '1' else 'old'} way: {done.stdout.strip()}", flush=True)
-        sums.add(tuple(re.findall(r"checksum (\w+)", done.stdout)))
-    print("\nBoth ways compute the same." if len(sums) == 1 else "\nTHE RESULTS DIFFER: do not use this engine. Go back with llama-server.previous.")
+    took = {}
+    for way in (*IQ, *reversed(IQ)):
+        done = subprocess.run([str(program)], env={**os.environ, tuned.UNPACK: way}, capture_output=True, text=True, timeout=300)
+        ms = re.search(r"every expert, one pass +([\d.]+) ms", done.stdout)
+        if done.returncode or not ms:
+            raise SystemExit("The test did not run:\n" + "\n".join((done.stderr or done.stdout).splitlines()[-6:]))
+        if "fine" not in done.stdout:
+            say(f"{IQ[way]}: WRONG RESULTS, not used")
+            took[way] = [float("inf")]
+        else:
+            took.setdefault(way, []).append(float(ms[1]))
+    old = statistics.mean(took["0"])
+    for way, ms in took.items():
+        say(f"{IQ[way]}: {statistics.mean(ms):.1f} ms ({', '.join(f'{x:.1f}' for x in ms)}), {old / statistics.mean(ms):.2f}x")
+    best = min(took, key=lambda way: statistics.mean(took[way]))
+    if took[best] == [float("inf")]:
+        raise SystemExit("No way computes right: do not use this engine. Go back with llama-server.previous.")
+    say(f"fastest: {IQ[best]}")
+    return best
 
 
 def post(body: dict, timeout: int = 600) -> dict:
@@ -461,7 +474,8 @@ def main() -> None:
     if args.lean and not args.use:
         parser.error("--lean belongs to --use")
     if args.gpu:
-        return gpu()
+        gpu()
+        return None
     if args.use:
         return use(args.lean)
     if (args.engine or args.swings or args.record or args.prompt or args.where) and args.models not in ([], *([k] for k in STREAMED)):
@@ -514,7 +528,8 @@ def main() -> None:
             alone = f"helper, {max(AHEAD)} ahead"
             ways = {NOW: ways[NOW], **{way: ways[alone if way.startswith("helper") else NOW] for way in RECORD}}
             ways = {way: with_copies(command) if way.endswith("copies") else command for way, command in ways.items()}
-            switches = {way: {**tuned.switches(key), **RECORD.get(way, {})} for way in ways}
+            unpack = {tuned.UNPACK: gpu(lambda line: print(f"  {line}", flush=True))}
+            switches = {way: {**tuned.switches(key), **(RECORD[way] | unpack if way in RECORD else {})} for way in ways}
         if args.quick and len(short := [way for way in ways if way in QUICK]) > 1:
             ways = {way: ways[way] for way in short}
             switches = {way: s for way, s in switches.items() if way in ways}

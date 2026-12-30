@@ -314,6 +314,108 @@ index b35067724..28de1a9da 100644
          }
      });
  }
+diff --git a/ggml/src/ggml-metal/ggml-metal-device.cpp b/ggml/src/ggml-metal/ggml-metal-device.cpp
+index 7f3cb70b0..79d67f19f 100644
+--- a/ggml/src/ggml-metal/ggml-metal-device.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-device.cpp
+@@ -7,6 +7,7 @@
+ #include "ggml-impl.h"
+ 
+ #include <cassert>
++#include <cstdlib>
+ #include <memory>
+ #include <string>
+ #include <unordered_map>
+@@ -1054,6 +1055,19 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mm(ggml_meta
+     return res;
+ }
+ 
++// NØNOS: LLAMA_METAL_IQ, for the 1 and 2-bit formats that are unpacked through a grid (iq2_xxs, iq2_s, iq1_m):
++//   1  shares a row over 16 lanes instead of 32 where 32 do not divide it, so that no lane idles
++//   2  reads the grid 4 weights at a time and flips signs without a multiplication (iq2_xxs, iq2_s)
++//   3  both
++static int nonos_iq(void) {
++    static const int v = [] { const char * e = getenv("LLAMA_METAL_IQ"); return e != nullptr ? atoi(e) : 0; }();
++    return v;
++}
++
++static bool nonos_iq_lanes(int nb32) {
++    return (nonos_iq() & 1) != 0 && nb32 > 32 && nb32 % 32 != 0 && nb32 % 16 == 0;
++}
++
+ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_metal_library_t lib, const ggml_tensor * op) {
+     GGML_TENSOR_LOCALS( int32_t, ne0, op->src[0], ne);
+     GGML_TENSOR_LOCALS( int32_t, ne1, op->src[1], ne);
+@@ -1171,7 +1185,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
+                 smem = 256*8+128;
+ 
+                 const int nb32 = ne00/32;
+-                if (nb32 < 32 && (32 % nb32) == 0) {
++                if ((nb32 < 32 && (32 % nb32) == 0) || nonos_iq_lanes(nb32)) {
+                     nr0 = N_R0_IQ2_XXS_SPLIT;
+                     split = true;
+                 }
+@@ -1219,7 +1233,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
+                 nr0 = N_R0_IQ2_S;
+ 
+                 const int nb32 = ne00/32;
+-                if (nb32 < 32 && (32 % nb32) == 0) {
++                if ((nb32 < 32 && (32 % nb32) == 0) || nonos_iq_lanes(nb32)) {
+                     nr0 = N_R0_IQ2_S_SPLIT;
+                     split = true;
+                 }
+@@ -1241,7 +1255,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
+                 nr0 = N_R0_IQ1_M;
+ 
+                 const int nb32 = ne00/32;
+-                if (nb32 < 32 && (32 % nb32) == 0) {
++                if ((nb32 < 32 && (32 % nb32) == 0) || nonos_iq_lanes(nb32)) {
+                     nr0 = N_R0_IQ1_M_SPLIT;
+                     split = true;
+                 }
+@@ -1286,6 +1300,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
+         ggml_metal_cv_set_int16(cv, r2,             FC_MUL_MV + 3);
+         ggml_metal_cv_set_int16(cv, r3,             FC_MUL_MV + 4);
+         ggml_metal_cv_set_bool (cv, split,          FC_MUL_MV + 5);
++        ggml_metal_cv_set_bool (cv, (nonos_iq() & 2) != 0, FC_MUL_MV + 6);
+ 
+         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
+ 
+@@ -1483,7 +1498,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_id(ggml_m
+                 smem = 256*8+128;
+ 
+                 const int nb32 = ne00/32;
+-                if (nb32 < 32 && (32 % nb32) == 0) {
++                if ((nb32 < 32 && (32 % nb32) == 0) || nonos_iq_lanes(nb32)) {
+                     nr0 = N_R0_IQ2_XXS_SPLIT;
+                     split = true;
+                 }
+@@ -1531,7 +1546,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_id(ggml_m
+                 nr0 = N_R0_IQ2_S;
+ 
+                 const int nb32 = ne00/32;
+-                if (nb32 < 32 && (32 % nb32) == 0) {
++                if ((nb32 < 32 && (32 % nb32) == 0) || nonos_iq_lanes(nb32)) {
+                     nr0 = N_R0_IQ2_S_SPLIT;
+                     split = true;
+                 }
+@@ -1553,7 +1568,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_id(ggml_m
+                 nr0 = N_R0_IQ1_M;
+ 
+                 const int nb32 = ne00/32;
+-                if (nb32 < 32 && (32 % nb32) == 0) {
++                if ((nb32 < 32 && (32 % nb32) == 0) || nonos_iq_lanes(nb32)) {
+                     nr0 = N_R0_IQ1_M_SPLIT;
+                     split = true;
+                 }
+@@ -1594,6 +1609,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv_id(ggml_m
+         ggml_metal_cv_set_int16(cv, 1,   FC_MUL_MV + 3);
+         ggml_metal_cv_set_int16(cv, 1,   FC_MUL_MV + 4);
+         ggml_metal_cv_set_bool (cv, split, FC_MUL_MV + 5);
++        ggml_metal_cv_set_bool (cv, (nonos_iq() & 2) != 0, FC_MUL_MV + 6);
+ 
+         res = ggml_metal_library_compile_pipeline(lib, base, name, cv);
+ 
 diff --git a/ggml/src/ggml-metal/ggml-metal-impl.h b/ggml/src/ggml-metal/ggml-metal-impl.h
 index 8a5713709..289091df2 100644
 --- a/ggml/src/ggml-metal/ggml-metal-impl.h
@@ -357,10 +459,92 @@ index 8856ef254..6d7d9a462 100644
  
          if (ggml_is_quantized(op->src[0]->type)) {
 diff --git a/ggml/src/ggml-metal/kernels/mul_mv.metal b/ggml/src/ggml-metal/kernels/mul_mv.metal
-index 08873502e..48afe6e28 100644
+index 08873502e..d120f8455 100644
 --- a/ggml/src/ggml-metal/kernels/mul_mv.metal
 +++ b/ggml/src/ggml-metal/kernels/mul_mv.metal
-@@ -3463,6 +3463,10 @@ kernel void kernel_mul_mv_id(
+@@ -214,6 +214,7 @@ constant short FC_mul_mv_ne12  [[function_constant(FC_MUL_MV + 2)]];
+ constant short FC_mul_mv_r2    [[function_constant(FC_MUL_MV + 3)]];
+ constant short FC_mul_mv_r3    [[function_constant(FC_MUL_MV + 4)]];
+ constant bool  FC_mul_mv_split [[function_constant(FC_MUL_MV + 5)]];
++constant bool  FC_mul_mv_iq_fast [[function_constant(FC_MUL_MV + 6)]];
+ 
+ template<typename block_q_type, short NR0, typename args_t>
+ void mul_vec_q_n_f32_impl(
+@@ -1880,6 +1881,23 @@ kernel void kernel_mul_mv_q6_K_f32(
+ 
+ // ======================= "True" 2-bit
+ 
++// NØNOS: 8 weights of the iq2 family: magnitudes from the grid, one sign bit each. The grid is read 4 bytes at a time and a sign flips the
++// weight itself, which saves a conversion and a multiplication per weight
++template<typename grid_ptr_t>
++inline float iq2_dot8(grid_ptr_t grid, uchar signs, thread const float * y) {
++    const float4 g0 = float4(grid[0]);
++    const float4 g1 = float4(grid[1]);
++    const bool4  n0 = (uchar4(signs) & uchar4( 1,  2,  4,   8)) != uchar4(0);
++    const bool4  n1 = (uchar4(signs) & uchar4(16, 32, 64, 128)) != uchar4(0);
++    return dot(select(g0, -g0, n0), float4(y[0], y[1], y[2], y[3])) + dot(select(g1, -g1, n1), float4(y[4], y[5], y[6], y[7]));
++}
++
++// NØNOS: a row of 2560 weights is 80 groups of 32. Shared by 32 lanes, half of the lanes idle in the third round. With 16 lanes on a
++// row and two rows at a time every round is full
++inline short iq_lanes(int nb32) {
++    return nb32 < 32 ? nb32 : 16;
++}
++
+ template<int nr0, typename args_t>
+ void kernel_mul_mv_iq2_xxs_f32_impl(
+         args_t args,
+@@ -1905,7 +1923,7 @@ void kernel_mul_mv_iq2_xxs_f32_impl(
+ 
+     const int nb32 = nb * (QK_K / 32);
+ 
+-    const short ntx  = FC_mul_mv_split ? nb32 : 32;
++    const short ntx  = FC_mul_mv_split ? iq_lanes(nb32) : 32;
+     const short nrep = 32 / ntx;
+ 
+     const short ix   = tiisg % ntx;
+@@ -1959,6 +1977,10 @@ void kernel_mul_mv_iq2_xxs_f32_impl(
+             for (short l = 0; l < 4; ++l) {
+                 const threadgroup uint8_t * grid = (const threadgroup uint8_t *)(svalues + aux8[l]);
+                 const uint8_t signs = ssigns[(aux32 >> 7*l) & 127];
++                if (FC_mul_mv_iq_fast) {
++                    sum += iq2_dot8((const threadgroup uchar4 *) grid, signs, yl + 8*l);
++                    continue;
++                }
+                 for (short j = 0; j < 8; ++j) {
+                     sum += yl[8*l + j] * grid[j] * (signs & kmask_iq2xs[j] ? -1.f : 1.f);
+                 }
+@@ -2453,7 +2475,7 @@ void kernel_mul_mv_iq2_s_f32_impl(
+ 
+     const int nb32 = nb * (QK_K / 32);
+ 
+-    const short ntx  = FC_mul_mv_split ? nb32 : 32;
++    const short ntx  = FC_mul_mv_split ? iq_lanes(nb32) : 32;
+     const short nrep = 32 / ntx;
+ 
+     const short ix   = tiisg % ntx;
+@@ -2507,6 +2529,11 @@ void kernel_mul_mv_iq2_s_f32_impl(
+                 //const threadgroup uint8_t * grid2 = (const threadgroup uint8_t *)(svalues + (qs[l+2] | ((qh[0] << (4-2*l)) & 0x300)));
+                 constant uint8_t * grid1 = (constant uint8_t *)(iq2s_grid + (qs[l+0] | ((qh[0] << (8-2*l)) & 0x300)));
+                 constant uint8_t * grid2 = (constant uint8_t *)(iq2s_grid + (qs[l+2] | ((qh[0] << (4-2*l)) & 0x300)));
++                if (FC_mul_mv_iq_fast) {
++                    sum[0] += iq2_dot8((constant uchar4 *) grid1, signs[l+0], yl + 8*l);
++                    sum[1] += iq2_dot8((constant uchar4 *) grid2, signs[l+2], yl + 8*l + 16);
++                    continue;
++                }
+                 for (short j = 0; j < 8; ++j) {
+                     sum[0] += yl[8*l + j +  0] * grid1[j] * select(1, -1, signs[l+0] & kmask_iq2xs[j]);
+                     sum[1] += yl[8*l + j + 16] * grid2[j] * select(1, -1, signs[l+2] & kmask_iq2xs[j]);
+@@ -2713,7 +2740,7 @@ void kernel_mul_mv_iq1_m_f32_impl(
+ 
+     const int nb32 = nb * (QK_K / 32);
+ 
+-    const short ntx  = FC_mul_mv_split ? nb32 : 32;
++    const short ntx  = FC_mul_mv_split ? iq_lanes(nb32) : 32;
+     const short nrep = 32 / ntx;
+ 
+     const short ix   = tiisg % ntx;
+@@ -3463,6 +3490,10 @@ kernel void kernel_mul_mv_id(
      device char * dst_cur = dst + (i1*args.ne0 + i2*args.ne1*args.ne0)*sizeof(float);
  
      if (i02 == -1) {
@@ -421,7 +605,7 @@ index 8de28ed38..a71ca9aed 100644
  }
  
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
-index e14fd2a86..04144b831 100644
+index e14fd2a86..265cc80f7 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
 @@ -2475,8 +2475,32 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
@@ -440,13 +624,13 @@ index e14fd2a86..04144b831 100644
 +            const int64_t n_protect = llama_moe_cache::route_protect();
 +            if (n_protect > 0 && n_protect < n_expert_used) {
 +                // the experts the router wants most are picked as without the cache: whatever scores at least as high as the
-+                // last of them gets more than any other expert can
++                // last of them counts a million times, which no lean makes up for. A bonus added to all of them would round their order away
 +                ggml_tensor * top  = ggml_argsort_top_k(ctx0, probs, n_protect); // [n_protect, n_tokens], the best first
 +                ggml_tensor * rows = ggml_reshape_3d(ctx0, probs, 1, n_expert, n_tokens);
 +                ggml_tensor * best = ggml_get_rows(ctx0, rows, top); // [1, n_protect, n_tokens]
 +                ggml_tensor * last = ggml_view_2d(ctx0, best, 1, n_tokens, best->nb[2], (n_protect - 1)*best->nb[1]);
 +                ggml_tensor * keep = ggml_step(ctx0, ggml_sub(ctx0, probs, ggml_scale(ctx0, last, 1.0f - 1e-6f))); // [n_expert, n_tokens]
-+                selection_probs = ggml_add(ctx0, selection_probs, ggml_scale(ctx0, keep, 1e3f));
++                selection_probs = ggml_add(ctx0, selection_probs, ggml_mul(ctx0, probs, ggml_scale(ctx0, keep, 1e6f)));
 +            }
 +            cb(selection_probs, "ffn_moe_probs_cached", il);
 +        }

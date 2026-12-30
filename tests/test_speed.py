@@ -43,14 +43,22 @@ class Speed(unittest.TestCase):
             self.assertEqual(speed.find_helper("qwen38fn").name, "Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf")
             self.assertEqual(speed.find_helper("qwen4u").parent.name, "Qwen4-35B-A3B-Dflash2")
 
-    def test_a_gpu_that_computes_something_else_is_said(self):
+    def test_the_gpu_unpacks_the_fastest_way_that_computes_right(self):
         program = write(self.home, {"engine/bin/skip_bench": ""}) / "engine/bin/skip_bench"
         program.chmod(0o755)
-        for script, word in (("echo checksum abc", "compute the same"), ("echo checksum a$LLAMA_MOE_ZERO_ONCE", "DIFFER")):
-            program.write_text(f"#!/bin/sh\n{script}\n")
-            with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print") as said:
-                speed.gpu()
-            self.assertIn(word, said.call_args.args[0])
+        program.write_text("""#!/bin/sh
+case $LLAMA_METAL_IQ in 0) ms=100.0 ;; 1) ms=80.0 ;; 2) ms=90.0 ;; 3) ms=50.0 bad=WRONG ;; esac
+echo "largest error against the processor: 1.0e-08, ${bad:-fine}"
+echo "every expert, one pass   $ms ms"
+""")
+        said = []
+        with mock.patch.object(speed, "HOME", self.home):
+            self.assertEqual(speed.gpu(said.append), "1")
+            self.assertIn("1.25x", "\n".join(said))
+            self.assertIn("both: WRONG", "\n".join(said))
+            program.write_text("#!/bin/sh\necho 'every expert, one pass 1.0 ms, WRONG'\n")
+            with self.assertRaises(SystemExit):
+                speed.gpu(said.append)
 
     def test_short_names_of_helpers_in_one_folder(self):
         write(self.home, {"models/dflash2/qwen38fn-dflash2-Q8_0.gguf": "x", "models/dflash2/qwen4-dflash2-Q8_0.gguf": "x"})
@@ -63,7 +71,7 @@ class Speed(unittest.TestCase):
         with mock.patch.object(speed, "measure", measure), mock.patch.object(speed, "HOME", self.home), \
                 mock.patch.object(speed, "cool_down", cool_down), mock.patch.object(speed, "running", None), \
                 mock.patch.object(speed, "other_model_servers", lambda port: []), mock.patch.object(speed, "model_server_on", lambda port: False), \
-                mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), mock.patch.object(speed, "RECORD_REST", 0), \
+                mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), mock.patch.object(speed, "RECORD_REST", 0), mock.patch.object(speed, "gpu", lambda say: "3"), \
                 mock.patch.object(speed, "find_helper", lambda key: Path("helper.gguf")), mock.patch.object(sys, "argv", ["speed", *asked]), \
                 mock.patch("builtins.print"):
             speed.main()
@@ -147,13 +155,13 @@ class Speed(unittest.TestCase):
             self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies")      # fastest, but it wrote something else
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
-            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "8", "LLAMA_METAL_CHUNK": "32"})
+            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "8", "LLAMA_METAL_CHUNK": "32", tuned.UNPACK: "3"})
             args = json.loads(tuned.FILE.read_text())["qwen38fn"]["args"]
             self.assertIn("helper.gguf", args)
             self.assertEqual(args[-4:], speed.COPIES)               # the fastest of those that write the same
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use(lean=True)
-            self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "6.4", tuned.PROTECT: "4", "LLAMA_METAL_CHUNK": "32"})
+            self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "6.4", tuned.PROTECT: "4", "LLAMA_METAL_CHUNK": "32", tuned.UNPACK: "3"})
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)

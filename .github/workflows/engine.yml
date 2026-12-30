@@ -22,3 +22,14 @@ jobs:
         env:
           NONOS_LOCAL_HOME: ${{ runner.temp }}/ggfat
         run: engine/build.sh
+      # the GPU code is compiled when the engine starts, not when it is built
+      - name: The GPU code compiles, and computes right where it runs
+        timeout-minutes: 8
+        env:
+          NONOS_LOCAL_HOME: ${{ runner.temp }}/ggfat
+        run: |
+          for way in 0 3; do
+            LLAMA_METAL_IQ=$way "$NONOS_LOCAL_HOME/engine/bin/skip_bench" 2 0.9 iq2_s > out.txt 2>&1 || echo "it did not run to the end here"
+            tail -40 out.txt
+            if grep -E "program_source.*error|failed to (compile|initialize the Metal library)|WRONG" out.txt; then exit 1; fi
+          done
