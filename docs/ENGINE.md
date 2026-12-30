@@ -192,6 +192,8 @@ Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5
 
 The text it predicts is as good, but about one token in twelve differs from the unbiased model's, so it stays off unless you ask for it: start the dashboard with `LLAMA_MOE_ROUTE_BIAS=0.25` in the environment. On a cool Mac it is not measured yet.
 
+**Using fewer experts: tried, not built.** On the 35B, 6 experts per token instead of 8 raised the perplexity from 3.19 to 3.45, 4 to 4.15 and 2 to 14.07. Leaving out only the experts with a small share of the weight did no better ([30 December 2026](../bench/2026-12-30/README.md)).
+
 **Which expert to drop.** The engine scores every cached expert by its chance of being needed next, instead of llama.cpp's age rule. The answers are the same and there are fewer reads. Replaying routing recorded from two small models (OLMoE 7B and Granite 1B MoE) through the engine's own code, the cache finds 3 to 7 points more of the experts at one token per pass, and 14 to 33 points more when four drafted tokens are checked at once with a quarter of the experts cached. The gain shrinks as the cache holds more. On the 180B it changes nothing you would notice: 89.83% of experts found against 89.65%, and a speed difference of 1.7%, less than two runs of the same rule differ (M5 with 24 GB, 10 GB cache, [27 December 2026](../bench/2026-12-27/README.md#the-eviction-rule-on-the-180b)). [research/eviction](../research/eviction/README.md) has the replays and the script.
 
 ## Being tried: reading ahead of the next layer
