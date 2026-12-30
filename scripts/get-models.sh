@@ -45,14 +45,28 @@ fi
 # one line per file: id repo dir name bytes sha256
 lines="$("${PLAN[@]}" files "${targets[@]}")" || exit 1
 
+all="$("${PLAN[@]}" files --all)" || exit 1
+
+size() { stat -c %s "$1" 2>/dev/null || stat -f %z "$1"; }      # Linux, then Mac
+
 last=""
 while IFS=$'\t' read -r id repo dir name bytes sha; do
   dest="$HOME_DIR/$dir"
   if [ "$id" != "$last" ]; then echo "== $id  ($repo)"; last="$id"; fi
   gb=$(LC_ALL=C awk -v b="$bytes" 'BEGIN{printf "%.1f", b/1e9}')
-  if [ -f "$dest/$name" ] && [ "$(stat -f %z "$dest/$name" 2>/dev/null || stat -c %s "$dest/$name")" = "$bytes" ]; then
+  if [ -f "$dest/$name" ] && [ "$(size "$dest/$name")" = "$bytes" ]; then
     echo "   have $name ($gb GB)"; continue
   fi
+  # two versions of a model can share a file: a second name for it on the same disk costs nothing
+  while IFS=$'\t' read -r _ _ dir2 name2 bytes2 sha2; do
+    same="$HOME_DIR/$dir2/$name2"
+    if [ "$sha" != - ] && [ "$sha2" = "$sha" ] && [ "$same" != "$dest/$name" ] && [ -f "$same" ] \
+        && [ "$(size "$same")" = "$bytes" ]; then
+      echo "   have $name ($gb GB) as $name2"
+      if [ $dry = 0 ]; then mkdir -p "$(dirname "$dest/$name")"; ln -f "$same" "$dest/$name"; fi
+      continue 2
+    fi
+  done <<< "$all"
   if [ $dry = 1 ]; then
     echo "   would run: hf download $repo --include $name --local-dir $dest   ($gb GB)"; continue
   fi

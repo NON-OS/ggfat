@@ -67,8 +67,9 @@ NOW = "as it is now"
 SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 # what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` keeps it only with `--lean`
 SOON = {"LLAMA_METAL_CHUNK": "32"}      # the GPU starts on a layer while the rest of it is still being written out
-RECORD = {f"{NOW}, GPU starts sooner": SOON, "helper, 7 ahead, early 8, sooner, copies": {"LLAMA_MOE_EARLY": "8", **SOON},
-          "helper, 7 ahead, lean 0.25, sooner, copies": {"LLAMA_MOE_ROUTE_BIAS": "0.25", **SOON}}
+RECORD = {"helper, 7 ahead, early 8, sooner, copies": {"LLAMA_MOE_EARLY": "8", **SOON},
+          "helper, 7 ahead, lean 0.25, sooner, copies": {tuned.LEAN: "0.25", **SOON},
+          "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies": {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}}
 RECORD_REST = 120             # seconds before each setup: a chip that got hot stays slow for a while after it has cooled
 # text that repeats the prompt is taken over 12 tokens at a time: with the last one that makes 13 a pass, and the 130 experts they can
 # need in one layer fit in the expert cache of a computer with 24 GB. A copy starts after 8 tokens that match
@@ -79,8 +80,9 @@ PROMPT_CHARS = 48_000
 READING = (("as it is now", 0, 0, 0), ("SSD reads ahead", 0, 3, 0), ("chunks of 4096, 6 GB cache", 4096, 3, 6), ("chunks of 8192, 3 GB cache", 8192, 3, 3))
 SHORT = "32k context"
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
+STREAMED = ("qwen38fn", "qwen38q2")      # the 180B in its two formats
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
-HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
+HELPERS = {**dict.fromkeys(STREAMED, re.compile(BIG + r".*dflash", re.I)), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
 LOOK_IN = (HOME, Path.home() / "Code", Path.home() / "Downloads", Path.home() / "Desktop", Path.home() / "models",
            Path.home() / ".cache/huggingface", Path.home() / "Library/Caches/llama.cpp")
 SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
@@ -218,7 +220,7 @@ def use(lean: bool = False) -> None:
         if "switches" in seen:
             rows = {way: r for way, r in rows.items() if way not in other_answers(rows)}
         # a setup with a switch that may not be kept was not measured without it
-        rows = {way: r for way, r in rows.items() if set((seen.get("env") or {}).get(way, {})) <= {*tuned.SWITCHES, *([tuned.LEAN] if lean else [])}}
+        rows = {way: r for way, r in rows.items() if set((seen.get("env") or {}).get(way, {})) <= {*tuned.SWITCHES, *([tuned.LEAN, tuned.PROTECT] if lean else [])}}
         if why := doubt(rows):
             print(f"{MODELS[key]['label']}: nothing changed, {why}. Measure again")
             continue
@@ -462,11 +464,11 @@ def main() -> None:
         return gpu()
     if args.use:
         return use(args.lean)
-    if (args.engine or args.swings or args.record or args.prompt or args.where) and args.models not in ([], ["qwen38fn"]):
-        parser.error("only qwen38fn is streamed by the engine")
+    if (args.engine or args.swings or args.record or args.prompt or args.where) and args.models not in ([], *([k] for k in STREAMED)):
+        parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.where or args.models):
         parser.error("--context compares the 35B with itself, on its own")
-    keys = ["qwen4u"] if args.context else ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.where else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.where else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:

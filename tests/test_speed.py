@@ -143,8 +143,8 @@ class Speed(unittest.TestCase):
             return [{**r, "sha": "another"} for r in rows] if lean else rows
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
             kept, _ = self.measured(measure, asked=("--record",))
-            self.assertEqual(runs, [(False, None, None, False), (False, None, None, False), (True, "8", None, True), (True, None, "0.25", True), (False, None, None, False)])
-            self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, lean 0.25, sooner, copies")      # fastest, but it wrote something else
+            self.assertEqual(runs, [(False, None, None, False), (True, "8", None, True), (True, None, "0.25", True), (True, None, "6.4", True), (False, None, None, False)])
+            self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies")      # fastest, but it wrote something else
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
             self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "8", "LLAMA_METAL_CHUNK": "32"})
@@ -153,7 +153,7 @@ class Speed(unittest.TestCase):
             self.assertEqual(args[-4:], speed.COPIES)               # the fastest of those that write the same
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use(lean=True)
-            self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "0.25", "LLAMA_METAL_CHUNK": "32"})
+            self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "6.4", tuned.PROTECT: "4", "LLAMA_METAL_CHUNK": "32"})
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)

@@ -6,7 +6,7 @@
 
 Helpers used by scripts/setup.sh and scripts/get-models.sh:
 
-    files <id>...             repo, folder, file, bytes, sha256 per line (tab separated)
+    files <id>...|--all             repo, folder, file, bytes, sha256 per line (tab separated)
     ids [--only a,b]          the ids the plan picks, one per line
     verify <id>...            check sizes and sha256 of downloaded files
     register [--dry-run] [--default <id>] <id>...
@@ -65,7 +65,7 @@ def main(argv: list[str]) -> int:
             p = plan(detect(catalog=catalog), catalog)
             print("\n".join(c["id"] for c in p["chosen"]))
     elif cmd == "files":
-        for i in _ids_arg(rest, cat):
+        for i in cat if rest == ["--all"] else _ids_arg(rest, cat):
             m = cat[i]
             for f in m["files"]:
                 print("\t".join([m["id"], m["repo"], m["dir"], f["name"], str(f["bytes"]), f.get("sha256") or "-"]))

@@ -14,6 +14,8 @@ SWITCHES = ("LLAMA_MOE_DIRECT_MAPS", "LLAMA_METAL_SPIN_US", "LLAMA_MOE_ALIGNED_R
             "LLAMA_MOE_ZERO_ONCE", "LLAMA_MOE_EARLY", "LLAMA_METAL_CHUNK")
 LEAN = "LLAMA_MOE_ROUTE_BIAS"      # leans toward experts already in memory. It changes some words, so only the user switches it on
 
+PROTECT = "LLAMA_MOE_ROUTE_PROTECT"   # and this many of the first choices for every token are never changed
+
 
 def without_drafting(command: list[str]) -> list[str]:
     out, skip = [], False
@@ -50,7 +52,7 @@ def drafting(key: str) -> list[str] | None:
 def switches(key: str) -> dict[str, str]:
     """The measured engine switches for a model, only ones GGFAT knows."""
     env = (_all().get(key) or {}).get("env")
-    return {k: v for k, v in env.items() if k in (*SWITCHES, LEAN) and isinstance(v, str)} if isinstance(env, dict) else {}
+    return {k: v for k, v in env.items() if k in (*SWITCHES, LEAN, PROTECT) and isinstance(v, str)} if isinstance(env, dict) else {}
 
 
 def keep(key: str, tok_s: float, was: float, **what) -> None:

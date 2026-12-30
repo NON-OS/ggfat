@@ -474,6 +474,76 @@
       }
     },
     {
+      "id": "qwen38q2",
+      "family": "qwen38fn",
+      "quality": 1,
+      "label": "Qwen3.8 Flash-Next 180B Uncensored, plain 2-bit",
+      "quant": "Q2_0 (GSQ-RCO)",
+      "repo": "SC117/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-GGUF",
+      "files": [
+        {
+          "name": "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00001-of-00002.gguf",
+          "bytes": 38021379872,
+          "sha256": "1620faf21c845524cbe38dcbbaf850b8d155c2299df05d8b7bfb43b642c4647e"
+        },
+        {
+          "name": "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00002-of-00002.gguf",
+          "bytes": 28800138432,
+          "sha256": "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113"
+        },
+        {
+          "name": "mtp-Qwen3.8-Flash-Next-Q4_0.gguf",
+          "bytes": 2199652672,
+          "sha256": "70da35359338d15ef5af31f0e0e08998f2a2b3350678be1bbb1a57a376e350c3"
+        }
+      ],
+      "dir": "models/qwen38-flash-next-uncensored-q2",
+      "ram_gb": 12.0,
+      "tok_s": 16,
+      "tok_s_measured": false,
+      "context": 32768,
+      "roles": [
+        "think",
+        "big",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "engine": "nonos",
+      "file": "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00001-of-00002.gguf",
+      "moe_cache": {
+        "reserve_gb": 8,
+        "experts_gb": 33
+      },
+      "args": [
+        "--cpu-moe",
+        "--lazy-mode",
+        "on",
+        "--jinja",
+        "-c",
+        "32768",
+        "-np",
+        "1",
+        "-md",
+        "{model}/mtp-Qwen3.8-Flash-Next-Q4_0.gguf",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "6",
+        "-ub",
+        "1024",
+        "-b",
+        "1024"
+      ],
+      "note": "The same 180B with every expert in one plain 2-bit format, which a GPU unpacks without lookup tables. Shares the n-gram table and the draft model with the other version, so with that one installed only 38 GB is new. Its speed on the NØNOS engine is not measured yet.",
+      "draft": {
+        "chat": 3,
+        "agent": {
+          "n": 6,
+          "p_min": 0.7
+        }
+      }
+    },
+    {
       "id": "deepseek41",
       "family": "deepseek41",
       "quality": 1,

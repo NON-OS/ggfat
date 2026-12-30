@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -39,6 +41,24 @@ class Catalog(unittest.TestCase):
         entry = sp.registry_entry(sp.by_id(CATALOG)["qwen38fn"])
         for setting in ("args", "draft", "moe_cache", "engine", "file"):
             self.assertEqual(entry[setting], shipped[setting], setting)
+
+    def test_a_file_two_versions_share_is_downloaded_once(self):
+        shared = "IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00002-of-00002.gguf"
+        with tempfile.TemporaryDirectory() as home:
+            folder, new = (Path(home) / sp.by_id(CATALOG)[k]["dir"] for k in ("qwen38fn", "qwen38q2"))
+            (folder / shared).parent.mkdir(parents=True)
+            with open(folder / shared, "wb") as f:
+                f.truncate(28800138432)
+            hf = Path(home) / "venv/bin/hf"
+            hf.parent.mkdir(parents=True)
+            hf.write_text("#!/bin/sh\necho \"HF $4\"\n")
+            hf.chmod(0o755)
+            out = subprocess.run(["bash", str(Path(__file__).parent.parent / "scripts/get-models.sh"), "qwen38q2"], capture_output=True, text=True,
+                                 env={**os.environ, "NONOS_LOCAL_HOME": home}, check=True).stdout
+            asked = [line for line in out.splitlines() if line.startswith("HF")]
+            self.assertEqual(len(asked), 2, out)
+            self.assertNotIn("00002-of", "".join(asked))
+            self.assertTrue((folder / shared).samefile(new / shared.replace("IQ2_XS", "Q2_0")))
 
     def test_current_models_match_models_json(self):
         cat = sp.by_id(CATALOG)
