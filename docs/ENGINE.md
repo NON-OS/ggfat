@@ -192,6 +192,8 @@ Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5
 
 The text it predicts is as good, but about one token in twelve differs from the unbiased model's, so it stays off unless you ask for it: `ggfat speed --use --lean` keeps it when the last `--record` found it fastest, and `LLAMA_MOE_ROUTE_BIAS=0.25` in the environment switches it on by hand. On 30 December, with the helper model, the engine waited for the SSD 3% of the time with it and 15 to 19% without. Which one writes faster is still open: the chip slowed down during that run.
 
+**Leaning harder, with the first choices kept.** `LLAMA_MOE_ROUTE_PROTECT=4` picks the four experts the router wants most as without the cache, so that a much stronger lean only moves the weaker ones. The idea and the strength come from [splash-24gb](https://github.com/dlync/splash-24gb), which reports 29 to 30 tok/s without it and about 42 with it, on a 24 GB M5 with the Q2_0 file of this model. Its bonus of 2 on the raw score is a factor of 7.4 here: `LLAMA_MOE_ROUTE_BIAS=6.4`. Neither its speed nor what it does to the answers is measured with this engine yet. Only passes of up to 32 tokens lean, so a long prompt is read exactly.
+
 **Using fewer experts: tried, not built.** On the 35B, 6 experts per token instead of 8 raised the perplexity from 3.19 to 3.45, 4 to 4.15 and 2 to 14.07. Leaving out only the experts with a small share of the weight did no better ([30 December 2026](../bench/2026-12-30/README.md)).
 
 **Which expert to drop.** The engine scores every cached expert by its chance of being needed next, instead of llama.cpp's age rule. The answers are the same and there are fewer reads. Replaying routing recorded from two small models (OLMoE 7B and Granite 1B MoE) through the engine's own code, the cache finds 3 to 7 points more of the experts at one token per pass, and 14 to 33 points more when four drafted tokens are checked at once with a quarter of the experts cached. The gain shrinks as the cache holds more. On the 180B it changes nothing you would notice: 89.83% of experts found against 89.65%, and a speed difference of 1.7%, less than two runs of the same rule differ (M5 with 24 GB, 10 GB cache, [27 December 2026](../bench/2026-12-27/README.md#the-eviction-rule-on-the-180b)). [research/eviction](../research/eviction/README.md) has the replays and the script.
@@ -207,12 +209,20 @@ for the guess in a trip of its own. That trip is gone.
 
 `ggfat speed --engine` compares 4, 8 and 12 experts read ahead with the engine as it is, and `--record` tries 8 with the helper, with and without cache-aware routing.
 
+## Being tried: in the patch, off by default, not measured on a Mac
+
+- **`LLAMA_MOE_PROMPT_AHEAD=3`** reads the next layers' weights while the GPU computes this one, when a prompt is read in big chunks. On a 35B, the answer and the odds of the 20 likeliest words were the same with and without it.
+- **Copies of up to 12 tokens.** Text that repeats the prompt can be taken over and checked up to 16 tokens at a time, with the early reads and split-phase that shorter passes have. The text was the same on a 35B. `--record` starts the server with it.
+- **`LLAMA_METAL_CHUNK=32`** hands work to the GPU every 32 operations instead of 256, so it starts on a layer sooner.
+- **`LLAMA_METAL_PROFILE=1`** times every operation on its own and prints at exit where the GPU spent its time. Much slower: use `ggfat speed --where`.
+- **The Q2_0 file.** In the IQ2_XS file two of the three parts of every expert are in formats a GPU unpacks through lookup tables. In the Q2_0 file of the same model all three are plain 2-bit. `scripts/get-models.sh qwen38q2` gets it, then `ggfat speed qwen38q2 --record`.
+
 ## What did not work
 
 These are not in the patch:
 
 - **Asking macOS to read the next layer's experts early** (`madvise`), guessed from co-occurrence counts and from running the next layer's router ahead. The guesses were right 5 to 28% of the time and the wasted reads slowed the real ones. A second try, with direct reads, is below.
-- **Long n-gram drafts.** On a dense model they make edits fly; here they sank an edit to 3.9 tok/s although every draft was accepted. Checking 64 drafted tokens at once touches hundreds of different experts per layer, and each miss is an SSD read. Capped at 6 they tie MTP on edits and cost prose a little. On a model bigger than memory, drafts must stay short.
+- **Long n-gram drafts.** On a dense model they make edits fly; here they sank an edit to 3.9 tok/s although every draft was accepted. Checking 64 drafted tokens at once touches hundreds of different experts per layer, and each miss is an SSD read. Capped at 6 they tie MTP on edits and cost prose a little. On a model bigger than memory, drafts must stay short. That was measured when the engine still read through the page cache; copies of up to 12 tokens are being tried again.
 - **Turning off the CPU's busy-waiting** for the GPU, and fewer CPU threads: 15.6 and 14.8 tok/s against 16.0.
 
 ## Next: 223 GB
