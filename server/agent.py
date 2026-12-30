@@ -16,11 +16,12 @@ import gate
 import memory_store
 import parking
 import power
+import project_memory
 import skills
 from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
-from config import MODELS, SANDBOX, log, receipt
+from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
                      OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, SAY_WHAT_YOU_FOUND,
@@ -291,6 +292,29 @@ class Agent:
         """The 180B brain for the hard moments, the fast driver otherwise."""
         return job["brain"] if job["brain"] and job["phase"] else job["model"]
 
+    def _known_project(self, job: dict, msgs: list, tools: list) -> int:
+        """Puts what the model already read of this project before the task. How many messages that added."""
+        root, model = Path(job["root"]).resolve(), job["model"]
+        if job["net"] == "tor" or MODELS.get(model, {}).get("kind") != "llama":
+            return 0
+        known, news, marker = project_memory.recall(root, project_memory.Reader(model, BACKEND, BACKEND_PORT, msgs[0]["content"], tools))
+        if not known:
+            return 0
+        if marker and not job["tainted"]:
+            job["tainted"], job["taint_reason"] = True, f"the project contains an instruction-like phrase: {marker!r}"
+            self.emit(job, "taint", reason=job["taint_reason"], step=0, tool="memory")
+        if news:
+            msgs[-1]["content"] = f"{news}\n\n{msgs[-1]['content']}"
+        msgs[1:1] = known
+        return len(known)
+
+    def learn(self, folder: str, model: str, tell) -> int:
+        """Has `model` read a project ahead of any task. How many files it then knows."""
+        root = project_folder(folder).resolve()
+        system = AGENT_SYSTEM.format(sandbox=root, skills=skills.catalog())
+        tools = [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
+        return project_memory.learn(root, project_memory.Reader(model, BACKEND, BACKEND_PORT, system, tools), model_ctx(MODELS[model]), tell)
+
     def _run(self, job: dict, max_steps: int) -> None:
         try:
             SANDBOX.mkdir(parents=True, exist_ok=True)
@@ -307,6 +331,7 @@ class Agent:
             # with the internet off the web tool is not even offered; run_tool refuses it as well
             tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
             offered = {t["function"]["name"] for t in tools}
+            keep = 2 + self._known_project(job, msgs, tools)
             failed: dict[str, int] = {}
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
             repeats, empty, told_pytest = 0, 0, False      # empty: searches in a row without a match
@@ -381,11 +406,11 @@ class Agent:
                 # the token count in fit() is an estimate; the server counts exactly. If it refuses the request as too
                 # long, budget against what it counted and ask again, instead of ending the job
                 for attempt in range(4):
-                    fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active, t=tools: BACKEND.count_tokens(k, m, t)))
+                    fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active, t=tools: BACKEND.count_tokens(k, m, t)), keep=keep)
                     try:
                         # the hard moments (stuck, reviewing, tests failing again) get reasoning; plain steps stay fast
                         hard = bool(job["phase"])
-                        for kind, piece in BACKEND.stream(active, msgs, max_tokens=8192 if hard else 4096, temperature=0.2,
+                        for kind, piece in BACKEND.stream(active, msgs if active == job["model"] else [msgs[0], *msgs[keep - 1:]], max_tokens=8192 if hard else 4096, temperature=0.2,
                                                           stop_flag=job["stop"], tools=tools, think=hard,
                                                           purpose="agent"):
                             if kind == "tool_calls":

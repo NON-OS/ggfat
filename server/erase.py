@@ -11,6 +11,7 @@ from pathlib import Path
 
 import jobstore
 import memory_store
+import project_memory
 import project_store
 from agent import AGENT
 from chats import chat_vault
@@ -78,6 +79,7 @@ def session(jid: str, *, files: bool = False) -> None:
     project_store.forget_job(jid)
     if not shared:                                 # the undo history holds copies of the files
         shutil.rmtree(history_of(root), ignore_errors=True)
+        project_memory.forget(root)
         if files:
             shutil.rmtree(root)
 
@@ -89,7 +91,7 @@ def all_sessions() -> int:
     gone = len(AGENT.sessions())
     AGENT.jobs.clear()
     _drop_receipts(lambda r: r.get("kind") == "agent")
-    for folder in (memory_store.DIR, project_store.DIR, jobstore.DIR, HOME / "checkpoints"):
+    for folder in (memory_store.DIR, project_store.DIR, jobstore.DIR, project_memory.FOLDER, HOME / "checkpoints"):
         shutil.rmtree(folder, ignore_errors=True)
     log(f"deleted {gone} sessions")
     return gone
@@ -107,6 +109,6 @@ def kept() -> dict:
     sessions = AGENT.sessions()
     receipts = SIGNER.files() if SIGNER else []
     return {"chats": len(list((HOME / "chats").glob("*.chat"))), "chats_bytes": size(HOME / "chats"),
-            "sessions": len(sessions), "sessions_bytes": size(jobstore.DIR) + size(memory_store.DIR) + size(project_store.DIR),
+            "sessions": len(sessions), "sessions_bytes": size(jobstore.DIR) + size(memory_store.DIR) + size(project_store.DIR) + size(project_memory.FOLDER),
             "receipts": len(receipts), "receipts_bytes": sum(f.stat().st_size for f in receipts),
             "undo_bytes": size(HOME / "checkpoints")}

@@ -77,14 +77,14 @@ def _cut_message(m: dict, cut) -> bool:
     return changed
 
 
-def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200) -> int:
+def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200, keep: int = 2) -> int:
     """Shrink older tool results and calls in place until the request fits. Returns how many were shrunk.
 
     Once over the budget it shrinks down to REFIT of it, not just under it. The server reuses its
     cache for the unchanged start of the conversation, and any edit to an old message makes it
     read everything after that message again: on the 180B, 5000 tokens at 25 tok/s, over three
     minutes. Shrinking a little at every step would pay that at every step; this pays it once and
-    leaves room for several steps that only append."""
+    leaves room for several steps that only append. The first `keep` messages are never touched."""
     limit = budget = ctx - reply_room(ctx) - tools_tokens
     if tokens(msgs) <= budget:
         return 0
@@ -93,9 +93,9 @@ def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200) -> int:
     # 1. oldest results shrink to head and tail; 2. then the recent ones, not yet the newest;
     # 3. then the older ones drop to a one-line stub: the model still sees which tool ran and when;
     # 4. last, the newest result shrinks to head and tail too, rather than the request being refused
-    stages = ((msgs[2:-KEEP_LAST], shrink, budget), (msgs[2:-1], shrink, budget), (msgs[2:-1], _stub, budget),
-              (msgs[2:], shrink, limit))
-    for window, cut, goal in stages:                    # [0] system prompt, [1] the task
+    stages = ((msgs[keep:-KEEP_LAST], shrink, budget), (msgs[keep:-1], shrink, budget), (msgs[keep:-1], _stub, budget),
+              (msgs[keep:], shrink, limit))
+    for window, cut, goal in stages:                    # system prompt, what is known of the project, the task
         for m in window:
             if tokens(msgs) <= goal:
                 return shrunk

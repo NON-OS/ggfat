@@ -26,7 +26,7 @@ def folder() -> Path:
     return FOLDER
 
 
-def _ask(port: int, action: str, key: str) -> int:
+def ask(port: int, action: str, key: str) -> int:
     """How many tokens were saved or restored, 0 when the engine could not."""
     request = urllib.request.Request(f"http://{HOST}:{port}/slots/{SLOT}?action={action}",
                                      data=json.dumps({"filename": key}).encode(), headers={"content-type": "application/json"})
@@ -41,7 +41,7 @@ def _ask(port: int, action: str, key: str) -> int:
 
 def save(port: int, key: str) -> None:
     """Saves the agent's conversation in model `key`, which is about to stop."""
-    if not _ask(port, "save", key):
+    if not ask(port, "save", key):
         (FOLDER / key).unlink(missing_ok=True)
 
 
@@ -49,7 +49,7 @@ def restore(port: int, key: str) -> None:
     """Gives the conversation back to model `key` when it was saved. The file is used once."""
     file = FOLDER / key
     if file.exists():
-        if tokens := _ask(port, "restore", key):
+        if tokens := ask(port, "restore", key):
             log(f"{key} remembers {tokens} tokens of the conversation")
         file.unlink(missing_ok=True)
 

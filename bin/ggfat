@@ -5,6 +5,7 @@
 #   ggfat stop       stop the dashboard and the loaded model
 #   ggfat status     what is running, RAM, Tor
 #   ggfat fit X      can this machine run model X, and how fast at best: a Hugging Face repo or a .gguf file
+#   ggfat learn X    the 180B reads the project in folder X once and remembers it for every later task
 #   ggfat speed      compare ways to make the big models faster on this machine; "ggfat speed --help" for more
 #   ggfat test       run the safety tests
 #   ggfat browser X  open the dashboard in app X from now on (Firefox, Safari, ...); "default" resets
@@ -63,10 +64,12 @@ case "${1:-start}" in
   fit)
     shift; [ -x "$PY" ] || PY=python3
     exec "$PY" -I "$REPO/server/fit_command.py" "$@" ;;
+  learn)
+    shift; exec "$PY" -I "$REPO/server/learn_command.py" "$@" ;;
   speed)
     shift; [ -x "$PY" ] || PY=python3
     exec "$PY" -I "$REPO/scripts/speed.py" "$@" ;;
   test)
     cd "$REPO" && "$PY" -m unittest discover -s tests -v ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
