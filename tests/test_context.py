@@ -83,3 +83,10 @@ class Fit(unittest.TestCase):
             got = config.with_context(spec, ram, asked)["m"]
             self.assertEqual((context.model_ctx(got), "-ctk" in got["args"]), (want, want > 32768), (ram, asked))
         self.assertEqual(spec["m"]["args"], ["-c", "32768", "--jinja"])
+
+    def test_the_180b_gets_128k_only_when_asked_and_pays_with_its_expert_cache(self):
+        spec = {"m": {"kind": "llama", "args": ["-c", "32768"], "moe_cache": {"reserve_gb": 8, "experts_gb": 33},
+                      "long_context": {"from_ram_gb": 24, "when_asked": True, "reserve_gb": 1.2, "args": ["-c", "131072", "-ctk", "q8_0"]}}}
+        for asked, want, reserve in (("", 32768, 8), ("long", 131072, 9.2), ("32768", 32768, 8), ("65536", 65536, 9.2)):
+            got = config.with_context(spec, 24, asked)["m"]
+            self.assertEqual((context.model_ctx(got), got["moe_cache"]["reserve_gb"]), (want, reserve), asked)

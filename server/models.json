@@ -96,6 +96,19 @@
       "reserve_gb": 8,
       "experts_gb": 33
     },
+    "long_context": {
+      "from_ram_gb": 24,
+      "when_asked": true,
+      "reserve_gb": 1.2,
+      "args": [
+        "-c",
+        "131072",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0"
+      ]
+    },
     "draft": {
       "chat": 3,
       "agent": {

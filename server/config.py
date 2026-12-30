@@ -33,18 +33,21 @@ def ram_gb() -> float:
 
 def with_context(models: dict, ram: float, asked: str = "") -> dict:
     """The models with their long context where this computer has the memory for it. `asked` (NONOS_LOCAL_CONTEXT) is a
-    number of tokens for all of them instead."""
+    number of tokens for all of them instead, or `long` to include the ones that wait to be asked."""
     out = {}
     size = int(asked) if asked.isdigit() and int(asked) >= 4096 else 0
     for key, spec in models.items():
         args, more = list(spec.get("args", [])), spec.get("long_context") or {}
         # a context no longer than the usual one keeps the usual, faster way to store it
         usual = int(args[args.index("-c") + 1]) if "-c" in args else 0
-        if more and ram >= more["from_ram_gb"] - 0.5 and not 0 < size <= usual:
+        cache = {}
+        if more and ram >= more["from_ram_gb"] - 0.5 and not 0 < size <= usual and (size or asked == "long" or not more.get("when_asked")):
             args = _replaced(args, more["args"])
+            if extra := more.get("reserve_gb"):          # its memory comes out of the expert cache
+                cache = {"moe_cache": {**spec["moe_cache"], "reserve_gb": spec["moe_cache"]["reserve_gb"] + extra}}
         if size and spec.get("kind") == "llama":
             args = _replaced(args, ["-c", asked])
-        out[key] = {**spec, "args": args} if args else spec
+        out[key] = {**spec, **cache, "args": args} if args else spec
     return out
 
 

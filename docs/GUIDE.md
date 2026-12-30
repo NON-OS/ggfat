@@ -60,7 +60,9 @@ What it picks, all uncensored GGUF files from Hugging Face:
 | 36 GB | Qwen4 35B-A3B Q5_K_M (29.5 GB) | DeepSeek 9B Q6_K | 51.2 GB |
 | 48 GB and up | Qwen4 35B-A3B Q8_0 (39.4 GB) | DeepSeek 9B Q6_K | 67.6 GB |
 
-RAM figures include a 32k context. On a computer with 24 GB or more GGFAT gives the Qwen4 35B 128k, which takes about 1 GB more. It also stores the context in 8 bits, which may write slower: one run on 12 December 2026 gave 40 tok/s against 46. `NONOS_LOCAL_CONTEXT=32768` goes back, and `ggfat speed --context` compares the two on your computer. Every Qwen4 build comes in two files: the model, and an 11.5 to 21.8 GB lookup table that stays on the SSD and is read a row at a time, so it counts toward disk but not RAM.
+RAM figures include a 32k context. On a computer with 24 GB or more GGFAT gives the Qwen4 35B 128k, which takes about 1 GB more. It also stores the context in 8 bits, which may write slower: one run on 12 December 2026 gave 40 tok/s against 46. `NONOS_LOCAL_CONTEXT=32768` goes back, and `ggfat speed --context` compares the two on your computer.
+
+The 180B was trained for 262,144 tokens, and only 12 of its 48 layers keep memory per token, so 128k needs about 1.1 GB more than 32k. Start GGFAT with `NONOS_LOCAL_CONTEXT=long` to get it; the expert cache gets that much smaller. Not run yet: calculated from the memory the engine reports at 32k. Reading that much takes long: at 70 tok/s, 128k tokens need half an hour. Every Qwen4 build comes in two files: the model, and an 11.5 to 21.8 GB lookup table that stays on the SSD and is read a row at a time, so it counts toward disk but not RAM.
 
 Speeds were measured on a 24 GB Apple M5 for Qwen4 IQ2_XS (47 tok/s), DeepSeek 9B Q6_K (17 tok/s) and Qwen3.8 Flash-Next 180B on the NØNOS engine (20.9 tok/s in 300-token answers, 15 over 1000 tokens). The rest are estimates: scaled by the bytes each token reads, then by your chip's memory bandwidth. A Max or Ultra chip runs the same file two to five times faster than a base chip.
 
