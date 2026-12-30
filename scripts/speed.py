@@ -6,6 +6,7 @@
     ggfat speed --quick         three runs in all: how it is now, the most promising setup, and how it is now again
     ggfat speed --gpu           a few seconds, no model: what the engine's way of skipping experts costs this GPU
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
+    ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, and leaning toward experts in memory
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
@@ -64,6 +65,7 @@ SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 # what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` never keeps it
 RECORD = {"helper, 7 ahead, early 8": {"LLAMA_MOE_EARLY": "8"}, "helper, 7 ahead, lean 0.25": {"LLAMA_MOE_ROUTE_BIAS": "0.25"},
           **{f"helper, 7 ahead, early 8, lean {b}": {"LLAMA_MOE_EARLY": "8", "LLAMA_MOE_ROUTE_BIAS": b} for b in ("0.25", "0.5")}}
+SHORT = "32k context"
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 BIG = r"(?:flash-?next|qwen-?3\.?8|qwen38fn)"
 HELPERS = {"qwen38fn": re.compile(BIG + r".*dflash", re.I), "qwen4u": re.compile(rf"^(?!.*{BIG}).*(?:35b|qwen-?4).*dflash", re.I)}
@@ -134,6 +136,16 @@ def setups(key: str, helper: Path | None) -> dict[str, list[str]]:
     return ways
 
 
+def short_context(command: list[str]) -> list[str]:
+    """The same command with a 32k context stored at full precision, as computers with less memory run it."""
+    out = list(command)
+    for flag in ("-ctk", "-ctv"):
+        if flag in out:
+            del out[out.index(flag):out.index(flag) + 2]
+    out[out.index("-c") + 1] = "32768"
+    return out
+
+
 def other_answers(results: dict[str, list[dict]]) -> list[str]:
     """The setups that wrote something else than the present one did. For the engine's switches that is a bug."""
     said = {(r["prompt"], r.get("sha")) for r in results.get(NOW, [])}
@@ -182,7 +194,7 @@ def use() -> None:
     if not kept:
         raise SystemExit("Nothing measured yet: run `ggfat speed` first.")
     for key, seen in json.loads(kept[0].read_text()).items():
-        rows = seen["rows"]
+        rows = {way: r for way, r in seen["rows"].items() if way != SHORT}      # how long the context is, is not a way to draft
         if "switches" in seen:
             rows = {way: r for way, r in rows.items() if way not in other_answers(rows)}
         if why := doubt(rows):
@@ -356,6 +368,7 @@ def main() -> None:
     parser.add_argument("--engine", action="store_true")
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--context", action="store_true")
     parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--reset", action="store_true")
@@ -369,7 +382,9 @@ def main() -> None:
         return use()
     if (args.engine or args.swings or args.record) and args.models not in ([], ["qwen38fn"]):
         parser.error("only qwen38fn is streamed by the engine")
-    keys = ["qwen38fn"] if args.engine or args.swings or args.record else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    if args.context and (args.engine or args.swings or args.record or args.models):
+        parser.error("--context compares the 35B with itself, on its own")
+    keys = ["qwen4u"] if args.context else ["qwen38fn"] if args.engine or args.swings or args.record else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -397,6 +412,8 @@ def main() -> None:
         switches = {way: {**tuned.switches(key), **s} for way, s in ({NOW: {}, **SWITCHES}).items()} if args.engine else {}
         if args.engine:
             ways = dict.fromkeys(switches, ways[NOW])
+        if args.context:
+            ways = {NOW: ways[NOW], SHORT: short_context(ways[NOW])}
         if args.record:
             if not helper:
                 raise SystemExit("This needs the helper model of the 180B: give its file with --helper.")

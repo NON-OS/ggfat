@@ -67,7 +67,7 @@ class Speed(unittest.TestCase):
                 mock.patch.object(speed, "find_helper", lambda key: Path("helper.gguf")), mock.patch.object(sys, "argv", ["speed", *asked]), \
                 mock.patch("builtins.print"):
             speed.main()
-        return json.loads(next(self.home.rglob("results.json")).read_text())["qwen38fn"], next(self.home.rglob("table.txt")).read_text()
+        return json.loads(next(self.home.rglob("results.json")).read_text()).get("qwen38fn"), next(self.home.rglob("table.txt")).read_text()
 
     def test_a_setup_the_engine_refuses_is_said_and_the_others_run(self):
         def measure(key, command, extra, tokens, *, log, switches):
@@ -87,6 +87,21 @@ class Speed(unittest.TestCase):
             shutil.rmtree(self.home / "bench")
             if "--engine" in asked:
                 self.assertEqual(runs[1], {**runs[0], **speed.SWITCHES["early 8"]})
+
+    def test_context_compares_with_32k_at_full_precision_and_use_leaves_it_alone(self):
+        long = [*NOW, "-c", "131072", "-ctk", "q8_0", "-ctv", "q8_0"] if "-c" not in NOW else [*NOW, "-ctk", "q8_0", "-ctv", "q8_0"]
+        commands = []
+
+        def measure(key, command, extra, tokens, *, log, switches):
+            commands.append((key, command))
+            return self.rows(every=40.0 if "-ctk" not in command else 20.0)
+        with mock.patch.dict(globals(), NOW=long), mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
+            self.measured(measure, asked=("--context",))
+            self.assertEqual([("-ctk" in c, k) for k, c in commands], [(True, "qwen4u"), (False, "qwen4u"), (False, "qwen4u"), (True, "qwen4u")])
+            self.assertEqual(commands[1][1][commands[1][1].index("-c") + 1], "32768")
+            with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
+                speed.use()
+            self.assertFalse(tuned.FILE.exists())
 
     def test_record_reads_experts_early_on_top_of_the_helper_and_use_keeps_both(self):
         runs = []

@@ -79,7 +79,7 @@ class Fit(unittest.TestCase):
 
     def test_a_computer_with_room_gets_the_long_context(self):
         spec = {"m": {"kind": "llama", "args": ["-c", "32768", "--jinja"], "long_context": {"from_ram_gb": 24, "args": ["-c", "131072", "-ctk", "q8_0"]}}}
-        for ram, asked, want in ((16, "", 32768), (23.6, "", 131072), (24, "32768", 32768), (16, "junk", 32768), (24, "12", 131072)):
+        for ram, asked, want in ((16, "", 32768), (23.6, "", 131072), (24, "32768", 32768), (24, "65536", 65536), (16, "junk", 32768), (24, "12", 131072)):
             got = config.with_context(spec, ram, asked)["m"]
-            self.assertEqual((context.model_ctx(got), "-ctk" in got["args"]), (want, ram > 20), (ram, asked))
+            self.assertEqual((context.model_ctx(got), "-ctk" in got["args"]), (want, want > 32768), (ram, asked))
         self.assertEqual(spec["m"]["args"], ["-c", "32768", "--jinja"])
