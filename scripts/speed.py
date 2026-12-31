@@ -12,6 +12,7 @@
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
+    ggfat speed --where qwen4u  the same for the 35B
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --hot           the 180B as a day of work finds it: a warm computer and a page of text to read first, with ways to spend less power
     ggfat speed --use           run with the fastest setup of the last measurement from now on
@@ -310,9 +311,9 @@ def cool_down() -> None:
 def started(key: str, command: list[str], log: Path, switches: dict[str, str] | None = None):
     """The engine, loaded and warm, for as long as the block runs. RuntimeError with its last words when it does not start."""
     with log.open("w") as out:
-        streams = "--moe-cache-mib" in command          # only this engine knows where its time goes
+        streams = "--moe-cache-mib" in command
         server = subprocess.Popen([*command, "-lv", "4"] if streams else command, stdout=out, stderr=out,
-                                  env={**BACKEND.environment(key), **({"LLAMA_GPU_TIMING": "1"} if streams else {}), **(switches or {})})
+                                  env={**BACKEND.environment(key), "LLAMA_GPU_TIMING": "1", **(switches or {})})
         try:
             until = time.time() + LOAD_SECONDS
             while True:
@@ -501,11 +502,15 @@ def prompts(key: str, folder: Path) -> list[dict]:
 
 
 def where(key: str, helper: Path | None, folder: Path) -> str:
-    """The operations the GPU spent most time on while the model wrote one edit, leaning toward experts in memory."""
-    command = setups(key, helper)[f"helper, {max(AHEAD)} ahead" if helper else NOW]
+    """The operations the GPU spent most time on while the model wrote one edit. The 180B leans toward experts in memory; a model
+    that is whole in memory has nothing to lean toward and runs as it does now, but on our engine, the only one that can tell."""
+    streamed = key in STREAMED
+    command = setups(key, helper)[f"helper, {max(AHEAD)} ahead" if helper and streamed else NOW]
+    if not streamed:
+        command = [engine.engine_binary({"engine": "nonos"}), *command[1:]]
     log = folder / f"{key}-where.log"
     cool_down()
-    with started(key, command, log, {**tuned.switches(key), tuned.LEAN: "0.25", "LLAMA_METAL_PROFILE": "1"}):
+    with started(key, command, log, {**tuned.switches(key), **({tuned.LEAN: "0.25"} if streamed else {}), "LLAMA_METAL_PROFILE": "1"}):
         post({"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 120,
               "messages": [{"role": "user", "content": PROMPTS["edit"]}]})
     found = re.findall(r"nonos_prof: (.*)", log.read_text(errors="replace"))
@@ -608,7 +613,7 @@ def main() -> None:
         return None
     if args.use:
         return use(args.lean)
-    if args.record and args.models == ["qwen4u"]:
+    if (args.record or args.where) and args.models == ["qwen4u"]:
         pass
     elif (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot) and args.models not in ([], *([k] for k in STREAMED)):
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")

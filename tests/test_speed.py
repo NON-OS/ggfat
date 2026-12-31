@@ -199,6 +199,19 @@ echo "every expert, one pass   $ms ms"
             for want in ("40.0% MUL_MAT_ID", "build it again"):
                 self.assertIn(want, speed.where("qwen38fn", Path("helper.gguf"), self.home))
 
+    def test_where_runs_the_35b_as_it_is_on_our_engine(self):
+        seen = []
+
+        @contextlib.contextmanager
+        def started(key, command, log, switches):
+            seen.append((command[0], "helper.gguf" in command, tuned.LEAN in switches))
+            log.write_text("nonos_prof: 40.0% MUL_MAT_ID\n")
+            yield
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", lambda ask: {}), mock.patch.object(speed, "cool_down", lambda: None), \
+                mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), mock.patch.object(speed.engine, "engine_binary", lambda spec: "ours"):
+            self.assertIn("40.0%", speed.where("qwen4u", Path("helper.gguf"), self.home))
+        self.assertEqual(seen, [("ours", False, False)])
+
     def test_record_leans_and_use_keeps_that_only_when_asked(self):
         runs = []
 
