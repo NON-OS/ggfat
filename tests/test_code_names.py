@@ -100,6 +100,23 @@ class AfterAnEdit(ScriptedAgent):
         self.assertIn("they pass", self.results(job)[1])
         self.assertEqual([e["verdict"] for e in job["events"] if e["kind"] == "gate"], ["pass"])
 
+    def test_changes_that_bring_nothing_are_stopped(self):
+        # on 31 December the 180B rewrote one wrong test for 25 minutes
+        write(self.dir, {"calc.py": self.GOOD})
+        wrong = [("write_file", {"path": "tests/test_calc.py", "content": self.TEST.replace("4)", f"{n})")}) for n in range(5, 13)]
+        job, _ = self.drive([*wrong, ("write_file", {"path": "tests/test_calc.py", "content": self.TEST})])
+        told = self.results(job)
+        self.assertEqual([n for n, text in enumerate(told) if "Stop editing for a moment" in text], [3])
+        self.assertEqual([n for n, text in enumerate(told) if "delete that test" in text], [6])
+        self.assertIn("test_add", told[3].split("Failing:")[1])
+        self.assertIn("they pass", told[8])
+
+    def test_fewer_failures_each_time_is_no_standstill(self):
+        body = "import unittest, calc\nclass T(unittest.TestCase):\n" + "".join(f"    def test_{n}(self): self.assertIn({n}, calc.HAS)\n" for n in range(6))
+        write(self.dir, {"calc.py": "HAS = []\n", "tests/test_calc.py": body})
+        job, _ = self.drive([("write_file", {"path": "calc.py", "content": f"HAS = {list(range(n))}\n"}) for n in range(1, 6)])
+        self.assertFalse(any("Stop editing" in text for text in self.results(job)))
+
     def test_tests_that_passed_are_not_run_for_ever(self):
         write(self.dir, {"calc.py": self.GOOD, "tests/test_calc.py": self.TEST})
         check = "python3 -m unittest discover -s tests"

@@ -29,6 +29,11 @@ class Gate(ProjectFolder):
         write(self.dir, {"other/tests/test_a.py": ""})
         self.assertIsNone(gate.check_command(self.dir))
 
+    def test_names_of_failing_tests(self):
+        said = ("FAIL: test_a (tests.test_x.T.test_a)\nERROR: test_b (x)\nFAILED tests/test_x.py::T::test_c - AssertionError\n"
+                "test core::d ... FAILED\n    --- FAIL: TestE (0.00s)\ntest_f ... ok\n")
+        self.assertEqual(gate.broken_tests(said), {"test_a", "test_b", "T::test_c", "core::d", "TestE"})
+
     def test_all_passed(self):
         for text, want in (("exit 0\nRan 3 tests in 0.1s\n\nOK", True), ("exit 0\n3 passed in 0.1s", True), ("exit 0\nok", False), ("exit 1\n3 passed", False),
                            ("exit 0\nRan 3 tests in 0.1s\n\nFAILED (errors=1)", False), ("exit 0\n1 failed, 3 passed", False), ("exit 0\nRan 0 tests", False)):

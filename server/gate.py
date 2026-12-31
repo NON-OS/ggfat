@@ -16,6 +16,7 @@ NO_TESTS_FOUND = "5"            # pytest and unittest
 MAX_FOLDERS = 200               # a folder with more than this in it is not searched for the project
 RAN_NONE = re.compile(r"^(?:Ran 0 tests|.*no tests ran)", re.M | re.I)
 TESTS_RAN = re.compile(r"^(?:Ran [1-9]\d* tests?\b|.*\b\d+ passed\b|test result: ok)", re.M)
+BROKEN = re.compile(r"^(?:FAIL|ERROR): (\w+)|^(?:FAILED|ERROR) \S*?::(\S+)|^test (\S+) \.\.\. FAILED|^\s*--- FAIL: (\S+)", re.M)
 TESTS_BROKE = re.compile(r"\b(?:FAILED|FAIL|ERROR|Traceback|[1-9]\d* (?:failed|errors?))\b")
 
 
@@ -69,6 +70,11 @@ def outcome(result: str) -> str:
     if m[1] == "0":
         return "none" if re.search(r"Ran 0 tests", result) else "pass"
     return "fail"
+
+
+def broken_tests(result: str) -> frozenset[str]:
+    """The names of the tests that failed, as unittest, pytest, cargo and go print them."""
+    return frozenset(name for found in BROKEN.findall(result) for name in found if name)
 
 
 def all_passed(result: str) -> bool:

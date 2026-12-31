@@ -15,7 +15,7 @@ import memory_store
 from checkpoints import Checkpoints
 from config import log, receipt
 from context import CHARS_PER_TOKEN
-from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_RAN, TESTS_SAME
+from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_RAN, TESTS_SAME, TESTS_STUCK, TESTS_STUCK_AGAIN
 from safety import fence, injection_reason, needs_approval, redact
 from tools import run_env, run_tool
 
@@ -26,6 +26,7 @@ MAX_TRACE_CHARS = 4000
 QUICK_SECONDS = 15            # tests that take longer run when the model asks for them and at the end, not after each edit
 SHOWN_CHARS = 2000            # of a failing run after an edit: the end, where the errors are
 CODE = frozenset({".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".go", ".c", ".h", ".cc", ".cpp", ".hpp", ".lean"})
+STUCK_TRIES = 3                # changes in a row that did not bring the number of failing tests down
 TIMES = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")
 NO_PYTEST_HERE = re.compile(r"No module named ['\"]?pytest\b|\bpytest: (?:command )?not found")
 
@@ -124,14 +125,30 @@ def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
     if verdict == "none":
         return ""
     before, job["last_run"] = job.get("last_run"), TIMES.sub("", output)
+    stuck = _stuck(job, verdict, output, emit)
     if verdict == "pass":
         return "\n" + TESTS_RAN.format(last=output.strip().splitlines()[-1][:200])
     if job["last_run"] == before:
-        return "\n" + TESTS_SAME
+        return "\n" + TESTS_SAME + stuck
     shown = output.strip()
     if len(shown) > SHOWN_CHARS:
         shown = "[the start is left out]\n" + shown[-SHOWN_CHARS:].split("\n", 1)[-1]
-    return "\n" + TESTS_FAIL.format(cmd=command) + "\n" + shown
+    return "\n" + TESTS_FAIL.format(cmd=command) + "\n" + shown + stuck
+
+
+def _stuck(job: dict, verdict: str, output: str, emit: Emit) -> str:
+    """What to say when the last changes brought the tests no further, else "". The next step is then thought through first."""
+    if verdict == "pass":
+        job["failing"], job["stuck"] = [], 0
+        return ""
+    runs = job.setdefault("failing", [])
+    runs.append(gate.broken_tests(output))
+    if len(runs) <= STUCK_TRIES or len(runs[-1]) < len(runs[-1 - STUCK_TRIES]):
+        return ""
+    job["failing"], job["stuck"], job["phase"] = [runs[-1]], job.get("stuck", 0) + 1, "stuck"
+    names = ", ".join(sorted(runs[-1])[:5]) or "see above"
+    emit(job, "stalled", text=f"{STUCK_TRIES} changes in a row, and these tests still fail: {names}")
+    return "\n\n" + (TESTS_STUCK if job["stuck"] == 1 else TESTS_STUCK_AGAIN).format(n=STUCK_TRIES, names=names)
 
 
 def baseline(job: dict, emit: Emit) -> str:

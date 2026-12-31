@@ -246,3 +246,9 @@ STILL_PASSING = ("\nNOTE: these tests already passed and no file changed since. 
                  "and reply DONE: with the report now.")
 TESTS_SAME = "GGFAT ran the project's tests after this change: the same failures as before."
 TESTS_FAIL = "GGFAT ran the project's tests after this change (`{cmd}`) and they fail:"
+TESTS_STUCK = ("Your last {n} changes did not bring the tests further. Failing: {names}. Stop editing for a moment. Take one failing test: run "
+               "its exact input through the code once and look at what really happens. Then decide from the task's words which of the two "
+               "is wrong, the code or the test, and change only that one.")
+TESTS_STUCK_AGAIN = ("{n} more changes, and still failing: {names}. Do not try another version of the same thing. If you wrote the test in "
+                     "this task and the task does not ask for what it checks, delete that test and say so in your report. If the task does "
+                     "ask for it, or the test was there before you, solve it in the code in a different way.")
