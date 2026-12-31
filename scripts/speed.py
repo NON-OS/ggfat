@@ -103,13 +103,14 @@ AHEAD = (3, 7)              # a fixed number of tokens guessed ahead
 SURE = (0.4, 0.6, 0.8)      # or up to 7, stopping at the first one the helper gives less than this chance
 QUICK = (NOW, "early 8", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
 # what `--hot` compares. A warm Mac without a fan gives the chip about 10 watts instead of 17, so there the way that needs
-# the least energy a token is the fastest. macOS runs work of the kind "utility" on the small cores and leaves its watts to the GPU
-SMALL_CORES = ["/usr/sbin/taskpolicy", "-c", "utility"]
-WARM = {NOW: ([], {}), "small cores": (SMALL_CORES, {}), "queued": ([], SOON)}
+# the least energy a token is the fastest. The engine's threads spin while they wait for work, and what the processor draws the GPU
+# does not get: the quiet ways let them sleep. The small cores gained nothing on 31 December and are not tried any more
+SLEEP, FEWER = ["--poll", "0"], ["--poll", "0", "--threads", "1"]
+WARM = {NOW: ([], {}), "threads sleep": (SLEEP, {}), "one thread": (FEWER, {}), "queued": ([], SOON)}
 # the setup that wrote 38 tok/s on a cool Mac, only with the helper on the disk
 # the first one picks the experts as the model does, so it can become the normal setup where it is faster
 EXACT = {**SOON, tuned.JOINT: "0.3"}
-FAST = {"helper, exact": ([], EXACT), "fast mode": ([], BEST), "fast, small cores": (SMALL_CORES, BEST)}
+FAST = {"helper, exact": ([], EXACT), "fast mode": ([], BEST)}
 HEAT_SECONDS, HOT = 300, 2              # it writes until macOS calls the chip hot, or for this long
 PAGE_CHARS, PAGE_TOKENS = 12_000, 300
 ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
@@ -418,11 +419,11 @@ def hot(key: str, helper: Path | None, folder: Path) -> list[dict]:
                                                                                                 "Add a docstring to the longest function above and write that function out again in full.")]
     rows, warm = [], False
     for n, way in enumerate([*ways, NOW], 1):
-        run, switches = ways[way]
+        more, switches = ways[way]
         command = fast if way in FAST else every[NOW]
         log = folder / f"{key}-hot-{n}.log"
         try:
-            with started(key, [*run, *command], log, {**tuned.switches(key), **switches}), contextlib.ExitStack() as stop:
+            with started(key, [*command, *more], log, {**tuned.switches(key), **switches}), contextlib.ExitStack() as stop:
                 watch = chip.Watch()
                 stop.callback(watch.close)
                 until = time.time() + (0 if warm else HEAT_SECONDS)
