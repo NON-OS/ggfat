@@ -30,6 +30,9 @@ from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 CLOSED_TO_WEB_PAGES = {"LLAMA_ARG_CORS_ORIGINS": "localhost", "LLAMA_ARG_ENDPOINT_SLOTS": "0"}
 
 
+NO_THOUGHT, EMPTY_THOUGHT = "<think></think>", re.compile(r"^\s*<think>\s*</think>\s*")
+
+
 class ContextOverflow(RuntimeError):
     """The request is longer than the model's context. The model is fine: trim the conversation and ask again."""
 
@@ -246,6 +249,8 @@ class Backend:
                 req_body["reasoning_effort"] = "none"
             else:
                 req_body["chat_template_kwargs"] = {"enable_thinking": False}
+                if MODELS[key].get("always_thinks"):        # its template has no such switch: the engine ends the thinking at once
+                    req_body["reasoning_budget_tokens"] = 0
         body = json.dumps(req_body).encode()
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
                                      data=body, headers={"content-type": "application/json"})
@@ -253,6 +258,7 @@ class Backend:
         self.last_net, self.cut, self.full = None, False, False
         written, timings = 0, {}
         calls: dict[int, dict] = {}
+        opening = "" if MODELS[key].get("always_thinks") else None      # the first words, held back while they may be empty think tags
         try:
             resp = open_local(req, timeout=1800)
         except urllib.error.HTTPError as e:
@@ -304,7 +310,13 @@ class Backend:
                     yield "think", think
                 if delta.get("content"):
                     n += 1
-                    yield "text", delta["content"]
+                    piece = delta["content"]
+                    if opening is not None:
+                        opening += piece
+                        if NO_THOUGHT.startswith(re.sub(r"\s", "", opening)):
+                            continue
+                        piece, opening = EMPTY_THOUGHT.sub("", opening), None
+                    yield "text", piece
                 for tc in delta.get("tool_calls") or []:
                     n += 1
                     c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})

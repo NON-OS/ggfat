@@ -81,6 +81,16 @@ class SmallComputer(unittest.TestCase):
         self.assertTrue(asked[0]["return_progress"])
         self.assertEqual(speeds.seen()[next(iter(backend.MODELS))], {"write": 3.0, "read": 9.0})
 
+    def test_empty_think_tags_are_not_shown(self):
+        for pieces, want in ((["\n<th", "ink>", "</think>", "\nThe", " page"], "The page"), (["<b", ">bold"], "<b>bold"), (["No", "."], "No.")):
+            lines = [{"choices": [{"delta": {"content": p}}]} for p in pieces]
+            answer, asked = io.BytesIO(b"".join(b"data: " + json.dumps(x).encode() + b"\n\n" for x in lines)), []
+            b = backend.Backend()
+            with mock.patch.dict(backend.MODELS, {"m": {"kind": "llama", "always_thinks": True}}), mock.patch.object(b, "ensure"), \
+                    mock.patch.object(backend, "open_local", lambda req, timeout, a=answer, s=asked: s.append(json.loads(req.data)) or a):
+                self.assertEqual("".join(text for _, text in b.stream("m", [], think=False)), want)
+            self.assertEqual(asked[0]["reasoning_budget_tokens"], 0)
+
     def test_links_inside_an_added_file_are_not_fetched(self):
         self.assertEqual(links_in('read example.org\n\n<file name="a.md">\nsee https://secret.example.com\n</file>'), ["https://example.org"])
 

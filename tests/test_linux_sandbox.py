@@ -14,12 +14,12 @@ import nonos_local as nl
 import sandbox
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "the Linux sandbox")
 def writable(*folders: str) -> str:
     """The first of these a test may write to: only root may use the ones a system keeps for itself."""
     return next(f for f in folders if os.access(f, os.W_OK))
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "the Linux sandbox")
 class LinuxSandbox(ProjectFolder):
     def run_in(self, cmd, **kw):
         p = subprocess.run(sandbox.jailed(["/bin/bash", "-c", cmd], folder=self.dir, **kw), capture_output=True, text=True, timeout=30)

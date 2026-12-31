@@ -32,6 +32,11 @@
       "id": "deepseek41",
       "role": "huge",
       "what": "DeepSeek V4.1-Flash, streamed from the SSD, needs 223 GB of disk"
+    },
+    {
+      "id": "lfm8b",
+      "role": "quick",
+      "what": "quick answers on a computer without a graphics card"
     }
   ],
   "models": [
@@ -402,6 +407,38 @@
         "16384"
       ],
       "note": "DeepSeek-V4-Pro distilled into Qwen3.5 4B, heretic uncensored, Q4_K_M. Small enough for an 8 GB Mac."
+    },
+    {
+      "id": "lfm8b",
+      "family": "lfm8b",
+      "quality": 1,
+      "label": "LFM2.5 8B-A1B Uncensored",
+      "quant": "Q4_K_M",
+      "repo": "mradermacher/Huihui-LFM2.5-8B-A1B-abliterated-GGUF",
+      "files": [
+        {
+          "name": "Huihui-LFM2.5-8B-A1B-abliterated.Q4_K_M.gguf",
+          "bytes": 5155565376,
+          "sha256": "7a757539fbc772ed4ebb3efd7dffb4c8bbca3a5484847285b66fc68390d49292"
+        }
+      ],
+      "dir": "models/lfm25-8b-a1b-uncensored",
+      "ram_gb": 5.6,
+      "tok_s": 120,
+      "tok_s_measured": false,
+      "context": 16384,
+      "roles": [
+        "fast",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "always_thinks": true,
+      "args": [
+        "--jinja",
+        "-c",
+        "16384"
+      ],
+      "note": "8B in size, 1.5B used per token: on a processor without a graphics card it reads and writes about 2.5 times as fast as the 4B. Weaker on facts. Q4_K_M, LFM Open License."
     },
     {
       "id": "qwen38fn",
