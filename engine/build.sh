@@ -51,7 +51,13 @@ if [[ ! -d $SRC/.git ]]; then
 fi
 cd $SRC
 git ${git_net[@]+"${git_net[@]}"} fetch -q origin $COMMIT 2>/dev/null || true
-git checkout -q --force $COMMIT
+
+# llama.cpp as published. The checkout leaves files that the patch added, and then the patch does not apply a second time
+as_published() {
+  git checkout -q --force $COMMIT
+  git apply --summary "$HERE/moe-fast-read.patch" | sed -n 's/^ create mode [0-9]* //p' | while IFS= read -r added; do rm -f -- "$added"; done
+}
+as_published
 git apply --check $HERE/moe-fast-read.patch
 git apply $HERE/moe-fast-read.patch
 
@@ -101,5 +107,5 @@ if [[ $OS == Darwin ]]; then      # for `ggfat speed --gpu`
   clang++ -std=c++17 -O2 "$HERE/skip_bench.cpp" -I ggml/include $(find build -name 'libggml*.a') \
     -framework Foundation -framework Metal -framework MetalKit -framework Accelerate -o "$OUT/skip_bench"
 fi
-git checkout -q --force $COMMIT      # leave the clone clean; the patch lives in this repo
+as_published      # leave the clone clean; the patch lives in this repo
 echo "built $OUT/llama-server"

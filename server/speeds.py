@@ -41,6 +41,16 @@ def note(key: str, timings: dict) -> None:
             log(f"the speed of {key} could not be kept: {type(e).__name__}")
 
 
+def onto(made: dict) -> dict:
+    """What setup planned, with the speeds measured here in place of the estimates. Not done in the setup itself: that runs on the
+    Python of the system, before there is anything to measure."""
+    ran = seen()
+    for row in made["chosen"] + made["also_fits"]:
+        if write := ran.get(row["id"], {}).get("write"):
+            row["tok_s"], row["tok_s_measured"] = write, True
+    return made
+
+
 def page_chars(key: str, pages: int = 1) -> int:
     """How much of each web page to read, so that a slow computer answers in minutes."""
     read = seen().get(key, {}).get("read") or GUESS

@@ -117,7 +117,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         if path == "/api/setup":
             try:
                 import setup_plan
-                return self._json(setup_plan.plan_json())
+                found = setup_plan.plan_json()
+                return self._json({**found, "plan": speeds.onto(found["plan"])})
             except Exception as e:  # detection is best effort; the UI falls back to the CLI hint
                 return self._json({"error": str(e)})
         if path == "/api/agent/current":

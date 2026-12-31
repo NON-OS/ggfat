@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -50,6 +51,16 @@ class SmallComputer(unittest.TestCase):
         self.assertEqual(speeds.seen(), {"a": {"write": 3.1, "read": 11.0}})
         speeds.FILE.write_text("broken")
         self.assertEqual(speeds.seen(), {})
+
+    def test_the_plan_shows_the_speed_measured_here(self):
+        speeds.note("a", {"predicted_n": 300, "predicted_per_second": 3.1})
+        rows = speeds.onto({"chosen": [{"id": "a", "tok_s": 46, "tok_s_measured": False}], "also_fits": [{"id": "b", "tok_s": 9, "tok_s_measured": False}]})
+        self.assertEqual([(r["tok_s"], r["tok_s_measured"]) for r in rows["chosen"] + rows["also_fits"]], [(3.1, True), (9, False)])
+
+    def test_setup_does_not_load_the_app(self):
+        """It runs on the Python of the system, 3.9 on a Mac; the app needs 3.10."""
+        code = "import sys; sys.path.insert(0, sys.argv[1]); import setup_plan; sys.exit('config' in sys.modules)"
+        self.assertEqual(subprocess.run([sys.executable, "-I", "-c", code, str(Path(speeds.__file__).parent)]).returncode, 0)
 
     def test_a_slow_reader_gets_shorter_pages(self):
         with mock.patch.object(speeds, "GUESS", 15.0):
