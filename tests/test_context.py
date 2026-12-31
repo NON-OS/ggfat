@@ -116,6 +116,14 @@ class Fit(unittest.TestCase):
             self.assertEqual((context.model_ctx(got), "-ctk" in got["args"]), (want, want > 32768), (ram, asked))
         self.assertEqual(spec["m"]["args"], ["-c", "32768", "--jinja"])
 
+    def test_the_long_context_of_the_180b_keeps_its_helper_small_too(self):
+        """The model that guesses ahead has a context of its own. Forgotten, it took 1.4 GB the Mac did not have."""
+        args = config.with_context(config.registry(), 24, "long")["qwen38fn"]["args"]
+        self.assertEqual([args[args.index(flag) + 1] for flag in ("-c", "-ub", "-b", "--spec-draft-n-ubatch", "--spec-draft-type-k", "--spec-draft-type-v")],
+                         ["262144", "512", "512", "256", "q4_0", "q4_0"])
+        usual = config.with_context(config.registry(), 24, "")["qwen38fn"]["args"]
+        self.assertNotIn("--spec-draft-type-k", usual)
+
     def test_the_180b_gets_its_long_context_only_when_asked_and_pays_with_its_expert_cache(self):
         spec = {"m": {"kind": "llama", "args": ["-c", "32768"], "moe_cache": {"reserve_gb": 8, "experts_gb": 33},
                       "long_context": {"from_ram_gb": 24, "when_asked": True, "reserve_gb": 1.2, "args": ["-c", "131072", "-ctk", "q8_0"]}}}
