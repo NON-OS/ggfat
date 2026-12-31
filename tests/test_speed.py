@@ -112,11 +112,12 @@ echo "every expert, one pass   $ms ms"
             self.assertFalse(tuned.FILE.exists())
 
     def test_prompt_runs_the_present_way_first_and_last_and_says_when_an_answer_differs(self):
-        ran = []
+        ran, helper = [], []
 
         @contextlib.contextmanager
         def started(key, command, log, switches):
             ran.append((command[command.index("-ub") + 1], switches.get("LLAMA_MOE_READ"), command[command.index("--moe-cache-mib") + 1]))
+            helper.append(command[command.index("--spec-draft-n-ubatch") + 1] if "--spec-draft-n-ubatch" in command else None)
             log.write_text("set_reading: nonos_read: a long prompt, changed in 782 ms\nset_reading: nonos_read: back to the whole expert cache, changed in 900 ms" if len(switches) else "")
             yield
 
@@ -127,6 +128,7 @@ echo "every expert, one pass   $ms ms"
                 mock.patch.object(speed.BACKEND, "command", lambda key: ["x", "--port", "1", "-ub", "1024", "-b", "1024", "--moe-cache-mib", "10240"]), mock.patch("builtins.print"):
             rows = speed.prompts("qwen38fn", self.home)
         self.assertEqual(ran, [("1024", None, "10240"), ("8192", "1024,3072", "10240"), ("12288", "1024,2048", "10240"), ("1024", None, "10240")])
+        self.assertEqual(helper, [None, "1024", "1024", None])      # the MTP head keeps its small chunks
         self.assertEqual([line.rsplit("   ", 1)[-1] for line in speed.prompt_table(rows).splitlines()[2:]], ["the same", "DIFFERENT", "the same"])
         self.assertEqual([r["changed_ms"] for r in rows], [[], [782, 900], [782, 900], []])
 

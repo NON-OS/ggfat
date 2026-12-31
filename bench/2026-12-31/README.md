@@ -58,7 +58,16 @@ it less often. The room they work in comes out of the expert cache.
 
 With chunks of 8,192 the GPU was at work for 82 s, so nearly all that is left is its own work and not the SSD. These runs had the small
 cache for the whole answer, which would make writing slower. The engine now changes over by itself for a long prompt and takes the cache
-back before it writes (`LLAMA_MOE_READ`). That change-over has not run on a Mac yet, and
-that it leaves the answer alone is still being checked, so it is off by default.
+back before it writes (`LLAMA_MOE_READ`). Its first run on the Mac, 11,898 tokens, then an answer of up to 120:
+
+| | seconds | tok/s | then writes, tok/s | answer |
+|---|---:|---:|---:|---|
+| as GGFAT runs it, first and last | 151.8, 149.5 | 78.4, 79.6 | 5.9, 7.6 | the same |
+| chunks of 8,192, 3 GB of cache | 92.6 | 128.4 | **1.6** | the same |
+| chunks of 12,288, 2 GB of cache | 71.8 | 165.7 | **1.8** | the same |
+
+It reads faster and then writes far too slowly, and swap grew by more than 1 GB, so it is off by default. The log shows the MTP head taking
+2.2 and 3.4 GB of working memory for the big chunks, where it needs 0.4, and keeping it. `ggfat speed --prompt` now gives it small chunks; that is not
+measured yet. Writing right after a long prompt is also slow in the normal setup, and that is open too.
 
 The numbers are copied from the tables the commands printed; the raw logs are on that Mac.

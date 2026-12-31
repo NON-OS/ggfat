@@ -351,8 +351,10 @@ def prompts(key: str, folder: Path) -> list[dict]:
     for n, (way, chunk, cache) in enumerate([*READING, READING[0]], 1):
         command = BACKEND.command(key)
         command[command.index("--port") + 1] = str(PORT)
-        for flag in ("-ub", "-b") if chunk else ():
-            command[command.index(flag) + 1] = str(chunk)
+        if chunk:      # only the model reads in big chunks. Its MTP head would take 2 GB for them, and keep it while the model writes
+            command += ["--spec-draft-n-ubatch", command[command.index("-ub") + 1]]
+            for flag in ("-ub", "-b"):
+                command[command.index(flag) + 1] = str(chunk)
         big = {"LLAMA_MOE_PROMPT_AHEAD": "3", "LLAMA_MOE_READ": f"1024,{cache * 1024}"} if chunk else {}
         log = folder / f"{key}-prompt-{n}.log"
         try:
