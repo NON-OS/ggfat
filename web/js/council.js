@@ -1,6 +1,6 @@
 // The council panel: one model drafts, another reviews, shown as a flow.
 import { stream } from "./api.js";
-import { $, $$, state } from "./dom.js";
+import { $, $$, painter, state } from "./dom.js";
 import { md } from "./markdown.js";
 import { enterSends } from "./tabs.js";
 
@@ -9,9 +9,11 @@ function pane(box) {
   box.innerHTML = '<details class="think" open hidden><summary>Reasoning</summary><div></div></details><div class="out"></div>';
   const think = $(".think", box), thought = $("div", think), out = $(".out", box);
   let text = "";
+  const words = painter(() => { out.innerHTML = md(text); });
   return {
     think(piece) { think.hidden = false; thought.append(piece); thought.scrollTop = thought.scrollHeight; },
-    write(piece) { if (!text) think.open = false; text += piece; out.innerHTML = md(text); },
+    write(piece) { if (!text) think.open = false; text += piece; words.soon(); },
+    end: words.now,
   };
 }
 
@@ -52,6 +54,8 @@ $("#councilForm").onsubmit = async (e) => {
   } catch (err) {
     $("#councilStatus").textContent = err.name === "AbortError" ? "stopped" : "error: " + err.message;
   } finally {
+    draft.end();
+    final.end();
     state.busy = false;
     abort = null;
     $("#councilStop").hidden = true;

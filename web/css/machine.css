@@ -13,7 +13,7 @@
 .model small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink2); font-size: 13px; line-height: 1.45; margin: 3px 0 8px; }
 .model.picked { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .model.on { background: var(--fill); }
-.model.loading { animation: breathe 1.4s ease-in-out infinite; }
+.model.loading { animation: breathe 1.4s step-end infinite; }
 .model.missing { opacity: .6; cursor: default; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag { font-size: 12px; padding: 1px 9px; border-radius: 99px; background: var(--fill); color: var(--ink2); }

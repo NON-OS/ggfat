@@ -1,7 +1,7 @@
 // The chat panel: messages, encrypted history, read links and streaming answers.
 import { api, clock, stream } from "./api.js";
 import { ask, renameInPlace } from "./ask.js";
-import { $, $$, follower, state } from "./dom.js";
+import { $, $$, follower, painter, state } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { enterSends } from "./tabs.js";
 import { hasFiles, split, takeFiles } from "./attach.js";
@@ -187,6 +187,16 @@ async function answer(text, question) {
     const s = (performance.now() - t0) / 1000;
     $("#chatStatus").textContent = `${what} · ${n} tokens · ${s > 0.5 ? (n / s).toFixed(1) : "…"} tok/s`;
   };
+  const paint = painter(() => {
+    if (said) body.innerHTML = md(said);
+    const box = thinkEl && $("div", thinkEl);
+    if (box && box.textContent.length !== think.length) {
+      box.textContent = think;
+      box.scrollTop = box.scrollHeight;
+    }
+    live(said ? "writing" : "thinking");
+    log.keepUp();
+  });
   const onEvent = (ev) => {
     if (ev.kind === "status" && ev.text !== "signing receipt") wait(ev.text);
     if (ev.kind === "reading" && ev.total > 0 && ev.done < ev.total) {
@@ -212,22 +222,19 @@ async function answer(text, question) {
         thinkEl.innerHTML = "<summary>Reasoning</summary><div></div>";
         d.insertBefore(thinkEl, body);
       }
-      const box = $("div", thinkEl);
-      box.textContent = think;
-      box.scrollTop = box.scrollHeight;
-      live("thinking");
+      paint.soon();
     }
     if (ev.kind === "text") {
       t0 ||= performance.now();
       n++;
       if (thinkEl?.open && !said) thinkEl.open = false;
       said += ev.text;
-      body.innerHTML = md(said);
-      live("writing");
+      paint.soon();
     }
-    if (ev.kind === "done") $("#chatStatus").textContent = `${ev.tok_s} tok/s · ${n} tokens`;
+    if (ev.kind !== "think" && ev.kind !== "text") paint.now();
+    if (ev.kind === "done") $("#chatStatus").textContent = `${ev.tok_s} tok/s · ${n} tokens${state.heat >= 2 ? " · slower, the computer is hot" : ""}`;
     if (ev.kind === "error") { d.classList.add("err"); body.textContent = ev.text; }
-    log.keepUp();
+    if (ev.kind !== "think" && ev.kind !== "text") log.keepUp();
   };
   chatAbort = new AbortController();
   try {
@@ -241,6 +248,7 @@ async function answer(text, question) {
     if (err.name !== "AbortError") { d.classList.add("err"); body.textContent = String(err); }
   }
   clearInterval(ticking);
+  paint.now();
   d.classList.remove("streaming");
   d.dataset.raw = said;
   if (said) { state.chat.push({ role: "assistant", content: said, model }); saveChat(); }

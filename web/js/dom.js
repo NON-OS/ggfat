@@ -8,6 +8,7 @@ export const state = {
   chatId: null,
   chats: [],
   busy: false,
+  heat: 0,               // 0 cool to 4, as macOS reports it
   job: null,
   lastJob: null,
 };
@@ -21,4 +22,18 @@ export function follower(el) {
   el.addEventListener("scroll", () => { follow = el.scrollTop < last ? away() < 4 : follow || away() < 80; last = el.scrollTop; }, { passive: true });
   const down = () => { follow = true; el.scrollTop = el.scrollHeight; last = el.scrollTop; };
   return { down, keepUp: () => { if (follow) down(); } };
+}
+
+// Draws at most four times a second, however fast the words come. Every drawing goes over the whole answer and costs power,
+// which on a warm laptop the model has to go without. now() draws what is still waiting.
+export function painter(draw) {
+  let timer = 0, last = 0;
+  const now = () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = 0;
+    last = performance.now();
+    draw();
+  };
+  return { soon() { timer ||= setTimeout(now, Math.max(0, last + 250 - performance.now())); }, now };
 }

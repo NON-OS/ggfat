@@ -98,6 +98,7 @@ export async function poll() {
       $("#torIp").className = s.tor.ok && s.tor.is_tor ? "ok" : "bad";
     }
     paintPower(s.power);
+    state.heat = s.power?.thermal ?? 0;
     if (document.activeElement !== $("#wattLimit")) $("#wattLimit").value = String(s.watt_limit || 0);
     const route = s.tor.enabled && s.tor.running ? "through Tor" : "direct, Tor is off";
     $("#cWebTxt").textContent = s.tor.enabled && s.tor.running ? "Read links via Tor" : "Read links, direct";

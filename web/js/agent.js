@@ -1,6 +1,6 @@
 // The agent panel: start a task, watch each tool call, approve, stop or undo.
 import { api, clock } from "./api.js";
-import { $, state, follower } from "./dom.js";
+import { $, state, follower, painter } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { checked as showChecked, diffLines, resetInspector, touched } from "./inspector.js";
 import { onProjectJob, projectRunning, startProject, stopProject } from "./project.js";
@@ -234,9 +234,11 @@ function watch(id, t0, folder, live = true, follow = true) {
   paint(live);
   if (!live) clearInterval(ticker);
 
+  const words = painter(() => { if (thought) thought.innerHTML = md(said); keepUp(); });
   const es = events = new EventSource("/api/agent/events/" + id);
   es.onmessage = (m) => {
     const x = JSON.parse(m.data);
+    if (x.kind !== "token") words.now();
     switch (x.kind) {
       case "step":
         step = x.n;
@@ -258,8 +260,7 @@ function watch(id, t0, folder, live = true, follow = true) {
           said = "";
         }
         said += x.text;
-        thought.innerHTML = md(said);
-        keepUp();
+        words.soon();
         break;
       case "tool": {
         if (!card) break;
