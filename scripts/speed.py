@@ -13,6 +13,7 @@
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
+    ggfat speed --hot           the 180B as a day of work finds it: a warm computer and a page of text to read first, with four ways to spend less power
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --use --lean    the same, and also allow leaning toward experts in memory: as good on test text, but some words differ
     ggfat speed --reset         back to the normal settings
@@ -101,6 +102,12 @@ SKIP = {".git", "node_modules", "Library", ".Trash", "target", "workspace"}
 AHEAD = (3, 7)              # a fixed number of tokens guessed ahead
 SURE = (0.4, 0.6, 0.8)      # or up to 7, stopping at the first one the helper gives less than this chance
 QUICK = (NOW, "early 8", "helper, 60% sure")      # what `--quick` keeps, or everything when there is nothing to compare with
+# what `--hot` compares. A warm Mac without a fan gives the chip about 10 watts instead of 17, so there the way that needs
+# the least energy a token is the fastest. macOS runs work of the kind "utility" on the small cores and leaves its watts to the GPU
+SMALL_CORES = ["/usr/sbin/taskpolicy", "-c", "utility"]
+WARM = {NOW: ([], {}), "small cores": (SMALL_CORES, {}), "copies soon": ([], SOON), "both": (SMALL_CORES, SOON)}
+HEAT_SECONDS, HOT = 300, 2              # it writes until macOS calls the chip hot, or for this long
+PAGE_CHARS, PAGE_TOKENS = 12_000, 300
 ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
 LOAD_SECONDS = 900
 COOL_SECONDS = 600
@@ -397,6 +404,54 @@ def after(key: str, folder: Path) -> list[dict]:
     return rows
 
 
+def hot(key: str, folder: Path) -> list[dict]:
+    """How fast it writes once the computer is warm, for each way in WARM. The first way runs again at the end."""
+    command = BACKEND.command(key)
+    command[command.index("--port") + 1] = str(PORT)
+    page = long_question()[:PAGE_CHARS]
+    asks = [as_chat(key, f"{page}\n\n{ask}", PAGE_TOKENS, cache_prompt=True) for ask in ("Explain in detail what this code does.", "Which parts of this code can fail, and how?")]
+    rows, warm = [], False
+    for n, way in enumerate([*WARM, NOW], 1):
+        run, switches = WARM[way]
+        log = folder / f"{key}-hot-{n}.log"
+        try:
+            with started(key, [*run, *command], log, {**tuned.switches(key), **switches}), contextlib.ExitStack() as stop:
+                watch = chip.Watch()
+                stop.callback(watch.close)
+                until = time.time() + (0 if warm else HEAT_SECONDS)
+                while time.time() < until and (power.thermal_level() or 0) < HOT:
+                    post(as_chat(key, PROMPTS["code"], PAGE_TOKENS))
+                warm = True
+                for ask in asks:
+                    watch.take()
+                    heat = power.thermal_level()
+                    answer = post(ask)
+                    t = answer["timings"]
+                    did, wrote = watch.take(), t["predicted_n"]
+                    rows.append({"way": way, "read": t["prompt_n"], "read_s": t["prompt_ms"] / 1000, "tok_s": t["predicted_per_second"], "heat": [heat, power.thermal_level()], "chip": did,
+                                 "pass_ms": t["predicted_ms"] / max(1, wrote - (t.get("draft_n_accepted") or 0)), "answer": answer["choices"][0]["message"]["content"]})
+                    (folder / "hot.json").write_text(json.dumps(rows, indent=1))
+                    print(f"  {n}/{len(WARM) + 1} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
+        except KeyboardInterrupt:
+            print("\nStopped.")
+            break
+        except (RuntimeError, OSError) as e:
+            print(f"  {way}: {e}", flush=True)
+    return rows
+
+
+def hot_table(rows: list[dict]) -> str:
+    names = ("chip W", "cpu W", "gpu W", "gpu MHz", "SSD MB/s")
+    lines = [f"{'':16}{'read now':>9}{'seconds':>9}{'tok/s':>7}{'ms a pass':>11}" + "".join(f"{n:>10}" for n in names) + f"{'heat':>8}  answer"]
+    first = {}
+    for r in rows:
+        at = "page" if r["read"] > SMALL else "next"
+        same = "the same" if first.setdefault(at, r["answer"]) == r["answer"] else "differs"
+        cells = "".join(f"{r['chip'][n]:10.1f}" if n in r["chip"] else f"{'--':>10}" for n in names)
+        lines.append(f"{r['way']:16}{r['read']:9}{r['read_s']:9.1f}{r['tok_s']:7.1f}{r['pass_ms']:11.0f}{cells}{r['heat'][0]!s:>4} to {r['heat'][1]}  {same}")
+    return "\n".join(lines)
+
+
 def after_table(rows: list[dict]) -> str:
     lines = [f"{'':36}{'read now':>9}{'tok/s':>7}{'ms a pass':>11}{'guesses right':>15}{'heat':>7}"]
     for r in rows:
@@ -528,6 +583,7 @@ def main() -> None:
     parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--after", action="store_true")
     parser.add_argument("--where", action="store_true")
+    parser.add_argument("--hot", action="store_true")
     parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
     parser.add_argument("--lean", action="store_true")
@@ -545,11 +601,11 @@ def main() -> None:
         return use(args.lean)
     if args.record and args.models == ["qwen4u"]:
         pass
-    elif (args.engine or args.swings or args.record or args.prompt or args.after or args.where) and args.models not in ([], *([k] for k in STREAMED)):
+    elif (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot) and args.models not in ([], *([k] for k in STREAMED)):
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
-    if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.models):
+    if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot or args.models):
         parser.error("--context compares the 35B with itself, on its own")
-    keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.where else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -571,6 +627,11 @@ def main() -> None:
     if args.where:
         print(f"\n{MODELS[keys[0]]['label']}: where the GPU spends its time, slower than normal on purpose", flush=True)
         text = where(keys[0], args.helper or find_helper(keys[0]), folder)
+        (folder / "table.txt").write_text(text + "\n")
+        return print(f"\n{text}\n\nKept in {folder}")
+    if args.hot:
+        print(f"\n{MODELS[keys[0]]['label']}: writing on a warm computer, after reading a page", flush=True)
+        text = hot_table(hot(keys[0], folder))
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     if args.after:

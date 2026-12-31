@@ -12,7 +12,7 @@ import subprocess
 import sys
 import threading
 
-COLUMNS = {"gpu MHz": "gpu_freq_mhz", "gpu busy": "gpu_active_ratio", "cpu MHz": "pcpu_freq_mhz", "chip W": "chip_power", "SSD MB/s": "disk_read"}
+COLUMNS = {"gpu MHz": "gpu_freq_mhz", "gpu busy": "gpu_active_ratio", "cpu MHz": "pcpu_freq_mhz", "chip W": "chip_power", "cpu W": "cpu_power", "gpu W": "gpu_power", "SSD MB/s": "disk_read"}
 SCALE = {"gpu busy": 100, "SSD MB/s": 1e-6}
 
 

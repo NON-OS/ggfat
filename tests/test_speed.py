@@ -161,6 +161,31 @@ echo "every expert, one pass   $ms ms"
         self.assertIn("100", table[1])               # 60 passes in 6 s
         self.assertIn("40 of 120", table[1])
 
+    def test_hot_warms_up_once_and_reads_the_page_once_for_each_way(self):
+        started_with, asked, heat = [], [], [0]
+
+        @contextlib.contextmanager
+        def started(key, command, log, switches):
+            started_with.append((command[:len(speed.SMALL_CORES)] == speed.SMALL_CORES, "LLAMA_MOE_QUEUE" in switches))
+            yield
+
+        def post(ask):
+            asked.append(ask)
+            heat[0] += 1
+            read = 3000 if "Explain in detail" in ask["messages"][0]["content"] else 20
+            return {"timings": {"prompt_n": read, "prompt_ms": 25000.0, "predicted_n": 300, "predicted_ms": 30000.0, "predicted_per_second": 10.0, "draft_n_accepted": 150},
+                    "choices": [{"message": {"content": "same"}}]}
+        watch = mock.Mock(**{"take.return_value": {"chip W": 9.5}})
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", post), mock.patch.object(speed.power, "thermal_level", lambda: heat[0]), \
+                mock.patch.object(speed.chip, "Watch", lambda: watch), mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), \
+                mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch("builtins.print"):
+            table = speed.hot_table(speed.hot("qwen38fn", self.home)).splitlines()
+        self.assertEqual(started_with, [(False, False), (True, False), (False, True), (True, True), (False, False)])
+        self.assertEqual(len(asked), speed.HOT + 2 * 5)       # it writes only until the chip is hot, once
+        self.assertEqual(len(table), 1 + 2 * 5)
+        for part in ("3000", "25.0", "10.0", "200", "9.5", "the same"):
+            self.assertIn(part, table[1])
+
     def test_where_shows_what_the_engine_said_and_asks_for_a_new_one_when_it_said_nothing(self):
         @contextlib.contextmanager
         def started(key, command, log, switches):

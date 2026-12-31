@@ -108,4 +108,22 @@ A long context alone costs little: 143 ms a pass and not 131. The helper guesses
 comes from the hot chip and from experts that are not in memory yet. This run cannot tell these two apart, because the third row repeated an
 answer whose experts had just been read.
 
+### What a warm Mac does to the same three answers
+
+The 180B was started seven times in a row, as the dashboard starts it and as `ggfat speed` does, and asked the same three things: 96 tokens,
+the same 96 again, and 200 tokens of code. M5 MacBook Air 24 GB, fanless, IQ2_XS, context 32k, temperature 0.
+
+| start | heat (0 to 4) | tok/s | chip W | GPU MHz |
+|---|---:|---|---:|---:|
+| 1, as the dashboard | 0 | 13.8, 16.6, **25.0** | 15 to 17 | 1,342 to 1,534 |
+| 2, as `ggfat speed` | 0 | 14.4, 16.6, 25.1 | 17 to 18 | 1,445 to 1,538 |
+| 4 | 1 | 14.4, 16.5, 24.8 | 17 to 18 | 1,461 to 1,512 |
+| 5 | 2 | 11.3, 11.9, 18.8 | 11 | 1,172 to 1,252 |
+| 6, as `ggfat speed` | 2 | 11.7, 11.9, 14.1 | 10 to 12 | 1,055 to 1,320 |
+| 7, as the dashboard | 2 | 8.0, 7.4, **15.8** | 10 | 1,009 to 1,143 |
+
+How it is started makes no difference. After a few minutes of work the chip gets 10 watts instead of 17, and that is the speed of a real day.
+In start 7 macOS also unpacked 2 GB of compressed memory during one answer. The fast numbers in this file are from a cool Mac.
+`ggfat speed --hot` measures the warm one, and compares ways to need less energy for a token.
+
 The numbers are copied from the tables the commands printed; the raw logs are on that Mac.
