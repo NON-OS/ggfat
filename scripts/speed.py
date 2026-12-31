@@ -79,9 +79,10 @@ RECORD_REST = 120             # seconds before each setup: a chip that got hot s
 # need in one layer fit in the expert cache of a computer with 24 GB. A copy starts after 8 tokens that match
 COPIES = ["--spec-ngram-simple-size-n", "8", "--spec-ngram-simple-size-m", "12"]
 PROMPT_CHARS = 48_000
-# way, tokens per chunk, weights read ahead, GB of expert cache. A chunk reads every expert once however long it is, so a chunk
+# way, tokens per chunk, GB of expert cache while reading. A chunk reads every expert once however long it is, so a chunk
 # eight times as long reads the SSD an eighth as often. It needs room to work in, which the expert cache can lend: it hardly helps a prompt
-READING = (("as it is now", 0, 0, 0), ("SSD reads ahead", 0, 3, 0), ("chunks of 4096, 6 GB cache", 4096, 3, 6), ("chunks of 8192, 3 GB cache", 8192, 3, 3))
+# The engine takes the room when a long prompt comes and gives it back before it writes, so writing keeps the whole cache
+READING = (("as it is now", 0, 0), ("chunks of 8192", 8192, 3), ("chunks of 12288", 12288, 2))
 SHORT = "32k context"
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 STREAMED = ("qwen38fn", "qwen38q2")      # the 180B in its two formats
@@ -344,20 +345,19 @@ def swings(key: str, folder: Path) -> list[dict]:
 def prompts(key: str, folder: Path) -> list[dict]:
     """One row per way to read the same long prompt. The present way runs first and last."""
     text = "\n\n".join(p.read_text() for p in sorted(Path(chip.__file__).parent.glob("*.py")))[:PROMPT_CHARS]
-    ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 32,
-           "messages": [{"role": "user", "content": f"{text}\n\nSay in one sentence what this code does."}]}
+    ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 120,
+           "messages": [{"role": "user", "content": f"{text}\n\nSay in five sentences what this code does."}]}
     rows = []
-    for n, (way, chunk, ahead, cache) in enumerate([*READING, READING[0]], 1):
+    for n, (way, chunk, cache) in enumerate([*READING, READING[0]], 1):
         command = BACKEND.command(key)
         command[command.index("--port") + 1] = str(PORT)
         for flag in ("-ub", "-b") if chunk else ():
             command[command.index(flag) + 1] = str(chunk)
-        if cache:
-            command[command.index("--moe-cache-mib") + 1] = str(cache * 1024)
+        big = {"LLAMA_MOE_PROMPT_AHEAD": "3", "LLAMA_MOE_READ": f"1024,{cache * 1024}"} if chunk else {}
         log = folder / f"{key}-prompt-{n}.log"
         try:
             cool_down()
-            with started(key, command, log, {**tuned.switches(key), "LLAMA_MOE_PROMPT_AHEAD": str(ahead)}):
+            with started(key, command, log, {**tuned.switches(key), **big}):
                 heat = power.thermal_level()
                 answer = post(ask)
         except KeyboardInterrupt:
@@ -367,11 +367,11 @@ def prompts(key: str, folder: Path) -> list[dict]:
             print(f"  {way}: {e}", flush=True)
             continue
         t, said = answer["timings"], log.read_text(errors="replace")
-        rows.append({"way": way, "tokens": t["prompt_n"], "seconds": t["prompt_ms"] / 1000, "tok_s": t["prompt_per_second"], "heat": [heat, power.thermal_level()],
-                     "read_ahead": "read ahead for prompts:" in said, "answer": answer["choices"][0]["message"]["content"]})
+        rows.append({"way": way, "tokens": t["prompt_n"], "seconds": t["prompt_ms"] / 1000, "tok_s": t["prompt_per_second"], "writes": t["predicted_per_second"], "heat": [heat, power.thermal_level()],
+                     "changed_ms": [int(ms) for ms in re.findall(r"nonos_read: .* changed in (\d+) ms", said)], "answer": answer["choices"][0]["message"]["content"]})
         print(f"  {n}/{len(READING) + 1} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
-        if ahead and not rows[-1]["read_ahead"]:
-            print("      this engine does not read ahead for prompts: build it again (engine/build.sh)", flush=True)
+        if chunk and len(rows[-1]["changed_ms"]) < 2:
+            print("      this engine did not change over for the prompt: build it again (engine/build.sh)", flush=True)
         (folder / "prompt.json").write_text(json.dumps(rows, indent=1))
     return rows
 
@@ -389,10 +389,10 @@ def where(key: str, helper: Path | None, folder: Path) -> str:
 
 
 def prompt_table(rows: list[dict]) -> str:
-    lines = [f"{'':30}{'tokens':>8}{'seconds':>9}{'tok/s':>8}   answer"]
+    lines = [f"{'':30}{'tokens':>8}{'seconds':>9}{'tok/s':>8}{'then writes':>13}   answer"]
     for r in rows:
         same = "" if r is rows[0] else "the same" if r["answer"] == rows[0]["answer"] else "DIFFERENT"
-        lines.append(f"{r['way']:30}{r['tokens']:8}{r['seconds']:9.1f}{r['tok_s']:8.1f}   {same}")
+        lines.append(f"{r['way']:30}{r['tokens']:8}{r['seconds']:9.1f}{r['tok_s']:8.1f}{r['writes']:13.1f}   {same}")
     return "\n".join(lines)
 
 

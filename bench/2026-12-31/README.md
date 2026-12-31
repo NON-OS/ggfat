@@ -1,4 +1,4 @@
-# 31 December 2026: leaning toward the cache, longer copies, and a wait that was not where we thought
+# 31 December 2026: 38 tok/s when leaning toward the cache, and prompts read twice as fast
 
 Qwen3.8 Flash-Next 180B at IQ2_XS (68 GB) on the NØNOS engine built from 09ef7d1, on a fanless MacBook Air M5 with 24 GB, on wall
 power. `ggfat speed --record`: four short prompts, answers of up to 300 tokens at temperature 0, two minutes of rest before each setup.
@@ -27,4 +27,38 @@ and hand the GPU its work in smaller pieces. **None of them is on by default.**
 - "Waiting for the router" is not comparable with earlier logs. The wait used to happen just before that timer started, now inside it.
 - The new kernels take 7 to 8% off the experts' own time and compute right (`ggfat speed --gpu`: 41.0 ms before, 38.0 ms after).
 
-The numbers are copied from the table the command printed; its raw logs are on that Mac.
+## Later that day: stop guessing in time
+
+The engine from f0f6bc4, the same Mac and the same four prompts. New: the helper stops guessing where the chance that all of its guess
+is right falls below 30% (`LLAMA_SPEC_JOINT=0.3`).
+
+| | code | tests | edit | prose | all |
+|---|---:|---:|---:|---:|---:|
+| as GGFAT runs it, two rounds | 23.8 | 23.6 | 23.2 | 20.0 | 22.7 |
+| helper, lean 6.4 after the first 4 | 35.5 | 30.0 | 55.5 | 21.4 | 35.6 |
+| the same, stops guessing below 30% | 36.4 | 35.8 | 55.2 | 25.3 | **38.2** |
+| the same, 8 experts read early | 34.9 | 34.0 | 53.0 | 23.7 | 36.4 |
+
+- In prose it guessed 354 tokens and not 660, and as many were right (199 and 203).
+- Reading early no longer pays when leaning: there is little left to read, and it slows the rest down.
+- The first round of the present setup got hot and slowed down in prose (1,126 MHz, 18.9 tok/s). The morning's 23.9 is the fairer number to compare with.
+- The answers are other ones than without leaning, and are too short to judge the quality by. That is still open, so it stays off by default.
+
+## Reading a long prompt: 68 to 136 tok/s, the same answer
+
+`ggfat speed --prompt`, one prompt of 11,917 tokens. A chunk reads every expert from the SSD once however long it is, so longer chunks read
+it less often. The room they work in comes out of the expert cache.
+
+| | seconds | tok/s | answer |
+|---|---:|---:|---|
+| as GGFAT runs it, chunks of 1,024, first and last | 175.0, 171.0 | 68.1, 69.7 | |
+| the SSD reads ahead | 163.5 | 72.9 | the same |
+| chunks of 4,096, 6 GB of cache | 108.3 | 110.1 | the same |
+| chunks of 8,192, 3 GB of cache | 87.6 | **136.1** | the same |
+
+With chunks of 8,192 the GPU was at work for 82 s, so nearly all that is left is its own work and not the SSD. These runs had the small
+cache for the whole answer, which would make writing slower. The engine now changes over by itself for a long prompt and takes the cache
+back before it writes (`LLAMA_MOE_READ`). That change-over has not run on a Mac yet, and
+that it leaves the answer alone is still being checked, so it is off by default.
+
+The numbers are copied from the tables the commands printed; the raw logs are on that Mac.

@@ -672,10 +672,86 @@ index 000000000..bbff2803a
 +    pthread_mutex_unlock(&g_nonos_runs_lock);
 +}
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 8de28ed38..a71ca9aed 100644
+index 8de28ed38..eba71b880 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -3231,6 +3231,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -595,6 +595,18 @@ llama_context::llama_context(
+ 
+         if (cparams.moe_cache_size > 0) {
+             moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft, cparams.moe_cache_size, cparams.moe_cache_cpu_share);
++
++            unsigned chunk = 0;
++            unsigned mib   = 0;
++            const char * v = getenv("LLAMA_MOE_READ");
++            if (v != nullptr && sscanf(v, "%u,%u", &chunk, &mib) == 2 && chunk > 0 && mib > 0 && cparams.n_ubatch > chunk && cparams.causal_attn && !cparams.embeddings) {
++                reading.chunk  = chunk;
++                reading.ubatch = cparams.n_ubatch;
++                reading.cache  = std::min((size_t) mib*1024*1024, cparams.moe_cache_size);
++                cparams.n_ubatch = chunk;
++                LLAMA_LOG_INFO("%s: long prompts are read in chunks of %u tokens with %u MiB of expert cache, everything else in chunks of %u\n",
++                    __func__, reading.ubatch, (unsigned) (reading.cache/1024/1024), chunk);
++            }
+         }
+ 
+         sched_reserve();
+@@ -766,6 +778,31 @@ void llama_context::sched_new(const sched_params & params) {
+     sched_params_cur = params;
+ }
+ 
++void llama_context::set_reading(bool on) {
++    if (reading.on == on) {
++        return;
++    }
++    synchronize();
++    const int64_t t_start_us = ggml_time_us();
++
++    // give back everything first: the old and the new buffers do not fit in memory together
++    gf_res_prev_active = nullptr;
++    gf_res_reserve->reset();
++    for (auto & res : gf_res_prev) {
++        res->reset();
++    }
++    sched.reset();
++    moe_cache.reset();
++
++    reading.on       = on;
++    cparams.n_ubatch = on ? reading.ubatch : reading.chunk;
++    moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft,
++        on ? reading.cache : cparams.moe_cache_size, cparams.moe_cache_cpu_share);
++    sched_need_reserve = true;
++    sched_reserve();
++    LLAMA_LOG_INFO("%s: nonos_read: %s, changed in %.0f ms\n", __func__, on ? "a long prompt" : "back to the whole expert cache", (ggml_time_us() - t_start_us)/1000.0);
++}
++
+ void llama_context::sched_reserve() {
+     if (!sched_need_reserve) {
+         return;
+@@ -992,7 +1029,7 @@ uint32_t llama_context::n_batch() const {
+ }
+ 
+ uint32_t llama_context::n_ubatch() const {
+-    return cparams.n_ubatch;
++    return std::max(cparams.n_ubatch, reading.ubatch);
+ }
+ 
+ uint32_t llama_context::n_seq_max() const {
+@@ -2238,6 +2275,15 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+ 
+     GGML_ASSERT(n_tokens_all <= cparams.n_batch);
+ 
++    if (reading.chunk > 0) {
++        // the last chunks of a long prompt are short: it stays in reading mode until the model writes
++        if (n_tokens_all > 2*reading.chunk) {
++            set_reading(true);
++        } else if (n_tokens_all <= 32) {
++            set_reading(false);
++        }
++    }
++
+     if (llm_graph_pools_spans(cparams) && balloc->get_n_spans() > LLAMA_MAX_POOL_SPANS) {
+         LLAMA_LOG_ERROR("%s: too many spans to pool, n_spans = %u > %d\n", __func__, balloc->get_n_spans(), LLAMA_MAX_POOL_SPANS);
+         return -1;
+@@ -3231,6 +3277,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          st.ids = ids;
      }
  
@@ -686,7 +762,7 @@ index 8de28ed38..a71ca9aed 100644
      // group consecutive experts and copy them together
      for (int64_t first = 0; first < n_expert; ) {
          if (!st.used[first]) {
-@@ -3251,7 +3255,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3251,7 +3301,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
                  continue;
              }
              if (next < e) {
@@ -695,7 +771,7 @@ index 8de28ed38..a71ca9aed 100644
              }
              e   += n;
              next = e;
-@@ -3262,12 +3266,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3262,12 +3312,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          const size_t padding = last < n_expert - 1 ? std::min<size_t>(expert_size, 512) : 0;
          const size_t size    = (last + 1 - next)*expert_size + padding;
          if (size > 0) {
@@ -719,6 +795,29 @@ index 8de28ed38..a71ca9aed 100644
 +
      return true;
  }
+ 
+diff --git a/src/llama-context.h b/src/llama-context.h
+index e7ababe51..0ae37c69f 100644
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -350,6 +350,18 @@ private:
+     llama_memory_ptr memory;
+     llama_moe_cache_ptr moe_cache;
+ 
++    // NØNOS reading mode (LLAMA_MOE_READ=chunk,mib): a chunk reads every expert once however long it is, so a long prompt is read
++    // in chunks of -ub tokens, with room taken from the expert cache, which hardly helps there. Everything else runs in chunks of
++    // `chunk` tokens with the whole cache. `mib` is the size of the cache while reading
++    struct {
++        uint32_t chunk = 0; // 0: off
++        uint32_t ubatch = 0;
++        size_t   cache = 0;
++        bool     on = false;
++    } reading;
++
++    void set_reading(bool on);
++
+     // decode output (2-dimensional array: [n_outputs][n_vocab])
+     buffer_view<float> logits = {nullptr, 0};
  
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
 index e14fd2a86..f8feb8d5a 100644
