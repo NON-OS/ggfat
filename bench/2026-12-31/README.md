@@ -44,6 +44,20 @@ is right falls below 30% (`LLAMA_SPEC_JOINT=0.3`).
 - The first round of the present setup got hot and slowed down in prose (1,126 MHz, 18.9 tok/s). The morning's 23.9 is the fairer number to compare with.
 - The answers are other ones than without leaning, and are too short to judge the quality by. That is still open, so it stays off by default.
 
+### Reading only what the whole pass needs: no gain
+
+The engine from 6c6e825, the same prompts, one round, this time on the battery. `LLAMA_MOE_ROUTE_NEED=0.2` instead of lean 6.4:
+
+| | code | tests | edit | prose | all |
+|---|---:|---:|---:|---:|---:|
+| as GGFAT runs it, two rounds | 24.2 | 23.6 | 22.1 | 19.6 | 22.3 |
+| helper, lean 6.4 after the first 4 | 35.2 | 29.6 | 54.6 | 20.8 | 35.1 |
+| helper, reads what the pass needs, stops guessing below 30% | 34.8 | 34.3 | 58.2 | 26.9 | 38.6 |
+| the same, 8 experts read early | 33.6 | 32.2 | 55.0 | 24.5 | 36.3 |
+
+38.6 against 38.2 is no difference for one round. It read less from the SSD (96.3% of the experts were in memory, 95.2% with lean 6.4), but its
+code answer said "evets" for "evicts", the first plain mistake in any of these answers. We dropped it: `ggfat speed --use --lean` never picks it.
+
 ## Reading a long prompt: 68 to 136 tok/s, the same answer
 
 `ggfat speed --prompt`, one prompt of 11,917 tokens. A chunk reads every expert from the SSD once however long it is, so longer chunks read

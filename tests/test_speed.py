@@ -170,23 +170,31 @@ echo "every expert, one pass   $ms ms"
         runs = []
 
         def measure(key, command, extra, tokens, *, log, switches):
-            lean = switches.get(tuned.LEAN) or switches.get(tuned.NEED)
+            lean = switches.get(tuned.LEAN)
             runs.append(("helper.gguf" in command, lean, switches.get(tuned.JOINT), switches.get("LLAMA_MOE_EARLY"), command[-4:] == speed.COPIES))
-            rows = self.rows(every=20.0 if len(runs) in (1, 5) else 20.0 + 5 * len(runs))
+            rows = self.rows(every=20.0 if len(runs) in (1, 4) else 20.0 + 5 * len(runs))
             return [{**r, "sha": "another"} for r in rows] if lean else rows
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
             kept, _ = self.measured(measure, asked=("--record",))
             now = (False, None, None, None, False)
-            self.assertEqual(runs, [now, (True, "6.4", None, None, True), (True, "0.2", "0.3", None, True), (True, "0.2", "0.3", "8", True), now])
-            self.assertEqual(speed.fastest(kept["rows"]), "helper while 30% sure of all, reads what the pass needs, early 8, copies")
+            self.assertEqual(runs, [now, (True, "6.4", None, None, True), (True, "6.4", "0.3", None, True), now])
+            self.assertEqual(speed.fastest(kept["rows"]), "helper while 30% sure of all, lean 6.4, copies")
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
                 self.assertFalse(tuned.FILE.exists())               # all of them may change words
                 speed.use(lean=True)
-            self.assertEqual(tuned.switches("qwen38fn"), {**speed.SOON, tuned.NEED: "0.2", tuned.JOINT: "0.3", "LLAMA_MOE_EARLY": "8", tuned.UNPACK: "3"})
+            self.assertEqual(tuned.switches("qwen38fn"), {**speed.BEST, tuned.JOINT: "0.3", tuned.UNPACK: "3"})
             args = json.loads(tuned.FILE.read_text())["qwen38fn"]["args"]
             self.assertIn("helper.gguf", args)
             self.assertEqual(args[-4:], speed.COPIES)
+
+    def test_the_way_that_misspelt_a_word_is_never_kept(self):
+        kept = {"qwen38fn": {"rows": {speed.NOW: self.rows(every=20.0) * 2, "need": self.rows(every=40.0)}, "commands": {speed.NOW: list(NOW), "need": list(NOW)},
+                             "env": {speed.NOW: {}, "need": {tuned.NEED: "0.2"}}}}
+        write(self.home, {"bench/draft-1/results.json": json.dumps(kept)})
+        with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "keep") as keep, mock.patch("builtins.print"):
+            speed.use(lean=True)
+        self.assertNotIn(tuned.NEED, str(keep.call_args_list))
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)
