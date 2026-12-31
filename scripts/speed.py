@@ -8,6 +8,7 @@
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
+    ggfat speed --record qwen4u the 35B on the NØNOS engine, with its helper, and stopping guesses in time
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
@@ -72,6 +73,11 @@ SOON = {"LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1"}
 BEST = {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}         # the fastest one of 31 December, see bench/2026-12-31
 RECORD = {"helper, lean 6.4, copies": BEST,
           "helper while 30% sure of all, lean 6.4, copies": {**BEST, tuned.JOINT: "0.3"}}
+# the same for the 35B, which is whole in memory: there is nothing to lean toward, but the engine's other gains may serve it too.
+# These run on the NØNOS engine and not on the llama.cpp it uses now
+WHOLE = {"our engine": {"LLAMA_METAL_CHUNK": "32"},
+         "our engine, helper": {"LLAMA_METAL_CHUNK": "32"},
+         "our engine, helper while 30% sure of all, copies": {"LLAMA_METAL_CHUNK": "32", tuned.JOINT: "0.3"}}
 # how the GPU unpacks the 1 and 2-bit formats most of the 180B's experts are in. The sums are rounded in another order, so a word can differ
 IQ = {"0": "as it was", "1": "16 lanes a row, so that none idles", "2": "four weights at a time", "3": "both"}
 RECORD_REST = 120             # seconds before each setup: a chip that got hot stays slow for a while after it has cooled
@@ -227,6 +233,9 @@ def use(lean: bool = False) -> None:
             rows = {way: r for way, r in rows.items() if way not in other_answers(rows)}
         # a setup with a switch that may not be kept was not measured without it. NEED never is: it misspelt a word on 31 December
         rows = {way: r for way, r in rows.items() if set((seen.get("env") or {}).get(way, {})) <= {*tuned.SWITCHES, *([tuned.LEAN, tuned.PROTECT] if lean else [])}}
+        # only the drafting and the switches are kept, not another program to run the model with
+        programs = {way: command[0] for way, command in (seen.get("commands") or {}).items()}
+        rows = {way: r for way, r in rows.items() if programs.get(way) == programs.get(NOW)}
         if why := doubt(rows):
             print(f"{MODELS[key]['label']}: nothing changed, {why}. Measure again")
             continue
@@ -350,9 +359,9 @@ def as_chat(key: str, content: str, tokens: int, **more: object) -> dict:
             "messages": [{"role": "user", "content": content}], **({"speculative.n_max": ahead} if ahead and not tuned.drafting(key) else {}), **more}
 
 
-def long_question() -> str:
+def long_question(ask: str = "Say in five sentences what this code does.") -> str:
     text = "\n\n".join(p.read_text() for p in sorted(Path(chip.__file__).parent.glob("*.py")))[:PROMPT_CHARS]
-    return f"{text}\n\nSay in five sentences what this code does."
+    return f"{text}\n\n{ask}"
 
 
 def after(key: str, folder: Path) -> list[dict]:
@@ -360,8 +369,10 @@ def after(key: str, folder: Path) -> list[dict]:
     command = BACKEND.command(key)
     command[command.index("--port") + 1] = str(PORT)
     again = as_chat(key, long_question(), 120, cache_prompt=True)      # only the first one reads the prompt
+    other = as_chat(key, long_question("Name the three parts of this code that are most likely to break, and why."), 120, cache_prompt=True)
     steps = (("short prompt", as_chat(key, PROMPTS["prose"], 120), True), ("long prompt, right after reading", again, False),
-             ("long prompt, cooled down", again, True), ("long prompt, cool, 6 guesses", {**again, "speculative.n_max": 6}, True))
+             ("another question about it, cool", other, True),      # its experts are not in memory yet, unlike those of the row below
+             ("the first question again, cool", again, True), ("the same, 6 guesses", {**again, "speculative.n_max": 6}, True))
     rows, log = [], folder / f"{key}-after.log"
     with started(key, command, log, tuned.switches(key)):
         watch = chip.Watch()
@@ -532,7 +543,9 @@ def main() -> None:
         return None
     if args.use:
         return use(args.lean)
-    if (args.engine or args.swings or args.record or args.prompt or args.after or args.where) and args.models not in ([], *([k] for k in STREAMED)):
+    if args.record and args.models == ["qwen4u"]:
+        pass
+    elif (args.engine or args.swings or args.record or args.prompt or args.after or args.where) and args.models not in ([], *([k] for k in STREAMED)):
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.models):
         parser.error("--context compares the 35B with itself, on its own")
@@ -583,12 +596,15 @@ def main() -> None:
             ways = {NOW: ways[NOW], SHORT: short_context(ways[NOW])}
         if args.record:
             if not helper:
-                raise SystemExit("This needs the helper model of the 180B: give its file with --helper.")
-            alone = f"helper, {max(AHEAD)} ahead"
-            ways = {NOW: ways[NOW], **{way: ways[alone if way.startswith("helper") else NOW] for way in RECORD}}
+                raise SystemExit("This needs the helper model that belongs to it: give its file with --helper.")
+            alone, tries = f"helper, {max(AHEAD)} ahead", RECORD if key in STREAMED else WHOLE
+            ways = {NOW: ways[NOW], **{way: ways[alone if "helper" in way else NOW] for way in tries}}
+            if key not in STREAMED:
+                ours = engine.engine_binary({"engine": "nonos"})
+                ways = {way: command if way == NOW else [ours, *command[1:]] for way, command in ways.items()}
             ways = {way: with_copies(command) if way.endswith("copies") else command for way, command in ways.items()}
             unpack = {tuned.UNPACK: gpu(lambda line: print(f"  {line}", flush=True))}
-            switches = {way: {**tuned.switches(key), **(RECORD[way] | unpack if way in RECORD else {})} for way in ways}
+            switches = {way: {**tuned.switches(key), **(tries[way] | unpack if way in tries else {})} for way in ways}
         if args.quick and len(short := [way for way in ways if way in QUICK]) > 1:
             ways = {way: ways[way] for way in short}
             switches = {way: s for way, s in switches.items() if way in ways}

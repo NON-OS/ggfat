@@ -93,4 +93,19 @@ Swap grew by 0.55 GB at most and the memory pressure stayed normal. Writing star
 106 s and not 177 to 187. So chunks of 8,192 are now the default on Macs with 24 GB and more, for contexts of 32k. One run each. Writing right
 after a long prompt is slow in every setup, and that is still open.
 
+### Why it writes slowly after a long prompt
+
+`ggfat speed --after`: 120 tokens each, one engine, chunks of 1,024 for the prompt, 3 guesses ahead as in the chat page.
+
+| | tok/s | ms a pass | guesses right | heat |
+|---|---:|---:|---:|---|
+| after a short prompt | 22.2 | 131 | 79 of 117 | 0 to 0 |
+| right after reading 11,898 tokens | **6.3** | 337 | 64 of 163 | 0 to 2 |
+| the same answer again, once the Mac was cool | 14.9 | 143 | 64 of 163 | 0 to 0 |
+| the same, 6 guesses ahead | 9.7 | 226 | 66 of 312 | 0 to 0 |
+
+A long context alone costs little: 143 ms a pass and not 131. The helper guesses worse there, which takes 22 down to 15. The rest, from 15 to 6,
+comes from the hot chip and from experts that are not in memory yet. This run cannot tell these two apart, because the third row repeated an
+answer whose experts had just been read.
+
 The numbers are copied from the tables the commands printed; the raw logs are on that Mac.

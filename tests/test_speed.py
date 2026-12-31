@@ -153,10 +153,11 @@ echo "every expert, one pass   $ms ms"
         with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", post), mock.patch.object(speed, "cool_down", lambda: rests.append(len(asked))), \
                 mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch("builtins.print"):
             table = speed.after_table(speed.after("qwen38fn", self.home)).splitlines()
-        self.assertEqual(rests, [0, 2, 3])           # not between reading the prompt and the first answer
-        self.assertEqual([a["cache_prompt"] for a in asked], [False, True, True, True])
-        self.assertEqual([a["speculative.n_max"] for a in asked], [3, 3, 3, 6])
+        self.assertEqual(rests, [0, 2, 3, 4])           # not between reading the prompt and the first answer
+        self.assertEqual([a["cache_prompt"] for a in asked], [False, True, True, True, True])
+        self.assertEqual([a["speculative.n_max"] for a in asked], [3, 3, 3, 3, 6])
         self.assertEqual(asked[1]["messages"], asked[3]["messages"])
+        self.assertNotEqual(asked[1]["messages"], asked[2]["messages"])
         self.assertIn("100", table[1])               # 60 passes in 6 s
         self.assertIn("40 of 120", table[1])
 
@@ -193,6 +194,20 @@ echo "every expert, one pass   $ms ms"
             args = json.loads(tuned.FILE.read_text())["qwen38fn"]["args"]
             self.assertIn("helper.gguf", args)
             self.assertEqual(args[-4:], speed.COPIES)
+
+    def test_the_35b_on_our_engine_is_measured_and_not_kept(self):
+        runs = []
+
+        def measure(key, command, extra, tokens, *, log, switches):
+            runs.append((key, command[0], "helper.gguf" in command, switches.get(tuned.JOINT), tuned.LEAN in switches))
+            return self.rows(every=20.0 if len(runs) in (1, 5) else 30.0)
+        with mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch.object(speed.engine, "engine_binary", return_value="ours"):
+            self.measured(measure, asked=("--record", "qwen4u"))
+            self.assertEqual(runs, [("qwen4u", "engine", False, None, False), ("qwen4u", "ours", False, None, False), ("qwen4u", "ours", True, None, False),
+                                    ("qwen4u", "ours", True, "0.3", False), ("qwen4u", "engine", False, None, False)])
+            with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
+                speed.use()
+            self.assertFalse(tuned.FILE.exists())
 
     def test_the_way_that_misspelt_a_word_is_never_kept(self):
         kept = {"qwen38fn": {"rows": {speed.NOW: self.rows(every=20.0) * 2, "need": self.rows(every=40.0)}, "commands": {speed.NOW: list(NOW), "need": list(NOW)},
