@@ -17,7 +17,7 @@ The dashboard at `http://127.0.0.1:7777` is also an API. Requests must come from
 
 ## Models
 
-`POST /api/load` `{"model": "deepseek"}` loads a model, stopping the current one first. Returns when it answers.
+`POST /api/load` `{"model": "deepseek"}` loads a model, stopping the current one first. Returns when it answers. With `"if_idle": true` it does nothing while any model is loaded.
 
 `POST /api/unload` frees the memory.
 

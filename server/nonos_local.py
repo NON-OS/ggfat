@@ -101,6 +101,7 @@ def main() -> None:
     srv.daemon_threads = True
     log(f"GGFAT on http://{HOST}:{PORT}  (models in {HOME}, sandbox {SANDBOX})")
     if FINGERPRINTS:
+        FINGERPRINTS.busy = BACKEND.busy
         FINGERPRINTS.warm([model_dir(k) for k in MODELS])   # hash the weights once, in the background
         log(f"receipts on, device key {SIGNER.pub_hex[:16]}…")
     else:

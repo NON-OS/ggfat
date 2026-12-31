@@ -2,6 +2,29 @@
 export function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
+// Formulas as models write them, in LaTeX, turned into plain signs: 569 \\times 0.35 becomes 569 × 0.35.
+const SIGNS = { times: "×", cdot: "·", div: "÷", pm: "±", approx: "≈", le: "≤", leq: "≤", ge: "≥", geq: "≥", ne: "≠", neq: "≠", equiv: "≡", infty: "∞",
+  sum: "∑", prod: "∏", int: "∫", partial: "∂", nabla: "∇", to: "→", rightarrow: "→", Rightarrow: "⇒", implies: "⇒", iff: "⇔", in: "∈", notin: "∉", cup: "∪",
+  cap: "∩", subset: "⊂", forall: "∀", exists: "∃", ldots: "…", cdots: "…", dots: "…", circ: "°", alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε",
+  theta: "θ", lambda: "λ", mu: "μ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", phi: "φ", omega: "ω", Delta: "Δ", Sigma: "Σ", Omega: "Ω", quad: " ", qquad: "  ",
+  left: "", right: "", displaystyle: "", big: "", Big: "" };
+const part = (s) => (/^[\w.,%\u0370-\u03ff]*$/.test(s) ? s : `(${s})`);
+export function tex(src) {
+  let s = esc(src.trim()).replace(/\\(?:begin|end)\{\w+\*?\}/g, "").replace(/&amp;/g, " ").replace(/\\\\/g, "\n");
+  for (let before = ""; before !== s;) {          // from the innermost braces outwards
+    before = s;
+    s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname|boxed|textbf)\s*\{([^{}]*)\}/g, "$1")
+      .replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a, b) => `${part(a)}/${part(b)}`)
+      .replace(/\\sqrt\s*\{([^{}]*)\}/g, (_, a) => `√${part(a)}`)
+      .replace(/\^\s*\\circ/g, "°")
+      .replace(/\^\{([^{}]*)\}/g, "<sup>$1</sup>").replace(/_\{([^{}]*)\}/g, "<sub>$1</sub>");
+  }
+  return s.replace(/\^(\w)/g, "<sup>$1</sup>").replace(/_(\w)/g, "<sub>$1</sub>").replace(/\\([A-Za-z]+)/g, (_, name) => SIGNS[name] ?? name)
+    .replace(/\\[,;:! ]/g, " ").replace(/\\([%$#{}_])/g, "$1").trim().replace(/\s*\n\s*/g, "<br>");
+}
+// `code` first, so that nothing in it is taken for a formula. A single $ is one only when it holds more than an amount of money
+const FORMULA = /(`[^`\n]+`)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)|\$(?=\S)([^$\n]*[\\^_=][^$\n]*)(?<=\S)\$/g;
+
 const LISTS = [["ul", /^\s*[-*]\s+(.*)/], ["ol", /^\s*\d+[.)]\s+(.*)/]];
 const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 const row = (line, tag) => `<tr>${cells(line).map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
@@ -11,6 +34,12 @@ export function md(src) {
   src = src.replace(/\u0000/g, "").replace(/```(\w*)[^\n]*\n?([\s\S]*?)(```|$)/g, (_, lang, code) => {
     blocks.push(`<pre><span class="lang">${esc(lang || "text")}</span><button type="button" class="copycode">Copy</button><code>${esc(code.replace(/\n$/, ""))}</code></pre>`);
     return `\n\u0000${blocks.length - 1}\u0000\n`;
+  });
+  src = src.replace(FORMULA, (all, code, own, square, round, single) => {
+    if (code) return all;
+    const alone = own ?? square;
+    blocks.push(`<span class="math${alone ? " alone" : ""}">${tex(alone ?? round ?? single)}</span>`);
+    return `\u0000${blocks.length - 1}\u0000`;
   });
   const lines = esc(src)
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
@@ -42,7 +71,7 @@ export function md(src) {
     const heading = line.match(/^#{1,4}\s+(.*)/), quote = line.match(/^&gt;\s?(.*)/);
     if (heading) out.push(`<h2>${heading[1]}</h2>`);
     else if (quote) out.push(`<blockquote>${quote[1]}</blockquote>`);
-    else if (/^\u0000\d+\u0000$/.test(line)) out.push(line);
+    else if (/^\u0000\d+\u0000$/.test(line) && blocks[parseInt(line.slice(1), 10)]?.startsWith("<pre")) out.push(line);
     else if (line.trim()) out.push(`<p>${line}</p>`);
   }
   if (list) out.push(`</${list}>`);

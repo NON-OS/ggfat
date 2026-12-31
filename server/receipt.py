@@ -17,6 +17,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -47,15 +48,20 @@ def now() -> str:
 # ---------------------------------------------------------------- model fingerprints
 
 
-def hash_file(p: Path) -> str:
+def hash_file(p: Path, busy=None) -> str:
+    """The sha256 of a file. It pauses while busy() is true, and does not push a loaded model out of memory for what it has read."""
     h = hashlib.sha256()
     with open(p, "rb") as f:
         while chunk := f.read(8 << 20):
             h.update(chunk)
+            if hasattr(os, "posix_fadvise"):        # Linux; macOS has no such call
+                os.posix_fadvise(f.fileno(), 0, f.tell(), os.POSIX_FADV_DONTNEED)
+            while busy and busy():
+                time.sleep(0.5)
     return h.hexdigest()
 
 
-def fingerprint_dir(d: Path, cache: dict | None = None) -> dict:
+def fingerprint_dir(d: Path, cache: dict | None = None, busy=None) -> dict:
     """Hash every file of a model. The fingerprint is the sha256 of the sorted
     "sha256  size  relative/path" lines, so one changed byte anywhere changes it."""
     files = sorted(p for p in d.rglob("*") if p.is_file() and not p.name.startswith("."))
@@ -63,7 +69,7 @@ def fingerprint_dir(d: Path, cache: dict | None = None) -> dict:
     for p in files:
         st = p.stat()
         key = f"{p}|{st.st_size}|{int(st.st_mtime)}"
-        digest = (cache or {}).get(key) or hash_file(p)
+        digest = (cache or {}).get(key) or hash_file(p, busy)
         if cache is not None:
             cache[key] = digest
         lines.append(f"{digest}  {st.st_size}  {p.relative_to(d)}")
@@ -82,12 +88,13 @@ class Fingerprints:
         except (OSError, ValueError):
             self.cache = {}
         self.done: dict[str, dict] = {}
+        self.busy = None        # a function: true while a model loads or answers, which comes first
 
     def get(self, model_dir: Path) -> dict:
         with self.lock:
             if str(model_dir) in self.done:
                 return self.done[str(model_dir)]
-            fp = fingerprint_dir(model_dir, self.cache)
+            fp = fingerprint_dir(model_dir, self.cache, self.busy)
             self.done[str(model_dir)] = fp
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text(json.dumps(self.cache))

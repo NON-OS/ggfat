@@ -79,6 +79,10 @@ class Backend:
         self.cut = False             # the last reply ended at its token limit, not where the model meant to stop
         self.full = False            # ...and that limit was the context, not the length the reply was allowed
         self.holds_agent = False     # the conversation in the model is the agent's, not a chat
+        self.answering = 0           # replies being read or written now
+
+    def busy(self) -> bool:
+        return self.answering > 0 or self.state in ("loading", "warming")
 
     def command(self, key: str) -> list[str]:
         m = MODELS[key]
@@ -218,7 +222,15 @@ class Backend:
         except Exception:
             return 0.0
 
-    def stream(self, key: str, messages: list[dict], *, max_tokens: int = 4096,
+    def stream(self, *args, **kwargs):
+        """See _stream. Counts the reply as running until it ends or the caller stops listening."""
+        self.answering += 1
+        try:
+            yield from self._stream(*args, **kwargs)
+        finally:
+            self.answering -= 1
+
+    def _stream(self, key: str, messages: list[dict], *, max_tokens: int = 4096,
                temperature: float = 0.6, stop_flag: threading.Event | None = None,
                think: bool = True, tools: list | None = None, purpose: str = "chat", on_read=None):
         """Yield ("text"|"think", piece) from the loaded model, streaming.

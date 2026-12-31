@@ -229,3 +229,10 @@ $("#chatForm").onsubmit = async (e) => {
 };
 $("#chatStop").onclick = () => chatAbort?.abort();
 enterSends($("#chatIn"), $("#chatForm"));
+// Loading takes a while on a slow computer: start with the first letter, not when the question is sent.
+let soon = 0;
+$("#chatIn").addEventListener("input", () => {
+  if (state.busy || !state.current || performance.now() < soon) return;
+  soon = performance.now() + 60000;
+  api("/api/load", { model: state.current, if_idle: true }).catch(() => {});
+});

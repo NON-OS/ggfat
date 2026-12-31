@@ -40,6 +40,8 @@
 .body .scroll { overflow-x: auto; margin-bottom: 14px; }
 .body table { border-collapse: collapse; font-size: 14px; }
 .body :is(th, td) { text-align: left; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); }
+.body .math { font-variant-numeric: tabular-nums; }
+.body .math.alone { display: block; margin: 4px 0; overflow-x: auto; }
 .body blockquote { margin: 0 0 12px; padding-left: 14px; border-left: 3px solid var(--line); color: var(--ink2); }
 .body a { color: var(--accent); }
 .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }

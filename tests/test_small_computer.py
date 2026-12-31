@@ -15,6 +15,7 @@ import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import backend
 import file_text
 import passages
+import receipt
 import speeds
 from chat_routes import ChatRoutes, links_in
 
@@ -56,6 +57,28 @@ class SmallComputer(unittest.TestCase):
         speeds.note("a", {"predicted_n": 300, "predicted_per_second": 3.1})
         rows = speeds.onto({"chosen": [{"id": "a", "tok_s": 46, "tok_s_measured": False}], "also_fits": [{"id": "b", "tok_s": 9, "tok_s_measured": False}]})
         self.assertEqual([(r["tok_s"], r["tok_s_measured"]) for r in rows["chosen"] + rows["also_fits"]], [(3.1, True), (9, False)])
+
+    def test_checking_the_files_waits_for_the_answer(self):
+        with tempfile.TemporaryDirectory() as d:
+            file, asked = Path(d) / "model.gguf", []
+            file.write_bytes(b"weights")
+
+            def busy():
+                asked.append(1)
+                return len(asked) < 3
+            with mock.patch("receipt.time.sleep") as slept:
+                self.assertEqual(receipt.hash_file(file, busy), receipt.hash_file(file))
+            self.assertEqual(slept.call_count, 2)
+
+    def test_a_reply_counts_as_running_until_the_caller_stops_listening(self):
+        with mock.patch.object(backend.Backend, "_stream", lambda self, *a: iter("ab")):
+            one = backend.Backend()
+            reply = one.stream("m", [])
+            self.assertFalse(one.busy())
+            next(reply)
+            self.assertTrue(one.busy())
+            reply.close()
+            self.assertFalse(one.busy())
 
     def test_setup_does_not_load_the_app(self):
         """It runs on the Python of the system, 3.9 on a Mac; the app needs 3.10."""

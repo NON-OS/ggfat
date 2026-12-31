@@ -159,6 +159,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
             return self._v1_proxy(path, body)
         try:
             if path == "/api/load":
+                if body.get("if_idle") and BACKEND.state != "idle":       # someone started to type: only a free computer gets ahead
+                    return self._json({"ok": True, "model": BACKEND.model})
                 BACKEND.ensure(body["model"])
                 return self._json({"ok": True, "model": BACKEND.model})
             if path == "/api/power":
