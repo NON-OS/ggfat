@@ -69,10 +69,13 @@ SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 # the GPU starts on a layer while the rest of it is still being written out, and on the experts in memory before the CPU has seen the picks
 SOON = {"LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1"}
 RECORD = {"helper, 7 ahead, early 8, sooner, copies": {"LLAMA_MOE_EARLY": "8", **SOON},
+          "helper, 7 ahead, lean 0.25, GPU waits, copies": {tuned.LEAN: "0.25", **SOON, "LLAMA_MOE_QUEUE": "0"},
           "helper, 7 ahead, lean 0.25, sooner, copies": {tuned.LEAN: "0.25", **SOON},
           "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies": {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}}
 # how the GPU unpacks the 1 and 2-bit formats most of the 180B's experts are in. The sums are rounded in another order, so a word can differ
 IQ = {"0": "as it was", "1": "16 lanes a row, so that none idles", "2": "four weights at a time", "3": "both"}
+# these two differ only in whether the GPU waits for the CPU in every layer, so they have to write the same
+QUEUE_PAIR = ("helper, 7 ahead, lean 0.25, GPU waits, copies", "helper, 7 ahead, lean 0.25, sooner, copies")
 RECORD_REST = 120             # seconds before each setup: a chip that got hot stays slow for a while after it has cooled
 # text that repeats the prompt is taken over 12 tokens at a time: with the last one that makes 13 a pass, and the 130 experts they can
 # need in one layer fit in the expert cache of a computer with 24 GB. A copy starts after 8 tokens that match
@@ -175,6 +178,17 @@ def other_answers(results: dict[str, list[dict]]) -> list[str]:
     """The setups that wrote something else than the present one did. For the engine's switches that is a bug."""
     said = {(r["prompt"], r.get("sha")) for r in results.get(NOW, [])}
     return [way for way, rows in results.items() if any((r["prompt"], r.get("sha")) not in said for r in rows)]
+
+
+def queue_check(results: dict[str, list[dict]]) -> str:
+    """What not waiting for the CPU gained, and whether the text stayed the same. Empty when one of the two did not finish."""
+    waits, goes = (results.get(way, []) for way in QUEUE_PAIR)
+    if not waits or len(waits) != len(goes):
+        return ""
+    before, after = (statistics.mean(speeds(rows).values()) for rows in (waits, goes))
+    other = [a["prompt"] for a, b in zip(waits, goes, strict=True) if a.get("sha") != b.get("sha")]
+    return (f"GPU does not wait for the CPU: {before:.1f} -> {after:.1f} tok/s, "
+            + (f"OTHER TEXT in {', '.join(other)}: this has to be looked at before it is used" if other else "the same text"))
 
 
 def speeds(rows: list[dict]) -> dict[str, float]:
@@ -574,6 +588,8 @@ def main() -> None:
         print("\n" + table(results), flush=True)
         if (args.engine or args.record) and (wrong := other_answers(results)):
             print(f"WROTE SOMETHING ELSE, so never used: {', '.join(wrong)}" + (" (leaning always may)" if args.record else ""))
+        if args.record and (said := queue_check(results)):
+            print(said, flush=True)
         if stopped:
             break
     text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}\n" + "\n".join(f"{w}: {why}" for w, why in r["time"].items()) for k, r in everything.items())

@@ -147,11 +147,11 @@ echo "every expert, one pass   $ms ms"
         def measure(key, command, extra, tokens, *, log, switches):
             lean = switches.get("LLAMA_MOE_ROUTE_BIAS")
             runs.append(("helper.gguf" in command, switches.get("LLAMA_MOE_EARLY"), lean, "ngram-simple" in command[command.index("--spec-type") + 1]))
-            rows = self.rows(every=20.0 if len(runs) in (1, 5) else 20.0 + 5 * len(runs))
+            rows = self.rows(every=20.0 if len(runs) in (1, 6) else 20.0 + 5 * len(runs))
             return [{**r, "sha": "another"} for r in rows] if lean else rows
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
             kept, _ = self.measured(measure, asked=("--record",))
-            self.assertEqual(runs, [(False, None, None, False), (True, "8", None, True), (True, None, "0.25", True), (True, None, "6.4", True), (False, None, None, False)])
+            self.assertEqual(runs, [(False, None, None, False), (True, "8", None, True), *[(True, None, "0.25", True)] * 2, (True, None, "6.4", True), (False, None, None, False)])
             self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies")      # fastest, but it wrote something else
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
@@ -162,6 +162,14 @@ echo "every expert, one pass   $ms ms"
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use(lean=True)
             self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "6.4", tuned.PROTECT: "4", "LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1", tuned.UNPACK: "3"})
+
+    def test_not_waiting_for_the_cpu_has_to_write_the_same(self):
+        waits, goes = speed.QUEUE_PAIR
+        self.assertEqual({**speed.RECORD[waits], "LLAMA_MOE_QUEUE": "1"}, speed.RECORD[goes])
+        slow, fast = self.rows(every=20.0), self.rows(every=30.0)
+        self.assertEqual(speed.queue_check({waits: slow, goes: fast}), "GPU does not wait for the CPU: 20.0 -> 30.0 tok/s, the same text")
+        self.assertIn("OTHER TEXT in code", speed.queue_check({waits: slow, goes: [{**fast[0], "sha": "another"}, *fast[1:]]}))
+        self.assertEqual(speed.queue_check({waits: slow, goes: []}), "")
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)
