@@ -15,6 +15,11 @@ import sandbox
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the Linux sandbox")
+def writable(*folders: str) -> str:
+    """The first of these a test may write to: only root may use the ones a system keeps for itself."""
+    return next(f for f in folders if os.access(f, os.W_OK))
+
+
 class LinuxSandbox(ProjectFolder):
     def run_in(self, cmd, **kw):
         p = subprocess.run(sandbox.jailed(["/bin/bash", "-c", cmd], folder=self.dir, **kw), capture_output=True, text=True, timeout=30)
@@ -31,7 +36,7 @@ class LinuxSandbox(ProjectFolder):
         self.assertFalse((self.dir.parent / "leak").exists())
 
     def test_home_and_protected_files_are_gone(self):
-        with tempfile.TemporaryDirectory(dir=Path.home()) as d, tempfile.TemporaryDirectory(dir="/var") as v:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as d, tempfile.TemporaryDirectory(dir=writable("/var", "/var/tmp")) as v:
             (Path(d) / "secret").write_text("hunter2")
             (Path(v) / "secret").write_text("hunter3")
             (Path(v) / "file").write_text("hunter4")
@@ -45,7 +50,7 @@ class LinuxSandbox(ProjectFolder):
         srv = socket.socket()
         srv.bind(("127.0.0.1", 0))
         srv.listen(1)
-        unix = Path(f"/run/nl-test-{os.getpid()}.sock")
+        unix = Path(writable("/run", f"/run/user/{os.getuid()}", "/var/tmp"), f"nl-test-{os.getpid()}.sock")
         us = socket.socket(socket.AF_UNIX)
         us.bind(str(unix))
         us.listen(1)

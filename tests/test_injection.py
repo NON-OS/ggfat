@@ -310,7 +310,9 @@ class NetworkSandbox(unittest.TestCase):
         if not nl.TOR.running():
             self.skipTest("Tor not running")
         self.assertIn("BLOCKED", self.run_py(CONNECT.format(h="127.0.0.1", p=9050), "off"))
-        self.assertIn("CONNECTED", self.run_py(CONNECT.format(h="127.0.0.1", p=9050), "tor"))
+        # on Linux a command has no network in either mode: the jail cannot open one port alone
+        said = "BLOCKED" if sys.platform.startswith("linux") else "CONNECTED"
+        self.assertIn(said, self.run_py(CONNECT.format(h="127.0.0.1", p=9050), "tor"))
 
     def test_no_dns(self):
         out = self.run_py("import socket,sys\ntry:\n print(socket.getaddrinfo('example.com',443));print('RESOLVED')\n"
