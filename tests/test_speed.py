@@ -36,6 +36,12 @@ class Speed(unittest.TestCase):
         self.assertEqual(tuned.without_drafting(ways["helper, 60% sure"]), plain)
         self.assertEqual(ways["as it is now"][:-1], NOW[:-1])
 
+    def test_a_helper_keeps_small_chunks_when_the_model_reads_in_big_ones(self):
+        big = speed.engine.in_big_chunks(["engine", "-b", "1024", *NOW[1:]])
+        with mock.patch.object(speed.BACKEND, "command", lambda key: list(big)):
+            for command in speed.setups("qwen38fn", Path("helper.gguf")).values():
+                self.assertEqual([command[command.index(f) + 1] for f in ("-ub", "--spec-draft-n-ubatch")], ["8192", "1024"])
+
     def test_the_helper_belongs_to_the_model_and_the_smallest_is_taken(self):
         write(self.home, {"Qwen4-35B-A3B-Dflash2/helper.gguf": "x" * 9, "a/Qwen3.8-Flash-Next-DFlash2-BF16.gguf": "x" * 9,
                           "a/Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf": "x", "a/Qwen3.8-Flash-Next-IQ2_XS.gguf": ""})
@@ -118,19 +124,19 @@ echo "every expert, one pass   $ms ms"
         def started(key, command, log, switches):
             ran.append((command[command.index("-ub") + 1], switches.get("LLAMA_MOE_READ"), command[command.index("--moe-cache-mib") + 1]))
             helper.append(command[command.index("--spec-draft-n-ubatch") + 1] if "--spec-draft-n-ubatch" in command else None)
-            log.write_text("set_reading: nonos_read: a long prompt, changed in 782 ms\nset_reading: nonos_read: back to the whole expert cache, changed in 900 ms" if len(switches) else "")
+            log.write_text("set_reading: nonos_read: a long prompt, changed in 782 ms\nset_reading: nonos_read: back to the whole expert cache, changed in 900 ms" if switches[speed.engine.READ] else "")
             yield
 
         def post(ask):
             return {"timings": {"prompt_n": 4000, "prompt_ms": 50000.0, "prompt_per_second": 80.0, "predicted_per_second": 20.0},
-                    "choices": [{"message": {"content": "other" if len(ran) == 3 else "same"}}]}
+                    "choices": [{"message": {"content": "other" if len(ran) == 2 else "same"}}]}
         with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", post), mock.patch.object(speed, "cool_down", lambda: None), \
                 mock.patch.object(speed.BACKEND, "command", lambda key: ["x", "--port", "1", "-ub", "1024", "-b", "1024", "--moe-cache-mib", "10240"]), mock.patch("builtins.print"):
             rows = speed.prompts("qwen38fn", self.home)
-        self.assertEqual(ran, [("1024", None, "10240"), ("8192", "1024,3072", "10240"), ("12288", "1024,2048", "10240"), ("1024", None, "10240")])
-        self.assertEqual(helper, [None, "1024", "1024", None])      # the MTP head keeps its small chunks
-        self.assertEqual([line.rsplit("   ", 1)[-1] for line in speed.prompt_table(rows).splitlines()[2:]], ["the same", "DIFFERENT", "the same"])
-        self.assertEqual([r["changed_ms"] for r in rows], [[], [782, 900], [782, 900], []])
+        self.assertEqual(ran, [("1024", "", "10240"), ("8192", "1024,3072", "10240"), ("1024", "", "10240")])
+        self.assertEqual(helper, ["1024"] * 3)      # the MTP head keeps its small chunks
+        self.assertEqual([line.rsplit("   ", 1)[-1] for line in speed.prompt_table(rows).splitlines()[2:]], ["DIFFERENT", "the same"])
+        self.assertEqual([r["changed_ms"] for r in rows], [[], [782, 900], []])
 
     def test_after_a_long_prompt_changes_one_thing_at_a_time(self):
         asked, rests = [], []

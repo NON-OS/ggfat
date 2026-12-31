@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -36,6 +37,46 @@ def moe_cache_mib(spec: dict) -> int:
     else:
         gb = gpu_free_gb(HOME / "engine" / "bin" / "llama-server") - spec.get("reserve_gb", 12)
     return int(max(1, min(gb, spec.get("experts_gb", gb))) * 1024)
+
+
+READ = "LLAMA_MOE_READ"            # set by the user, it switches the big chunks off and leaves everything to them
+READ_CHUNK, READ_CACHE = 8192, 3072      # tokens, and MiB of expert cache while the model reads
+NEEDS_CACHE = 9 * 1024                   # MiB the cache must have to lend that room. On a 24 GB Mac it has 10 GB
+LONGEST = 32768                          # a longer context needs more room for the same chunks, and nobody has measured that
+_can: dict[tuple[str, float], bool] = {}
+
+
+def reads_big(spec: dict) -> bool:
+    """Whether long prompts are read in chunks of 8,192 tokens. Only where that was measured, and only with an engine that takes
+    the room from the expert cache and gives it back. An older one would keep both and run out of memory."""
+    args = spec.get("args", [])
+    if sys.platform != "darwin" or not spec.get("moe_cache") or not {"-ub", "-b", "-c"} <= set(args) or os.environ.get(READ) is not None:
+        return False
+    if int(args[args.index("-c") + 1]) > LONGEST or moe_cache_mib(spec["moe_cache"]) < NEEDS_CACHE:
+        return False
+    try:
+        binary = engine_binary(spec)
+        built = (binary, os.stat(binary).st_mtime)
+        if built not in _can:
+            _can[built] = b"nonos_read" in Path(binary).read_bytes()
+        return _can[built]
+    except OSError:
+        return False
+
+
+def in_big_chunks(args: list[str], chunk: int = READ_CHUNK) -> list[str]:
+    """The arguments with chunks of that size. The small helper model keeps its own: it would take gigabytes and never give them back."""
+    args = list(args)
+    if "--spec-draft-n-ubatch" not in args:
+        args += ["--spec-draft-n-ubatch", args[args.index("-ub") + 1]]
+    for flag in ("-ub", "-b"):
+        args[args.index(flag) + 1] = str(chunk)
+    return args
+
+
+def big_reads(usual: int, cache: int = READ_CACHE) -> dict[str, str]:
+    """The switches that go with in_big_chunks. `usual` is the chunk everything else is read in."""
+    return {READ: f"{usual},{cache}", "LLAMA_MOE_PROMPT_AHEAD": "3"}
 
 
 def gpu_free_gb(binary: Path) -> float:

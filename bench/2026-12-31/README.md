@@ -80,8 +80,17 @@ back before it writes (`LLAMA_MOE_READ`). Its first run on the Mac, 11,898 token
 | chunks of 8,192, 3 GB of cache | 92.6 | 128.4 | **1.6** | the same |
 | chunks of 12,288, 2 GB of cache | 71.8 | 165.7 | **1.8** | the same |
 
-It reads faster and then writes far too slowly, and swap grew by more than 1 GB, so it is off by default. The log shows the MTP head taking
-2.2 and 3.4 GB of working memory for the big chunks, where it needs 0.4, and keeping it. `ggfat speed --prompt` now gives it small chunks; that is not
-measured yet. Writing right after a long prompt is also slow in the normal setup, and that is open too.
+It reads faster and then writes far too slowly, and swap grew by more than 1 GB, so that setup was not used. The log shows the MTP head taking
+2.2 and 3.4 GB of working memory for the big chunks, where it needs 0.4, and keeping it. The second run gave it small chunks:
+
+| | seconds | tok/s | then writes, tok/s | answer |
+|---|---:|---:|---:|---|
+| chunks of 1,024, first and last | 163.2, 169.6 | 72.9, 70.2 | 8.6, 7.0 | the same |
+| chunks of 8,192, 3 GB of cache | 86.9 | **136.9** | 6.4 | the same |
+| chunks of 12,288, 2 GB of cache | 76.9 | 154.6 | 5.8 | the same |
+
+Swap grew by 0.55 GB at most and the memory pressure stayed normal. Writing starts a little slower, but reading and 120 tokens of answer take about
+106 s and not 177 to 187. So chunks of 8,192 are now the default on Macs with 24 GB and more, for contexts of 32k. One run each. Writing right
+after a long prompt is slow in every setup, and that is still open.
 
 The numbers are copied from the tables the commands printed; the raw logs are on that Mac.

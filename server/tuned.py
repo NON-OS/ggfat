@@ -25,7 +25,7 @@ def without_drafting(command: list[str]) -> list[str]:
     for part in command:
         if skip:
             skip = False
-        elif part in ("-md", "--model-draft") or part.startswith("--spec-"):
+        elif part in ("-md", "--model-draft") or (part.startswith("--spec-") and part != "--spec-draft-n-ubatch"):      # that one is about memory, for any helper
             skip = True
         else:
             out.append(part)

@@ -82,7 +82,8 @@ PROMPT_CHARS = 48_000
 # way, tokens per chunk, GB of expert cache while reading. A chunk reads every expert once however long it is, so a chunk
 # eight times as long reads the SSD an eighth as often. It needs room to work in, which the expert cache can lend: it hardly helps a prompt
 # The engine takes the room when a long prompt comes and gives it back before it writes, so writing keeps the whole cache
-READING = (("as it is now", 0, 0), ("chunks of 8192", 8192, 3), ("chunks of 12288", 12288, 2))
+SMALL = 1024                  # tokens a chunk everything but a long prompt is read in
+READING = (("chunks of 1024", 0, 0), ("chunks of 8192", 8192, 3))
 SHORT = "32k context"
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 STREAMED = ("qwen38fn", "qwen38q2")      # the 180B in its two formats
@@ -394,17 +395,14 @@ def after_table(rows: list[dict]) -> str:
 
 
 def prompts(key: str, folder: Path) -> list[dict]:
-    """One row per way to read the same long prompt. The present way runs first and last."""
+    """One row per way to read the same long prompt. The small chunks run first and last."""
     ask = as_chat(key, long_question(), 120)
     rows = []
     for n, (way, chunk, cache) in enumerate([*READING, READING[0]], 1):
         command = BACKEND.command(key)
         command[command.index("--port") + 1] = str(PORT)
-        if chunk:      # only the model reads in big chunks. Its MTP head would take 2 GB for them, and keep it while the model writes
-            command += ["--spec-draft-n-ubatch", command[command.index("-ub") + 1]]
-            for flag in ("-ub", "-b"):
-                command[command.index(flag) + 1] = str(chunk)
-        big = {"LLAMA_MOE_PROMPT_AHEAD": "3", "LLAMA_MOE_READ": f"1024,{cache * 1024}"} if chunk else {}
+        command = engine.in_big_chunks(command, chunk or SMALL)
+        big = engine.big_reads(SMALL, cache * 1024) if chunk else {engine.READ: "", "LLAMA_MOE_PROMPT_AHEAD": "0"}      # the present setup may have them on
         log = folder / f"{key}-prompt-{n}.log"
         try:
             cool_down()

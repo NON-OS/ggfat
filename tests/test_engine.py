@@ -2,7 +2,9 @@
 
 import io
 import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -53,6 +55,56 @@ class CacheSizeOnACard(unittest.TestCase):
 
     def test_no_card_gets_the_smallest_cache(self):
         self.assertEqual(self.size("Available devices:\n  (none)\n"), 1024)
+
+
+@mock.patch("engine.sys.platform", "darwin")
+class BigReads(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.engine = Path(folder.name) / "engine/bin/llama-server"
+        self.engine.parent.mkdir(parents=True)
+        self.engine.write_bytes(b"\0..nonos_read: a long prompt..\0")
+        for patch in (mock.patch.object(engine, "HOME", Path(folder.name)), mock.patch.dict(os.environ)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop(engine.READ, None)
+
+    def on(self, gb=24, **change):
+        spec = {"engine": "nonos", "moe_cache": {"reserve_gb": 8, "experts_gb": 33}, "args": ["-c", "32768", "-ub", "1024", "-b", "1024"], **change}
+        with ram(gb):
+            return engine.reads_big(spec)
+
+    def test_only_where_it_was_measured(self):
+        self.assertTrue(self.on())
+        self.assertFalse(self.on(gb=16))
+        self.assertFalse(self.on(args=["-c", "131072", "-ub", "1024", "-b", "1024"]))
+        self.assertFalse(self.on(moe_cache=None))
+        with mock.patch("engine.sys.platform", "linux"):
+            self.assertFalse(self.on())
+
+    def test_never_with_an_engine_from_before(self):
+        """It would keep the whole cache next to the room for the big chunks."""
+        self.engine.write_bytes(b"an older engine")
+        os.utime(self.engine, (1, 1))
+        self.assertFalse(self.on())
+        self.engine.unlink()
+        self.assertFalse(self.on())
+
+    def test_the_user_can_switch_it_off(self):
+        os.environ[engine.READ] = "0"
+        self.assertFalse(self.on())
+
+    def test_command_and_switches_belong_together(self):
+        one = backend.Backend()
+        for on in (True, False):
+            with mock.patch.object(backend, "reads_big", return_value=on), mock.patch.object(backend, "moe_cache_mib", lambda spec: 10240), \
+                    mock.patch.object(backend, "engine_binary", lambda spec: "engine"), mock.patch.object(backend.glob, "glob", lambda p: [str(self.engine)]), \
+                    mock.patch.dict(backend.MODELS["qwen38fn"], file=None):
+                command, env = one.command("qwen38fn"), one.environment("qwen38fn")
+            self.assertEqual(command[command.index("-ub") + 1], "8192" if on else "1024")
+            self.assertEqual(env.get(engine.READ), "1024,3072" if on else None)
+            self.assertEqual("--spec-draft-n-ubatch" in command, on)
 
 
 class Binary(unittest.TestCase):
