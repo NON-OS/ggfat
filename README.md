@@ -42,6 +42,8 @@ These are from a fanless MacBook Air M5 with 24 GB. More memory means a bigger c
 |---|---|
 | **40 to 47 tok/s** | from the 35B, and 192 on code edits |
 | **23.9 tok/s** | from the 180B on 300-token answers at temperature 0, started cool: [the average of code, tests, an edit and prose](bench/2026-12-31/README.md), 31 December 2026 |
+| **38.2 tok/s** | from the 180B in [the fast mode](bench/2026-12-31/README.md), same prompts and day, with a helper model. It changes some of the words, so it is off until you switch it on |
+| **137 tok/s** | reading a prompt of 11,898 tokens on the 180B: 87 seconds, 31 December 2026 |
 | **15.2 tok/s** | from the 180B over a 1000-token answer, started cool: 68 GB of weights, nearly three times the memory. llama.cpp master of 13 December 2026: 10.2 with the same command line |
 | **31 times** | what the SSD gives when it is asked right: 6.9 GB/s with big parallel reads, 0.22 through page faults |
 

@@ -1,6 +1,6 @@
 [project]
 name = "ggfat"
-version = "0.6.5"
+version = "0.7.0"
 description = "Private local AI for Macs and Linux: models bigger than your memory and a sandboxed coding agent, with no cloud."
 requires-python = ">=3.10"
 dependencies = ["cryptography"]
