@@ -107,7 +107,9 @@ QUICK = (NOW, "early 8", "helper, 60% sure")      # what `--quick` keeps, or eve
 SMALL_CORES = ["/usr/sbin/taskpolicy", "-c", "utility"]
 WARM = {NOW: ([], {}), "small cores": (SMALL_CORES, {}), "queued": ([], SOON)}
 # the setup that wrote 38 tok/s on a cool Mac, only with the helper on the disk
-FAST = {"fast mode": ([], BEST), "fast, small cores": (SMALL_CORES, BEST)}
+# the first one picks the experts as the model does, so it can become the normal setup where it is faster
+EXACT = {**SOON, tuned.JOINT: "0.3"}
+FAST = {"helper, exact": ([], EXACT), "fast mode": ([], BEST), "fast, small cores": (SMALL_CORES, BEST)}
 HEAT_SECONDS, HOT = 300, 2              # it writes until macOS calls the chip hot, or for this long
 PAGE_CHARS, PAGE_TOKENS = 12_000, 300
 ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
@@ -412,7 +414,8 @@ def hot(key: str, helper: Path | None, folder: Path) -> list[dict]:
     ways = {**WARM, **(FAST if helper else {})}
     fast = with_copies(every[f"helper, {max(AHEAD)} ahead"]) if helper else []
     page = long_question()[:PAGE_CHARS]
-    asks = [as_chat(key, f"{page}\n\n{ask}", PAGE_TOKENS, cache_prompt=True) for ask in ("Explain in detail what this code does.", "Which parts of this code can fail, and how?")]
+    asks = [as_chat(key, f"{page}\n\n{ask}", PAGE_TOKENS, cache_prompt=True) for ask in ("Explain in detail what this code does.", "Which parts of this code can fail, and how?",
+                                                                                                "Add a docstring to the longest function above and write that function out again in full.")]
     rows, warm = [], False
     for n, way in enumerate([*ways, NOW], 1):
         run, switches = ways[way]
@@ -426,7 +429,7 @@ def hot(key: str, helper: Path | None, folder: Path) -> list[dict]:
                 while time.time() < until and (power.thermal_level() or 0) < HOT:
                     post(as_chat(key, PROMPTS["code"], PAGE_TOKENS))
                 warm = True
-                for question in asks:
+                for number, question in enumerate(asks):
                     # the fast mode has its own number of guesses
                     ask = {k: v for k, v in question.items() if way not in FAST or k != "speculative.n_max"}
                     watch.take()
@@ -434,7 +437,7 @@ def hot(key: str, helper: Path | None, folder: Path) -> list[dict]:
                     answer = post(ask)
                     t = answer["timings"]
                     did, wrote = watch.take(), t["predicted_n"]
-                    rows.append({"way": way, "read": t["prompt_n"], "read_s": t["prompt_ms"] / 1000, "tok_s": t["predicted_per_second"], "heat": [heat, power.thermal_level()], "chip": did,
+                    rows.append({"way": way, "ask": number, "read": t["prompt_n"], "read_s": t["prompt_ms"] / 1000, "tok_s": t["predicted_per_second"], "heat": [heat, power.thermal_level()], "chip": did,
                                  "pass_ms": t["predicted_ms"] / max(1, wrote - (t.get("draft_n_accepted") or 0)), "answer": answer["choices"][0]["message"]["content"]})
                     (folder / "hot.json").write_text(json.dumps(rows, indent=1))
                     print(f"  {n}/{len(ways) + 1} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
@@ -451,8 +454,7 @@ def hot_table(rows: list[dict]) -> str:
     lines = [f"{'':19}{'read now':>9}{'seconds':>9}{'tok/s':>7}{'ms a pass':>11}" + "".join(f"{n:>10}" for n in names) + f"{'heat':>8}  answer"]
     first = {}
     for r in rows:
-        at = "page" if r["read"] > SMALL else "next"
-        same = "the same" if first.setdefault(at, r["answer"]) == r["answer"] else "differs"
+        same = "the same" if first.setdefault(r["ask"], r["answer"]) == r["answer"] else "differs"
         cells = "".join(f"{r['chip'][n]:10.1f}" if n in r["chip"] else f"{'--':>10}" for n in names)
         lines.append(f"{r['way']:19}{r['read']:9}{r['read_s']:9.1f}{r['tok_s']:7.1f}{r['pass_ms']:11.0f}{cells}{r['heat'][0]!s:>4} to {r['heat'][1]}  {same}")
     return "\n".join(lines)

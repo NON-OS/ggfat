@@ -180,9 +180,9 @@ echo "every expert, one pass   $ms ms"
                 mock.patch.object(speed.chip, "Watch", lambda: watch), mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), \
                 mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch("builtins.print"):
             table = speed.hot_table(speed.hot("qwen38fn", Path("helper.gguf"), self.home)).splitlines()
-        self.assertEqual(started_with, [(False, False, False), (True, False, False), (False, False, False), (False, True, True), (True, True, True), (False, False, False)])
-        self.assertEqual(len(asked), speed.HOT + 2 * 6)       # it writes only until the chip is hot, once
-        self.assertEqual(len(table), 1 + 2 * 6)
+        self.assertEqual(started_with, [(False, False, False), (True, False, False), (False, False, False), (False, True, False), (False, True, True), (True, True, True), (False, False, False)])
+        self.assertEqual(len(asked), speed.HOT + 3 * 7)       # it writes only until the chip is hot, once
+        self.assertEqual(len(table), 1 + 3 * 7)
         for part in ("3000", "25.0", "10.0", "200", "9.5", "the same"):
             self.assertIn(part, table[1])
 
