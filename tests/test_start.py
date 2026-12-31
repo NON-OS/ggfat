@@ -1,0 +1,61 @@
+"""ggfat start: the dashboard keeps running when the program that started it is stopped."""
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SERVER = """import http.server, os
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(os.environ["NONOS_LOCAL_PORT"])), H).serve_forever()
+"""
+
+
+class Start(unittest.TestCase):
+    def test_outlives_the_group_that_started_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in ("repo/bin", "repo/server", "home/venv/bin", "path"):
+                (root / folder).mkdir(parents=True)
+            shutil.copy(REPO / "bin/ggfat", root / "repo/bin/ggfat")
+            (root / "repo/server/nonos_local.py").write_text(SERVER)
+            python = root / "home/venv/bin/python"
+            python.write_text(f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
+            for name in ("open", "xdg-open"):     # no browser window from a test
+                (root / "path" / name).write_text("#!/bin/bash\n")
+                (root / "path" / name).chmod(0o755)
+            python.chmod(0o755)
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            env = {**os.environ, "NONOS_LOCAL_HOME": str(root / "home"), "NONOS_LOCAL_PORT": str(port),
+                   "PATH": f"{root / 'path'}:{os.environ['PATH']}"}
+            env.pop("NONOS_LOCAL_BROWSER", None)
+            ggfat = [str(root / "repo/bin/ggfat")]
+            shell = subprocess.Popen(["bash", "-c", '"$0" start; sleep 60', *ggfat], env=env, start_new_session=True,
+                                     stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertIn("GGFAT: http", shell.stdout.readline())
+                os.killpg(shell.pid, signal.SIGTERM)
+                shell.wait(10)
+                time.sleep(0.5)
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=5) as reply:
+                    self.assertEqual(reply.status, 200)
+            finally:
+                shell.stdout.close()
+                stopped = subprocess.run([*ggfat, "stop"], env=env, capture_output=True, text=True)
+            self.assertIn("stopped", stopped.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -42,7 +42,9 @@ case "${1:-start}" in
   start)
     if up; then echo "already running: $URL"; show; exit 0; fi
     [ -x "$PY" ] || { echo "not installed: run scripts/install.sh first"; exit 1; }
-    nohup "$PY" -I "$REPO/server/nonos_local.py" >> "$NONOS_LOCAL_HOME/dashboard.log" 2>&1 &
+    # a session of its own: it stays when the terminal or program that started it is stopped (a Mac has no setsid command)
+    nohup "$PY" -I -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+      "$PY" -I "$REPO/server/nonos_local.py" >> "$NONOS_LOCAL_HOME/dashboard.log" 2>&1 &
     echo $! > "$PIDFILE"
     for _ in $(seq 1 30); do up && break; sleep 0.3; done
     up || { echo "did not start; see $NONOS_LOCAL_HOME/dashboard.log"; exit 1; }
