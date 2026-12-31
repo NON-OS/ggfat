@@ -18,6 +18,7 @@ from tools import strip_html
 import passages
 import speeds
 from tor import TOR
+import x_posts
 
 
 URL_RE = re.compile(r"\b(?:https?://[^\s<>\"')]+|(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|dev|app|software|xyz|co|me|info|tech|gg|sh)(?![\w-])(?:/[^\s<>\"')]*)?)", re.I)
@@ -63,8 +64,8 @@ class ChatRoutes:
                     text, err, raw, whole = "", "", b"", 0
                     for _ in range(2):                  # Tor circuits fail now and then; one retry, same circuit group
                         try:
-                            raw = TOR.fetch(url, timeout=40, isolation=isolation)
-                            text = strip_html(raw.decode("utf-8", "replace"))
+                            raw = TOR.fetch(x_posts.address(url), timeout=40, isolation=isolation)
+                            text = x_posts.text_of(url, raw, strip_html)
                             whole, text = len(text), passages.fitting(text, question, most)
                             break
                         except FetchRefused as e:
@@ -74,15 +75,15 @@ class ChatRoutes:
                             err = str(e)[:200]
                     log(f"chat read a page: {len(text)} chars")          # not which one: the log outlives the chat
                     if raw:
-                        sources.append({"url": url, "sha256": receipt.sha256_bytes(raw) if receipt else "",
+                        sources.append({"url": x_posts.address(url), "sha256": receipt.sha256_bytes(raw) if receipt else "",
                                         "bytes": len(raw), "via": "tor" if TOR.enabled else "direct",
                                         "tor_exit_last_checked": TOR.checked.get("ip", ""), "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-                    if len(text) > 200:
+                    if len(text) > 200 or (text and x_posts.is_post(url)):
                         cut = f"\n[these are the {len(text)} of {whole} characters that fit the question best; [...] marks what was left out]" if whole > len(text) else ""
                         pages.append(f"<page url=\"{url}\">\n{text}{cut}\n</page>")
                         self._sse({"kind": "source", "url": url, "chars": len(text), "of": whole})
                     else:
-                        failed.append(url)
+                        failed.append(f"{url} ({x_posts.CLOSED})" if err == x_posts.CLOSED else url)
                         self._sse({"kind": "source", "url": url, "error": err or "page had no readable text"})
                 if pages:
                     # small models follow text inside the user turn far better than a distant system note
