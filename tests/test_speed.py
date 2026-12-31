@@ -141,35 +141,27 @@ echo "every expert, one pass   $ms ms"
             for want in ("40.0% MUL_MAT_ID", "build it again"):
                 self.assertIn(want, speed.where("qwen38fn", Path("helper.gguf"), self.home))
 
-    def test_record_reads_experts_early_on_top_of_the_helper_and_use_keeps_both(self):
+    def test_record_leans_and_use_keeps_that_only_when_asked(self):
         runs = []
 
         def measure(key, command, extra, tokens, *, log, switches):
-            lean = switches.get("LLAMA_MOE_ROUTE_BIAS")
-            runs.append(("helper.gguf" in command, switches.get("LLAMA_MOE_EARLY"), lean, "ngram-simple" in command[command.index("--spec-type") + 1]))
-            rows = self.rows(every=20.0 if len(runs) in (1, 6) else 20.0 + 5 * len(runs))
+            lean = switches.get(tuned.LEAN)
+            runs.append(("helper.gguf" in command, lean, switches.get(tuned.JOINT), switches.get("LLAMA_MOE_EARLY"), command[-4:] == speed.COPIES))
+            rows = self.rows(every=20.0 if len(runs) in (1, 5) else 20.0 + 5 * len(runs))
             return [{**r, "sha": "another"} for r in rows] if lean else rows
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
             kept, _ = self.measured(measure, asked=("--record",))
-            self.assertEqual(runs, [(False, None, None, False), (True, "8", None, True), *[(True, None, "0.25", True)] * 2, (True, None, "6.4", True), (False, None, None, False)])
-            self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies")      # fastest, but it wrote something else
+            now = (False, None, None, None, False)
+            self.assertEqual(runs, [now, (True, "6.4", None, None, True), (True, "6.4", "0.3", None, True), (True, "6.4", "0.3", "8", True), now])
+            self.assertEqual(speed.fastest(kept["rows"]), "helper while 30% sure of all, lean 6.4, early 8, copies")
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
-            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "8", "LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1", tuned.UNPACK: "3"})
+                self.assertFalse(tuned.FILE.exists())               # all of them may change words
+                speed.use(lean=True)
+            self.assertEqual(tuned.switches("qwen38fn"), {**speed.BEST, tuned.JOINT: "0.3", "LLAMA_MOE_EARLY": "8", tuned.UNPACK: "3"})
             args = json.loads(tuned.FILE.read_text())["qwen38fn"]["args"]
             self.assertIn("helper.gguf", args)
-            self.assertEqual(args[-4:], speed.COPIES)               # the fastest of those that write the same
-            with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
-                speed.use(lean=True)
-            self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "6.4", tuned.PROTECT: "4", "LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1", tuned.UNPACK: "3"})
-
-    def test_not_waiting_for_the_cpu_has_to_write_the_same(self):
-        waits, goes = speed.QUEUE_PAIR
-        self.assertEqual({**speed.RECORD[waits], "LLAMA_MOE_QUEUE": "1"}, speed.RECORD[goes])
-        slow, fast = self.rows(every=20.0), self.rows(every=30.0)
-        self.assertEqual(speed.queue_check({waits: slow, goes: fast}), "GPU does not wait for the CPU: 20.0 -> 30.0 tok/s, the same text")
-        self.assertIn("OTHER TEXT in code", speed.queue_check({waits: slow, goes: [{**fast[0], "sha": "another"}, *fast[1:]]}))
-        self.assertEqual(speed.queue_check({waits: slow, goes: []}), "")
+            self.assertEqual(args[-4:], speed.COPIES)
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)
@@ -225,6 +217,8 @@ echo "every expert, one pass   $ms ms"
 0.9 I llama_moe_cache: ubatch <= 8: hits = 9, misses = 1 (0 on the CPU), hit rate = 90.00%, uploaded = 1187.87 MiB
 nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 ms per buffer"""
         self.assertEqual(speed.where_time_goes(log), "GPU at work 50% of the time at 10.00 ms a step, SSD reading 45%, waiting for the router 10%, 90.00% of the experts were in memory")
+        log += "\nnonos_gaps: GPU at work 1000.0 ms, still <20 us: 20.0 ms (9), <100 us: 100.0 ms (8), longer: 880.0 ms (2)"
+        self.assertIn("GPU still <20 us 1%, <100 us 5%, longer 44%", speed.where_time_goes(log))
         self.assertEqual(speed.where_time_goes("the 35B says nothing"), "")
 
     def rows(self, **tok_s):
