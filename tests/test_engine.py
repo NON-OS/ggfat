@@ -104,10 +104,16 @@ class BigReads(unittest.TestCase):
     def test_only_where_it_was_measured(self):
         self.assertTrue(self.on())
         self.assertFalse(self.on(gb=16))
-        self.assertFalse(self.on(args=["-c", "131072", "-ub", "1024", "-b", "1024"]))
         self.assertFalse(self.on(moe_cache=None))
         with mock.patch("engine.sys.platform", "linux"):
             self.assertFalse(self.on())
+
+    def test_a_long_context_is_read_in_smaller_chunks(self):
+        self.assertEqual([engine.read_chunk(["-c", size]) for size in ("32768", "65536", "262144")], [8192, 4096, 4096])
+        long = {"args": ["-c", "262144", "-ub", "1024", "-b", "1024"]}
+        self.assertTrue(self.on(moe_cache={"reserve_gb": 9.9, "experts_gb": 33}, **long))
+        self.assertFalse(self.on(moe_cache={"reserve_gb": 10.1, "experts_gb": 33}, **long))
+        self.assertFalse(self.on(moe_cache={"reserve_gb": 9.9, "experts_gb": 33}))
 
     def test_never_with_an_engine_from_before(self):
         """It would keep the whole cache next to the room for the big chunks."""

@@ -44,18 +44,20 @@ def moe_cache_mib(spec: dict) -> int:
 KEEPS_LITTLE = {"--cache-ram": "0", "--ctx-checkpoints": "3"}
 READ = "LLAMA_MOE_READ"            # set by the user, it switches the big chunks off and leaves everything to them
 READ_CHUNK, READ_CACHE = 8192, 3072      # tokens, and MiB of expert cache while the model reads
+LONG_READ_CHUNK = 4096                   # with a longer context: the table of who sees whom has a row per token of the chunk
 NEEDS_CACHE = 9 * 1024                   # MiB the cache must have to lend that room. On a 24 GB Mac it has 10 GB
-LONGEST = 32768                          # a longer context needs more room for the same chunks, and nobody has measured that
+LONG_NEEDS_CACHE = 8 * 1024              # what those smaller chunks take
+LONGEST = 32768                          # the longest context read in the bigger chunks
 _can: dict[tuple[str, float], bool] = {}
 
 
 def reads_big(spec: dict) -> bool:
-    """Whether long prompts are read in chunks of 8,192 tokens. Only where that was measured, and only with an engine that takes
+    """Whether long prompts are read in chunks of 4,096 or 8,192 tokens. Only where that was measured, and only with an engine that takes
     the room from the expert cache and gives it back. An older one would keep both and run out of memory."""
     args = spec.get("args", [])
     if sys.platform != "darwin" or not spec.get("moe_cache") or not {"-ub", "-b", "-c"} <= set(args) or os.environ.get(READ) is not None:
         return False
-    if int(args[args.index("-c") + 1]) > LONGEST or moe_cache_mib(spec["moe_cache"]) < NEEDS_CACHE:
+    if moe_cache_mib(spec["moe_cache"]) < (NEEDS_CACHE if read_chunk(args) == READ_CHUNK else LONG_NEEDS_CACHE):
         return False
     try:
         binary = engine_binary(spec)
@@ -65,6 +67,10 @@ def reads_big(spec: dict) -> bool:
         return _can[built]
     except OSError:
         return False
+
+
+def read_chunk(args: list[str]) -> int:
+    return LONG_READ_CHUNK if int(args[args.index("-c") + 1]) > LONGEST else READ_CHUNK
 
 
 def in_big_chunks(args: list[str], chunk: int = READ_CHUNK) -> list[str]:
