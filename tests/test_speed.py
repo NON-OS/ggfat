@@ -132,6 +132,28 @@ echo "every expert, one pass   $ms ms"
         self.assertEqual([line.rsplit("   ", 1)[-1] for line in speed.prompt_table(rows).splitlines()[2:]], ["the same", "DIFFERENT", "the same"])
         self.assertEqual([r["changed_ms"] for r in rows], [[], [782, 900], [782, 900], []])
 
+    def test_after_a_long_prompt_changes_one_thing_at_a_time(self):
+        asked, rests = [], []
+
+        @contextlib.contextmanager
+        def started(key, command, log, switches):
+            log.write_text("")
+            yield
+
+        def post(ask):
+            asked.append(ask)
+            return {"timings": {"prompt_n": 5, "predicted_n": 100, "predicted_ms": 6000.0, "predicted_per_second": 16.7, "draft_n": 120, "draft_n_accepted": 40},
+                    "choices": [{"message": {"content": "same"}}]}
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", post), mock.patch.object(speed, "cool_down", lambda: rests.append(len(asked))), \
+                mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch("builtins.print"):
+            table = speed.after_table(speed.after("qwen38fn", self.home)).splitlines()
+        self.assertEqual(rests, [0, 2, 3])           # not between reading the prompt and the first answer
+        self.assertEqual([a["cache_prompt"] for a in asked], [False, True, True, True])
+        self.assertEqual([a["speculative.n_max"] for a in asked], [3, 3, 3, 6])
+        self.assertEqual(asked[1]["messages"], asked[3]["messages"])
+        self.assertIn("100", table[1])               # 60 passes in 6 s
+        self.assertIn("40 of 120", table[1])
+
     def test_where_shows_what_the_engine_said_and_asks_for_a_new_one_when_it_said_nothing(self):
         @contextlib.contextmanager
         def started(key, command, log, switches):

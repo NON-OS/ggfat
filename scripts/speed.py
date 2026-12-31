@@ -9,6 +9,7 @@
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
+    ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --use           run with the fastest setup of the last measurement from now on
@@ -342,11 +343,60 @@ def swings(key: str, folder: Path) -> list[dict]:
     return rows
 
 
+def as_chat(key: str, content: str, tokens: int, **more: object) -> dict:
+    """A question as the chat page asks it, but always answered the same way."""
+    ahead = MODELS[key].get("draft", {}).get("chat")
+    return {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": tokens,
+            "messages": [{"role": "user", "content": content}], **({"speculative.n_max": ahead} if ahead and not tuned.drafting(key) else {}), **more}
+
+
+def long_question() -> str:
+    text = "\n\n".join(p.read_text() for p in sorted(Path(chip.__file__).parent.glob("*.py")))[:PROMPT_CHARS]
+    return f"{text}\n\nSay in five sentences what this code does."
+
+
+def after(key: str, folder: Path) -> list[dict]:
+    """Writing before and after one long prompt on one loaded engine, changing one thing at a time."""
+    command = BACKEND.command(key)
+    command[command.index("--port") + 1] = str(PORT)
+    again = as_chat(key, long_question(), 120, cache_prompt=True)      # only the first one reads the prompt
+    steps = (("short prompt", as_chat(key, PROMPTS["prose"], 120), True), ("long prompt, right after reading", again, False),
+             ("long prompt, cooled down", again, True), ("long prompt, cool, 6 guesses", {**again, "speculative.n_max": 6}, True))
+    rows, log = [], folder / f"{key}-after.log"
+    with started(key, command, log, tuned.switches(key)):
+        watch = chip.Watch()
+        try:
+            for way, ask, rest in steps:
+                if rest:
+                    cool_down()
+                heat, seen = power.thermal_level(), log.stat().st_size
+                watch.take()
+                answer = post(ask)
+                t = answer["timings"]
+                wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
+                rows.append({"way": way, "read": t["prompt_n"], "tokens": wrote, "tok_s": t["predicted_per_second"], "drafted": t.get("draft_n") or 0, "accepted": right,
+                             "pass_ms": t["predicted_ms"] / max(1, wrote - right), "heat": [heat, power.thermal_level()], "chip": watch.take(),
+                             "log": [seen, log.stat().st_size], "answer": answer["choices"][0]["message"]["content"]})
+                print(f"  {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
+                (folder / "after.json").write_text(json.dumps(rows, indent=1))
+        except KeyboardInterrupt:
+            print("\nStopped.")
+        finally:
+            watch.close()
+    return rows
+
+
+def after_table(rows: list[dict]) -> str:
+    lines = [f"{'':36}{'read now':>9}{'tok/s':>7}{'ms a pass':>11}{'guesses right':>15}{'heat':>7}"]
+    for r in rows:
+        guesses, heat = f"{r['accepted']} of {r['drafted']}", "{} to {}".format(*r["heat"])
+        lines.append(f"{r['way']:36}{r['read']:9}{r['tok_s']:7.1f}{r['pass_ms']:11.0f}{guesses:>15}{heat:>7}")
+    return "\n".join(lines)
+
+
 def prompts(key: str, folder: Path) -> list[dict]:
     """One row per way to read the same long prompt. The present way runs first and last."""
-    text = "\n\n".join(p.read_text() for p in sorted(Path(chip.__file__).parent.glob("*.py")))[:PROMPT_CHARS]
-    ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 120,
-           "messages": [{"role": "user", "content": f"{text}\n\nSay in five sentences what this code does."}]}
+    ask = as_chat(key, long_question(), 120)
     rows = []
     for n, (way, chunk, cache) in enumerate([*READING, READING[0]], 1):
         command = BACKEND.command(key)
@@ -468,6 +518,7 @@ def main() -> None:
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--prompt", action="store_true")
+    parser.add_argument("--after", action="store_true")
     parser.add_argument("--where", action="store_true")
     parser.add_argument("--swings", action="store_true")
     parser.add_argument("--use", action="store_true")
@@ -484,11 +535,11 @@ def main() -> None:
         return None
     if args.use:
         return use(args.lean)
-    if (args.engine or args.swings or args.record or args.prompt or args.where) and args.models not in ([], *([k] for k in STREAMED)):
+    if (args.engine or args.swings or args.record or args.prompt or args.after or args.where) and args.models not in ([], *([k] for k in STREAMED)):
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
-    if args.context and (args.engine or args.swings or args.record or args.prompt or args.where or args.models):
+    if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.models):
         parser.error("--context compares the 35B with itself, on its own")
-    keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.where else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.where else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -510,6 +561,11 @@ def main() -> None:
     if args.where:
         print(f"\n{MODELS[keys[0]]['label']}: where the GPU spends its time, slower than normal on purpose", flush=True)
         text = where(keys[0], args.helper or find_helper(keys[0]), folder)
+        (folder / "table.txt").write_text(text + "\n")
+        return print(f"\n{text}\n\nKept in {folder}")
+    if args.after:
+        print(f"\n{MODELS[keys[0]]['label']}: writing before and after a long prompt", flush=True)
+        text = after_table(after(keys[0], folder))
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     if args.prompt:
