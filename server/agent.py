@@ -600,6 +600,8 @@ class Agent:
                         plans.clear()
                         idle, stalled, again, tools = 0, False, 0, every_tool
                         off, looks, times_off = "", 0, 0
+                    if not result.startswith("ERROR"):
+                        result += agent_checks.after_edit(job, step, inside_sandbox(str(args.get("path", ""))), self.emit)
                 elif since_edit.get(key) == (steady := DURATION.sub("", result)):
                     # the same call, the same answer, nothing edited in between: it is going round in circles
                     repeats += 1

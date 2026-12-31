@@ -2,24 +2,31 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
 
+import code_names
 import codemap
 import gate
 import memory_store
 from checkpoints import Checkpoints
 from config import log, receipt
 from context import CHARS_PER_TOKEN
-from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, TESTS_ARE
+from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_RAN, TESTS_SAME
 from safety import fence, injection_reason, needs_approval, redact
-from tools import run_tool
+from tools import run_env, run_tool
 
 BRIEFING_SHARE = 10           # the briefing takes one part in this many of the context
 BRIEFING_CONTEXT = 32768      # of a longer context it takes no more than of this one: a bigger map is slower to read, not better
 MEMORY_SHARE = 3              # and memory at most one part in this many of the briefing
 MAX_TRACE_CHARS = 4000
+QUICK_SECONDS = 15            # tests that take longer run when the model asks for them and at the end, not after each edit
+SHOWN_CHARS = 2000            # of a failing run after an edit: the end, where the errors are
+CODE = frozenset({".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".go", ".c", ".h", ".cc", ".cpp", ".hpp", ".lean"})
+TIMES = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")
 NO_PYTEST_HERE = re.compile(r"No module named ['\"]?pytest\b|\bpytest: (?:command )?not found")
 
 Emit = Callable[..., None]    # (job, kind, **data)
@@ -58,6 +65,8 @@ def briefing(job: dict, ctx: int, emit: Emit) -> str:
     if code:
         safe = _screened(job, code, emit, what="project map", tool="map", step=0)
         parts.append(PROJECT_MAP.format(map=fence("map", "", safe)))
+    if is_empty(job["root"]) or ".py" in code:
+        parts += python_here()
     if command := _test_command(job):
         parts.append(TESTS_ARE.format(cmd=command))
     emit(job, "briefing", files=code.split(" ", 1)[0] or "0", sessions=len(memory_store.recall(job["root"])) if past else 0)
@@ -72,6 +81,59 @@ def _test_command(job: dict) -> str | None:
         return None
 
 
+def python_here() -> list[str]:
+    """Which Python the agent's commands get, so that no step is spent on asking."""
+    env = run_env("off", "")
+    python = shutil.which("python3", path=env["PATH"])
+    ask = "import sys, importlib.util as u; print(sys.version.split()[0], u.find_spec('pytest') is not None)"
+    try:
+        version, pytest = subprocess.run([python, "-c", ask], cwd="/", env=env, capture_output=True, text=True, timeout=10,
+                                         check=True).stdout.split() if python else ("", "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    if not version:
+        return []
+    return [PYTHON_HERE.format(version=version) + ("" if pytest == "True" else " " + PYTHON_NO_PYTEST)]
+
+
+def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
+    """What the model should know about the file it just wrote, given with the result of the same step: names that do not
+    exist, or how the tests stand now. "" when there is nothing to say."""
+    if path.suffix not in CODE:
+        return ""
+    try:
+        if missing := code_names.note(Path(job["root"]), path):
+            return missing                       # the tests would only say the same, longer
+        command = _test_command(job)
+    except OSError as e:
+        log(f"the new file cannot be checked: {e.strerror}")
+        return ""
+    if not command or job.get("slow_tests") or needs_approval("run", job["auto"], job["tainted"]):
+        return ""
+    emit(job, "verifying", command=command)
+    started = time.monotonic()
+    try:
+        output = run_tool("run", {"command": command, "timeout": QUICK_SECONDS})
+    except Exception as e:                       # as in baseline: a tool can fail in many ways
+        log(f"the tests could not run after an edit: {e}")
+        return ""
+    job["slow_tests"] = output.startswith(gate.TIMED_OUT) or time.monotonic() - started > QUICK_SECONDS / 2
+    verdict = "none" if output.startswith(gate.TIMED_OUT) else gate.outcome(output)
+    output = _screened(job, output, emit, what="test output", tool="run", step=step)
+    _record(job, step, command, output)
+    if verdict == "none":
+        return ""
+    before, job["last_run"] = job.get("last_run"), TIMES.sub("", output)
+    if verdict == "pass":
+        return "\n" + TESTS_RAN.format(last=output.strip().splitlines()[-1][:200])
+    if job["last_run"] == before:
+        return "\n" + TESTS_SAME
+    shown = output.strip()
+    if len(shown) > SHOWN_CHARS:
+        shown = "[the start is left out]\n" + shown[-SHOWN_CHARS:].split("\n", 1)[-1]
+    return "\n" + TESTS_FAIL.format(cmd=command) + "\n" + shown
+
+
 def baseline(job: dict, emit: Emit) -> str:
     """pass, fail or none: how the tests stood before the first change."""
     command = _test_command(job)
@@ -79,11 +141,20 @@ def baseline(job: dict, emit: Emit) -> str:
         return "none"
     emit(job, "verifying", command=command, before=True)
     try:
+        started = time.monotonic()
         shown = run_tool("run", {"command": command, "timeout": gate.BASELINE_TIMEOUT_SECONDS})
+        job["slow_tests"] = time.monotonic() - started > QUICK_SECONDS / 2
         return "none" if shown.startswith(gate.TIMED_OUT) else gate.outcome(shown)      # slow is not the same as failing
     except Exception as e:                       # a tool can fail in many ways, and none of them ends the job
         log(f"the tests could not run before the first change: {e}")
         return "none"
+
+
+def _record(job: dict, step: int, command: str, output: str) -> None:
+    job["trace"].append({"step": step, "tool": "run", "args": {"command": command}, "decision": "harness check",
+                         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tainted": job["tainted"],
+                         "output": output[:MAX_TRACE_CHARS],
+                         "output_sha256": receipt.sha256_text(output) if receipt else ""})
 
 
 def run_tests(job: dict, step: int, checkpoints: Checkpoints, emit: Emit) -> tuple[str, str, str]:
@@ -100,8 +171,5 @@ def run_tests(job: dict, step: int, checkpoints: Checkpoints, emit: Emit) -> tup
     except Exception as e:                       # shown to the user as the result, and counted as not tested
         output = f"ERROR: {e}"
     output = _screened(job, output, emit, what="test output", tool="run", step=step)
-    job["trace"].append({"step": step, "tool": "run", "args": {"command": command}, "decision": "harness check",
-                         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tainted": job["tainted"],
-                         "output": output[:MAX_TRACE_CHARS],
-                         "output_sha256": receipt.sha256_text(output) if receipt else ""})
+    _record(job, step, command, output)
     return gate.outcome(output), command, output
