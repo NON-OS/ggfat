@@ -45,8 +45,8 @@ LOOKING = frozenset({"search", "find_symbol", "outline", "read_file", "tree", "l
 SEARCHING = LOOKING - {"read_file"}     # in an empty folder these have nothing to look at
 SAME_LOOKS = 2                  # old looks repeated this often switch that tool off
 LOOKS_BACK = 2                  # new results from other tools that switch it on again, the first time
-THINK = {"stuck": 1500}         # tokens it may think in this kind of hard moment. At 10 tok/s this is 150 seconds
-THINK_ELSE = 3000               # and in the others: the review and tests that fail again
+THINK = {"stuck": 700}          # tokens it may think in this kind of hard moment. Thinking ran at 5 tok/s on a hot MacBook Air
+THINK_ELSE = 1500               # and in the others: the review and tests that fail again
 STALL = 5                       # repeated calls without a file change before GGFAT steps in
 DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
 
@@ -600,6 +600,8 @@ class Agent:
                 if name in ("write_file", "edit_file"):
                     if result.startswith("ERROR"):
                         idle += failed[key] > 1 or result.startswith("ERROR: nothing changed")
+                        if result.startswith("ERROR: nothing changed"):     # it has no next step in mind, so it gets one
+                            result += agent_checks.tests_next(job, inside_sandbox(str(args.get("path", "")))) or self._next_step(job)
                     elif (state := file_state(args)) and state in states:
                         since_edit.clear()
                         idle += 1

@@ -100,6 +100,24 @@ class AfterAnEdit(ScriptedAgent):
         self.assertIn("they pass", self.results(job)[1])
         self.assertEqual([e["verdict"] for e in job["events"] if e["kind"] == "gate"], ["pass"])
 
+    LONG = "".join(f"def f{n}():\n    return {n}\n" for n in range(12))
+
+    def test_the_tests_are_asked_for_right_after_the_first_file(self):
+        # on 31 December it changed one file for 15 minutes first, and five of those edits changed nothing
+        same = ("edit_file", {"path": "calc.py", "old": "return 3", "new": "return 3"})
+        job, _ = self.drive([("write_file", {"path": "calc.py", "content": self.LONG}), same,
+                             ("write_file", {"path": "tests/test_calc.py", "content": "import unittest, calc\nclass T(unittest.TestCase):\n    def test_a(self): self.assertEqual(calc.f1(), 1)\n"}),
+                             same, "DONE: ok"], task="Build calc with tests")
+        told = self.results(job)
+        self.assertEqual(["Write the tests for calc.py now" in text for text in told[:4]], [True, True, False, False])
+        self.assertIn("nothing changed", told[1])
+        self.assertIn("they pass", told[2])
+
+    def test_no_tests_are_asked_for_that_the_task_does_not_want(self):
+        for task, code in (("Build calc", self.LONG), ("Build calc with tests", "x = 1\n")):
+            job, _ = self.drive([("write_file", {"path": "calc.py", "content": code}), "DONE: ok"], task=task)
+            self.assertNotIn("Write the tests for", self.results(job)[0])
+
     def test_changes_that_bring_nothing_are_stopped(self):
         # on 31 December the 180B rewrote one wrong test for 25 minutes
         write(self.dir, {"calc.py": self.GOOD})

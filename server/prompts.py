@@ -169,6 +169,8 @@ STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests}
            "reply DONE: with the report now.")
 SAME_CALL = ("NOTE: you already made this exact call since your last edit and got this same output. Nothing changed. Do not run "
              "it again: make the next change, or if the task is done, reply DONE: with the report.{next}\n")
+TESTS_NEXT = ("The task asks for tests and there are none yet. Write the tests for {file} now, before you change it again. GGFAT then "
+              "runs them after every edit, and you see what is really wrong with it.")
 NEXT_STEP = (" The first step of your plan that is not ticked: {step}. If it is done, send the plan with it ticked. If not, do it "
              "now: write the file it needs with write_file.")
 SAME_LOOK = ("NOTE: you already made this exact call. The result is the same and stands above. Do not make it again: read_file the lines "

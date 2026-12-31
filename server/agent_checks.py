@@ -15,7 +15,7 @@ import memory_store
 from checkpoints import Checkpoints
 from config import log, receipt
 from context import CHARS_PER_TOKEN
-from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_RAN, TESTS_SAME, TESTS_STUCK, TESTS_STUCK_AGAIN
+from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_NEXT, TESTS_RAN, TESTS_SAME, TESTS_STUCK, TESTS_STUCK_AGAIN
 from safety import fence, injection_reason, needs_approval, redact
 from tools import run_env, run_tool
 
@@ -26,6 +26,8 @@ MAX_TRACE_CHARS = 4000
 QUICK_SECONDS = 15            # tests that take longer run when the model asks for them and at the end, not after each edit
 SHOWN_CHARS = 2000            # of a failing run after an edit: the end, where the errors are
 CODE = frozenset({".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".go", ".c", ".h", ".cc", ".cpp", ".hpp", ".lean"})
+ASKS_TESTS = re.compile(r"\b(?:unit)?tests?\b", re.I)
+WORTH_TESTING = 20             # lines a file has when it is more than a start
 STUCK_TRIES = 3                # changes in a row that did not bring the number of failing tests down
 TIMES = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")
 NO_PYTEST_HERE = re.compile(r"No module named ['\"]?pytest\b|\bpytest: (?:command )?not found")
@@ -109,7 +111,9 @@ def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
     except OSError as e:
         log(f"the new file cannot be checked: {e.strerror}")
         return ""
-    if not command or job.get("slow_tests") or needs_approval("run", job["auto"], job["tainted"]):
+    if not command:
+        return tests_next(job, path)
+    if job.get("slow_tests") or needs_approval("run", job["auto"], job["tainted"]):
         return ""
     emit(job, "verifying", command=command)
     started = time.monotonic()
@@ -134,6 +138,19 @@ def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
     if len(shown) > SHOWN_CHARS:
         shown = "[the start is left out]\n" + shown[-SHOWN_CHARS:].split("\n", 1)[-1]
     return "\n" + TESTS_FAIL.format(cmd=command) + "\n" + shown + stuck
+
+
+def tests_next(job: dict, path: Path) -> str:
+    """Asks for the tests the task wants, as long as there are none. Without them nothing tells the model what is really wrong:
+    on 31 December it polished one file for 15 minutes, and its first test run came at minute 27."""
+    if path.suffix not in CODE or not ASKS_TESTS.search(job["task"]) or _test_command(job):
+        return ""
+    try:
+        if sum(1 for line in path.read_text(errors="replace").splitlines() if line.strip()) < WORTH_TESTING:
+            return ""
+    except OSError:
+        return ""
+    return "\n" + TESTS_NEXT.format(file=path.name)
 
 
 def _stuck(job: dict, verdict: str, output: str, emit: Emit) -> str:
