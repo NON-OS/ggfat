@@ -22,6 +22,17 @@ http.server.HTTPServer(("127.0.0.1", int(os.environ["NONOS_LOCAL_PORT"])), H).se
 
 
 class Start(unittest.TestCase):
+    def test_the_dashboard_loads_without_the_cryptography_package(self):
+        code = ("import sys; sys.modules['cryptography'] = None; sys.path[:0] = ['tests', 'server']; import throwaway, agent, http_api, project_memory\n"
+                "from pathlib import Path; from types import SimpleNamespace\n"
+                "print(project_memory.recall(Path('.'), SimpleNamespace(model='m')))")
+        run = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60)
+        self.assertEqual((run.returncode, run.stdout.splitlines()[-1:]), (0, ["([], '', '')"]), run.stderr[-500:])
+
+    def test_both_installers_ask_for_the_cryptography_package(self):
+        for name in ("install.sh", "install-linux.sh"):
+            self.assertIn(" cryptography ", (REPO / "scripts" / name).read_text(), name)
+
     def test_outlives_the_group_that_started_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

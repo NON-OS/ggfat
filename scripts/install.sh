@@ -29,7 +29,7 @@ mkdir -p "$HOME_DIR/models" "$HOME_DIR/workspace"
 "$HOME_DIR/venv/bin/pip" install -q --upgrade pip
 "$HOME_DIR/venv/bin/pip" install -q \
   "git+https://github.com/ShinMegamiBoson/lookatmyquant.git@$LAMQ_COMMIT" \
-  "huggingface_hub" "httpx[socks]"
+  cryptography "huggingface_hub" "httpx[socks]"
 
 say "Tor as a local service"
 brew services start tor >/dev/null

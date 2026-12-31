@@ -14,17 +14,19 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 import code_index
 import codemap
 import parking
-import vault
-from config import HOME, log
+from config import HOME, log, vault
 from context import CHARS_PER_TOKEN
 from prompts import PROJECT_CHANGED, PROJECT_READ, PROJECT_TEXT
 from safety import fence, injection_reason, redact
+
+try:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+except ImportError:           # then nothing of a project is kept, and the dashboard still starts
+    InvalidTag = ValueError
 
 FOLDER = HOME / "learned"
 SHARE = 2                     # the project may fill one part in this many of the context
@@ -192,6 +194,8 @@ def _keep(root: Path, model: str, port: int, setup: str, of: list[dict]) -> bool
 
 def learn(root: Path, reader: Reader, ctx: int, tell: Callable[[str], None]) -> int:
     """Has the model read the project and keeps what it then knows. How many files it knows, 0 when that could not be kept."""
+    if vault is None:
+        raise RuntimeError("Keeping what a model read of a project needs the cryptography package. scripts/install.sh installs it.")
     model, backend, port = reader.model, reader.backend, reader.port
     backend.ensure(model)
     setup = reader.setup()
@@ -221,7 +225,7 @@ def recall(root: Path, reader: Reader) -> tuple[list[dict], str, str]:
     """(what the model already read, the files that changed since, an instruction-like phrase in any of it) for a new task, with the
     state loaded. Three times nothing when the project was not learned, too much changed, or the engine refused the state."""
     none = [], "", ""
-    if not _files(root, reader.model)[0].exists():
+    if vault is None or not _files(root, reader.model)[0].exists():
         return none
     known = _load(root, reader.model, reader.setup())
     if not known:
