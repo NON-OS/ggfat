@@ -1,7 +1,7 @@
 // The chat panel: messages, encrypted history, read links and streaming answers.
 import { api, clock, stream } from "./api.js";
 import { ask, renameInPlace } from "./ask.js";
-import { $, $$, state } from "./dom.js";
+import { $, $$, follower, state } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { enterSends } from "./tabs.js";
 import { hasFiles, split, takeFiles } from "./attach.js";
@@ -12,8 +12,9 @@ export const SUGGESTIONS = [
   "Read nonos.software and tell me what it is",
   "Roast my monthly AI subscriptions",
 ];
+const log = follower($("#log"));
 const modelName = (key) => state.models[key]?.label || key || "AI";
-export function bubble(role, html, label) {
+export function bubble(role, html, label, after) {
   $(".empty", $("#log"))?.remove();
   const d = document.createElement("div");
   d.className = "msg " + role;
@@ -25,8 +26,8 @@ export function bubble(role, html, label) {
     e.target.textContent = "Copied";
     setTimeout(() => (e.target.textContent = "Copy"), 1200);
   });
-  $("#log").appendChild(d);
-  $("#log").scrollTop = $("#log").scrollHeight;
+  if (after) after.after(d); else $("#log").appendChild(d);
+  log.keepUp();
   return d;
 }
 const shown = (m) => {
@@ -35,19 +36,20 @@ const shown = (m) => {
   return md(words) + labels;
 };
 export function renderChat() {
-  const log = $("#log");
-  log.innerHTML = "";
+  const box = $("#log");
+  box.innerHTML = "";
   if (!state.chat.length) {
-    log.innerHTML = `<div class="hero empty"><h1>Your AI.<br>Your machine.</h1>
+    box.innerHTML = `<div class="hero empty"><h1>Your AI.<br>Your machine.</h1>
       <p>Nothing you type here leaves this computer. Ask anything.</p>
       <div class="starters">${SUGGESTIONS.map((s) => `<button type="button">${esc(s)}</button>`).join("")}</div></div>`;
-    $$(".starters button", log).forEach((b) => (b.onclick = () => { $("#chatIn").value = b.textContent; $("#chatIn").focus(); }));
+    $$(".starters button", box).forEach((b) => (b.onclick = () => { $("#chatIn").value = b.textContent; $("#chatIn").focus(); }));
     return;
   }
   for (const m of state.chat) {
     const d = bubble(m.role === "user" ? "user" : "ai", shown(m), m.role === "user" ? "You" : modelName(m.model));
     d.dataset.raw = m.content;
   }
+  log.down();
 }
 // Chats are saved on this computer by the server, encrypted (AES-256-GCM).
 // The browser keeps only which chat is open.
@@ -133,24 +135,45 @@ export async function migrateOldChat() {
   if (r && r.id) localStorage.removeItem("nl.chat");
 }
 
-let chatAbort = null;
-$("#chatForm").onsubmit = async (e) => {
+let chatAbort = null, answering = false;
+const next = [];                          // questions sent while the model still writes, answered in turn
+$("#chatForm").onsubmit = (e) => {
   e.preventDefault();
   const typed = $("#chatIn").value.trim();
-  if ((!typed && !hasFiles()) || state.busy) return;
+  if ((!typed && !hasFiles()) || (state.busy && !answering)) return;
   const text = takeFiles(typed || "Tell me what is in this file.");
-  state.busy = true;
   $("#chatIn").value = "";
+  const question = bubble("user", shown({ role: "user", content: text }), "You");
+  log.down();
+  if (!answering) return void answer(text, question);
+  question.classList.add("waiting");
+  $(".stamp", question).textContent = "next";
+  next.push({ text, question });
+};
+// The next question in the queue. After a stop or an error the questions go back to the text field, for the user to decide.
+function goOn(ended) {
+  if (ended && next.length) {
+    const waiting = next.splice(0);
+    $("#chatIn").value = [...waiting.map((q) => q.text), $("#chatIn").value].filter(Boolean).join("\n\n");
+    waiting.forEach((q) => q.question.remove());
+  }
+  const q = next.shift();
+  if (!q) return;
+  q.question.classList.remove("waiting");
+  $(".stamp", q.question).textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  answer(q.text, q.question);
+}
+async function answer(text, question) {
+  state.busy = answering = true;
   $("#chatStop").hidden = false;
   state.chat.push({ role: "user", content: text });
-  bubble("user", shown({ role: "user", content: text }), "You");
   await saveChat();                       // a closed tab or a crash must not lose the question
 
   const model = state.current;
-  const d = bubble("ai", "", modelName(model));
+  const d = bubble("ai", "", modelName(model), question);
   const body = $(".body", d);
   d.classList.add("streaming");
-  let answer = "", think = "", thinkEl = null, srcEl = null, n = 0, t0 = 0;
+  let said = "", think = "", thinkEl = null, srcEl = null, n = 0, t0 = 0;
   // a slow computer reads for minutes before the first word: say what it does and for how long
   const asked = performance.now();
   let ticking = 0;
@@ -197,15 +220,14 @@ $("#chatForm").onsubmit = async (e) => {
     if (ev.kind === "text") {
       t0 ||= performance.now();
       n++;
-      if (thinkEl?.open && !answer) thinkEl.open = false;
-      answer += ev.text;
-      body.innerHTML = md(answer);
+      if (thinkEl?.open && !said) thinkEl.open = false;
+      said += ev.text;
+      body.innerHTML = md(said);
       live("writing");
     }
     if (ev.kind === "done") $("#chatStatus").textContent = `${ev.tok_s} tok/s · ${n} tokens`;
     if (ev.kind === "error") { d.classList.add("err"); body.textContent = ev.text; }
-    const log = $("#log");
-    log.scrollTop = log.scrollHeight;
+    log.keepUp();
   };
   chatAbort = new AbortController();
   try {
@@ -220,13 +242,15 @@ $("#chatForm").onsubmit = async (e) => {
   }
   clearInterval(ticking);
   d.classList.remove("streaming");
-  d.dataset.raw = answer;
-  if (answer) { state.chat.push({ role: "assistant", content: answer, model }); saveChat(); }
+  d.dataset.raw = said;
+  if (said) { state.chat.push({ role: "assistant", content: said, model }); saveChat(); }
   else if (!d.classList.contains("err")) body.textContent = "stopped before the first word";
-  state.busy = false;
+  const ended = chatAbort.signal.aborted || d.classList.contains("err");
+  state.busy = answering = false;
   $("#chatStop").hidden = true;
   chatAbort = null;
-};
+  goOn(ended);
+}
 $("#chatStop").onclick = () => chatAbort?.abort();
 enterSends($("#chatIn"), $("#chatForm"));
 // Loading takes a while on a slow computer: start with the first letter, not when the question is sent.

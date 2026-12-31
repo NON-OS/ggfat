@@ -1,6 +1,6 @@
 // The agent panel: start a task, watch each tool call, approve, stop or undo.
 import { api, clock } from "./api.js";
-import { $, state } from "./dom.js";
+import { $, state, follower } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { checked as showChecked, diffLines, resetInspector, touched } from "./inspector.js";
 import { onProjectJob, projectRunning, startProject, stopProject } from "./project.js";
@@ -52,15 +52,8 @@ export function summarize(name, text) {
   if (name === "tree") return ["", `${lines.length} entries`];
   return ["ok", lines[0].slice(0, 140)];
 }
-export const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-// The log follows the newest step until the user scrolls up, and follows again once they scroll back down.
-// Deciding from the scroll position alone lost track whenever a card grew by a long output in one go.
-let follow = true;
-const setFollow = (v) => { follow = v; };
-$("#agentLog").addEventListener("wheel", () => requestAnimationFrame(() => { follow = nearBottom($("#agentLog")); }), { passive: true });
-$("#agentLog").addEventListener("keyup", () => { follow = nearBottom($("#agentLog")); });
-$("#agentLog").addEventListener("pointerup", () => { follow = nearBottom($("#agentLog")); });
-export const keepUp = () => { if (follow) { const log = $("#agentLog"); log.scrollTop = log.scrollHeight; } };
+const steps = follower($("#agentLog"));
+export const keepUp = steps.keepUp;
 export function addCard(cls, html) {
   const log = $("#agentLog");
   const d = document.createElement("div");
@@ -158,7 +151,7 @@ onDeleteSession((id) => {               // null: every task went
 
 function taskCard(task, folder, net, isFollowUp) {
   resetInspector();
-  $("#agentLog").innerHTML = ""; setFollow(true);
+  $("#agentLog").innerHTML = ""; steps.down();
   $("#taint").hidden = true;
   const [head, ...rest] = task.split("\n\n");           // the first paragraph says what it is, the rest can wait
   return addCard("task", `<div class="lbl">${isFollowUp ? "Follow-up" : "Task"} in <span class="where">${esc(home(folder) || "new folder")}</span>${net === "tor" ? ", internet via Tor" : ""}</div><div>${esc(head)}</div>${rest.length ? `<details class="res"><summary>The whole task</summary><pre>${esc(rest.join("\n\n"))}</pre></details>` : ""}`);

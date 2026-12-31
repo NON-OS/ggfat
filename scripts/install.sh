@@ -26,8 +26,8 @@ brew install python@3.12 llama.cpp tor poppler
 say "Python environment in $HOME_DIR/venv"
 mkdir -p "$HOME_DIR/models" "$HOME_DIR/workspace"
 "$(brew --prefix python@3.12)/bin/python3.12" -m venv "$HOME_DIR/venv"
-"$HOME_DIR/venv/bin/pip" install -q --upgrade pip
-"$HOME_DIR/venv/bin/pip" install -q \
+"$HOME_DIR/venv/bin/python" -m pip install -q --upgrade pip
+"$HOME_DIR/venv/bin/python" -m pip install -q \
   "git+https://github.com/ShinMegamiBoson/lookatmyquant.git@$LAMQ_COMMIT" \
   cryptography "huggingface_hub" "httpx[socks]"
 

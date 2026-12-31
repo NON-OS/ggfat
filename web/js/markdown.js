@@ -26,6 +26,7 @@ export function tex(src) {
 const FORMULA = /(`[^`\n]+`)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([^\n]+?)\\\)|\$(?=\S)([^$\n]*[\\^_=][^$\n]*)(?<=\S)\$/g;
 
 const LISTS = [["ul", /^\s*[-*]\s+(.*)/], ["ol", /^\s*\d+[.)]\s+(.*)/]];
+const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;            // a line between two parts: --- or * * *
 const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 const row = (line, tag) => `<tr>${cells(line).map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
 
@@ -50,7 +51,7 @@ export function md(src) {
   let list = "";
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const [kind, shape] = LISTS.find(([, re]) => re.test(line)) || ["", null];
+    const [kind, shape] = LISTS.find(([, re]) => re.test(line) && !RULE.test(line)) || ["", null];
     if (kind !== list) {
       if (list) out.push(`</${list}>`);
       if (kind) out.push(`<${kind}>`);
@@ -69,7 +70,8 @@ export function md(src) {
       continue;
     }
     const heading = line.match(/^#{1,4}\s+(.*)/), quote = line.match(/^&gt;\s?(.*)/);
-    if (heading) out.push(`<h2>${heading[1]}</h2>`);
+    if (RULE.test(line)) out.push("<hr>");
+    else if (heading) out.push(`<h2>${heading[1]}</h2>`);
     else if (quote) out.push(`<blockquote>${quote[1]}</blockquote>`);
     else if (/^\u0000\d+\u0000$/.test(line) && blocks[parseInt(line.slice(1), 10)]?.startsWith("<pre")) out.push(line);
     else if (line.trim()) out.push(`<p>${line}</p>`);

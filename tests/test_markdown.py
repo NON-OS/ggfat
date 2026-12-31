@@ -24,6 +24,11 @@ class Markdown(unittest.TestCase):
                           '<p>so <span class="math">x<sup>2</sup> ≤ 10<sup>-3</sup></span>.</p>', '<p><span class="math">E = mc<sup>2</sup></span></p>',
                           alone.format("a  = 1<br>b  = 35%")])
 
+    def test_a_line_between_two_parts(self):
+        self.assertEqual(self.shown("a\n\n---\n\nb", "* * *", "- one\n- two", "| a |\n|---|\n| b |"),
+                         ["<p>a</p><hr><p>b</p>", "<hr>", "<ul><li>one</li><li>two</li></ul>",
+                          '<p>| a |</p><p>|---|</p><p>| b |</p>'])
+
     def test_money_code_and_paths_stay_as_they_are(self):
         self.assertEqual(self.shown("from $5 to $10", "`$$a \\times b$$`", "```sh\necho $$x$$\n```")[:2], ["<p>from $5 to $10</p>", "<p><code>$$a \\times b$$</code></p>"])
         self.assertIn("echo $$x$$", self.shown("```sh\necho $$x$$\n```")[0])

@@ -22,6 +22,8 @@
 .msg.user .body { background: var(--fill); border-radius: 18px 18px 5px 18px; padding: 10px 16px; max-width: 85%; }
 .msg.ai .body { font-size: 16px; line-height: 1.65; }
 .msg.ai.streaming .body::after { content: ""; display: inline-block; width: 9px; height: 17px; border-radius: 3px; background: var(--accent); vertical-align: -3px; margin-left: 3px; animation: breathe 1s ease-in-out infinite; }
+.msg.waiting .body { opacity: 0.6; }
+.body hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .msg.err .body { color: var(--del); }
 .copy { padding: 0 6px; font-size: 12px; font-weight: 500; background: transparent; color: var(--ink2); opacity: 0; }
 .msg:hover .copy, .copy:focus-visible { opacity: 1; }
