@@ -13,7 +13,7 @@
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
-    ggfat speed --hot           the 180B as a day of work finds it: a warm computer and a page of text to read first, with four ways to spend less power
+    ggfat speed --hot           the 180B as a day of work finds it: a warm computer and a page of text to read first, with ways to spend less power
     ggfat speed --use           run with the fastest setup of the last measurement from now on
     ggfat speed --use --lean    the same, and also allow leaning toward experts in memory: as good on test text, but some words differ
     ggfat speed --reset         back to the normal settings
@@ -105,7 +105,9 @@ QUICK = (NOW, "early 8", "helper, 60% sure")      # what `--quick` keeps, or eve
 # what `--hot` compares. A warm Mac without a fan gives the chip about 10 watts instead of 17, so there the way that needs
 # the least energy a token is the fastest. macOS runs work of the kind "utility" on the small cores and leaves its watts to the GPU
 SMALL_CORES = ["/usr/sbin/taskpolicy", "-c", "utility"]
-WARM = {NOW: ([], {}), "small cores": (SMALL_CORES, {}), "copies soon": ([], SOON), "both": (SMALL_CORES, SOON)}
+WARM = {NOW: ([], {}), "small cores": (SMALL_CORES, {}), "queued": ([], SOON)}
+# the setup that wrote 38 tok/s on a cool Mac, only with the helper on the disk
+FAST = {"fast mode": ([], BEST), "fast, small cores": (SMALL_CORES, BEST)}
 HEAT_SECONDS, HOT = 300, 2              # it writes until macOS calls the chip hot, or for this long
 PAGE_CHARS, PAGE_TOKENS = 12_000, 300
 ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
@@ -404,15 +406,17 @@ def after(key: str, folder: Path) -> list[dict]:
     return rows
 
 
-def hot(key: str, folder: Path) -> list[dict]:
-    """How fast it writes once the computer is warm, for each way in WARM. The first way runs again at the end."""
-    command = BACKEND.command(key)
-    command[command.index("--port") + 1] = str(PORT)
+def hot(key: str, helper: Path | None, folder: Path) -> list[dict]:
+    """How fast it writes once the computer is warm, for each way in WARM and FAST. The first way runs again at the end."""
+    every = setups(key, helper)
+    ways = {**WARM, **(FAST if helper else {})}
+    fast = with_copies(every[f"helper, {max(AHEAD)} ahead"]) if helper else []
     page = long_question()[:PAGE_CHARS]
     asks = [as_chat(key, f"{page}\n\n{ask}", PAGE_TOKENS, cache_prompt=True) for ask in ("Explain in detail what this code does.", "Which parts of this code can fail, and how?")]
     rows, warm = [], False
-    for n, way in enumerate([*WARM, NOW], 1):
-        run, switches = WARM[way]
+    for n, way in enumerate([*ways, NOW], 1):
+        run, switches = ways[way]
+        command = fast if way in FAST else every[NOW]
         log = folder / f"{key}-hot-{n}.log"
         try:
             with started(key, [*run, *command], log, {**tuned.switches(key), **switches}), contextlib.ExitStack() as stop:
@@ -422,7 +426,9 @@ def hot(key: str, folder: Path) -> list[dict]:
                 while time.time() < until and (power.thermal_level() or 0) < HOT:
                     post(as_chat(key, PROMPTS["code"], PAGE_TOKENS))
                 warm = True
-                for ask in asks:
+                for question in asks:
+                    # the fast mode has its own number of guesses
+                    ask = {k: v for k, v in question.items() if way not in FAST or k != "speculative.n_max"}
                     watch.take()
                     heat = power.thermal_level()
                     answer = post(ask)
@@ -431,7 +437,7 @@ def hot(key: str, folder: Path) -> list[dict]:
                     rows.append({"way": way, "read": t["prompt_n"], "read_s": t["prompt_ms"] / 1000, "tok_s": t["predicted_per_second"], "heat": [heat, power.thermal_level()], "chip": did,
                                  "pass_ms": t["predicted_ms"] / max(1, wrote - (t.get("draft_n_accepted") or 0)), "answer": answer["choices"][0]["message"]["content"]})
                     (folder / "hot.json").write_text(json.dumps(rows, indent=1))
-                    print(f"  {n}/{len(WARM) + 1} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
+                    print(f"  {n}/{len(ways) + 1} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
         except KeyboardInterrupt:
             print("\nStopped.")
             break
@@ -442,13 +448,13 @@ def hot(key: str, folder: Path) -> list[dict]:
 
 def hot_table(rows: list[dict]) -> str:
     names = ("chip W", "cpu W", "gpu W", "gpu MHz", "SSD MB/s")
-    lines = [f"{'':16}{'read now':>9}{'seconds':>9}{'tok/s':>7}{'ms a pass':>11}" + "".join(f"{n:>10}" for n in names) + f"{'heat':>8}  answer"]
+    lines = [f"{'':19}{'read now':>9}{'seconds':>9}{'tok/s':>7}{'ms a pass':>11}" + "".join(f"{n:>10}" for n in names) + f"{'heat':>8}  answer"]
     first = {}
     for r in rows:
         at = "page" if r["read"] > SMALL else "next"
         same = "the same" if first.setdefault(at, r["answer"]) == r["answer"] else "differs"
         cells = "".join(f"{r['chip'][n]:10.1f}" if n in r["chip"] else f"{'--':>10}" for n in names)
-        lines.append(f"{r['way']:16}{r['read']:9}{r['read_s']:9.1f}{r['tok_s']:7.1f}{r['pass_ms']:11.0f}{cells}{r['heat'][0]!s:>4} to {r['heat'][1]}  {same}")
+        lines.append(f"{r['way']:19}{r['read']:9}{r['read_s']:9.1f}{r['tok_s']:7.1f}{r['pass_ms']:11.0f}{cells}{r['heat'][0]!s:>4} to {r['heat'][1]}  {same}")
     return "\n".join(lines)
 
 
@@ -631,7 +637,7 @@ def main() -> None:
         return print(f"\n{text}\n\nKept in {folder}")
     if args.hot:
         print(f"\n{MODELS[keys[0]]['label']}: writing on a warm computer, after reading a page", flush=True)
-        text = hot_table(hot(keys[0], folder))
+        text = hot_table(hot(keys[0], args.helper or find_helper(keys[0]), folder))
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     if args.after:
