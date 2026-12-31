@@ -18,7 +18,7 @@ from chats import chat_vault
 from checkpoints import history_of
 from config import HOME, SANDBOX, log
 from project import OPEN, PROJECTS
-from signing import SIGNER
+from signing import SIGNER, forget
 
 
 def _digest(text: str) -> str:
@@ -27,7 +27,7 @@ def _digest(text: str) -> str:
 
 def _drop_receipts(wanted) -> int:
     """Deletes the receipts for which `wanted(receipt)` holds."""
-    gone = 0
+    gone = forget(wanted)
     for file in SIGNER.files() if SIGNER else []:
         receipt = SIGNER.read(file)
         if receipt and wanted(receipt):

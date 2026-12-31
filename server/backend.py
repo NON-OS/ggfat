@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import glob
+import http.client
 import json
 import re
 import os
@@ -74,6 +75,7 @@ class Backend:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.proc: subprocess.Popen | None = None
+        self.unloaded: list = []     # the last processes that were ended on purpose
         self.model: str | None = None
         self.state = "idle"  # idle, loading, ready, error
         self.error = ""
@@ -158,6 +160,7 @@ class Backend:
     def _stop_locked(self) -> None:
         GOVERNOR.stop()
         if self.proc and self.proc.poll() is None:
+            self.unloaded = [*self.unloaded[-3:], self.proc]        # an answer that ends now did not fail
             os.killpg(self.proc.pid, signal.SIGTERM)
             try:
                 self.proc.wait(timeout=20)
@@ -255,9 +258,15 @@ class Backend:
 
     def stream(self, *args, **kwargs):
         """See _stream. Counts the reply as running until it ends or the caller stops listening."""
+        stop = kwargs.get("stop_flag")
+        if stop is not None and stop.is_set():
+            return
         self.answering += 1
         try:
             yield from self._stream(*args, **kwargs)
+        except (OSError, http.client.HTTPException):
+            if stop is None or not stop.is_set():       # else the caller hung up, see open_local
+                raise
         finally:
             self.answering -= 1
 
@@ -271,6 +280,7 @@ class Backend:
         token, since on a model streaming from the SSD every rejected draft token costs its own reads."""
         # on_read(done, total, seconds) is told how far the model is with reading the prompt
         self.ensure(key)
+        proc = self.proc
         req_body = {"model": self.request_model(key), "messages": messages,
                     "max_tokens": max_tokens, "temperature": temperature, "stream": True}
         if tools:
@@ -303,7 +313,7 @@ class Backend:
         calls: dict[int, dict] = {}
         opening = "" if MODELS[key].get("always_thinks") else None      # the first words, held back while they may be empty think tags
         try:
-            resp = open_local(req, timeout=1800)
+            resp = open_local(req, timeout=1800, **({} if stop_flag is None else {"stop": stop_flag}))
         except urllib.error.HTTPError as e:
             try:
                 err = json.loads(e.read().decode("utf-8", "replace")).get("error", {})
@@ -329,6 +339,8 @@ class Backend:
                 except ValueError:
                     continue
                 if obj.get("error"):
+                    if proc in self.unloaded:
+                        break
                     self._failed(obj["error"])
                 if on_read and isinstance(at := obj.get("prompt_progress"), dict):
                     kept = at.get("cache") or 0
@@ -371,6 +383,8 @@ class Backend:
                     c["arguments"] += fn.get("arguments") or ""
                     yield "tool_delta", fn.get("arguments") or fn.get("name") or ""
         if not whole and not (stop_flag is not None and stop_flag.is_set()):
+            if proc is not None and proc in self.unloaded:
+                raise RuntimeError("the model was unloaded before the answer was complete. The next question loads it again")
             raise RuntimeError("the model was stopped before the answer was complete")      # crashed, unloaded or switched
         self.full = self.cut and 0 < written < max_tokens
         speeds.note(key, timings)

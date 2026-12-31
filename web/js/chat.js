@@ -249,7 +249,7 @@ async function answer(text, question) {
     log.keepUp();
   });
   const onEvent = (ev) => {
-    if (ev.kind === "status" && ev.text !== "signing receipt") wait(ev.text);
+    if (ev.kind === "status") wait(ev.text);
     if (ev.kind === "reading" && ev.total > 0 && ev.done < ev.total) {
       const left = ev.done > 0 && ev.seconds > 0 ? (ev.seconds / ev.done) * (ev.total - ev.done) : 0;
       wait(`reading ${ev.total.toLocaleString()} tokens${ev.done > 0 ? ` · ${Math.round((100 * ev.done) / ev.total)}%` : ""}${left > 60 ? ` · about ${Math.round(left / 60)} min left` : left > 5 ? ` · about ${Math.round(left)} s left` : ""}`);

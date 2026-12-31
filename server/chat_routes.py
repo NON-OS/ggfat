@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import socket
 import threading
 import time
 import uuid
@@ -13,7 +14,7 @@ from backend import BACKEND, ContextOverflow
 from config import DEFAULT_MODEL, MODELS, log, receipt
 from prompts import CHAT_RULES, COUNCIL_REVIEW
 from safety import FetchRefused
-from signing import SIGNER, model_record, sign_receipt
+from signing import SIGNER, sign_later
 from tools import strip_html
 import passages
 import speeds
@@ -55,9 +56,41 @@ def without_oldest(messages: list[dict], over: ContextOverflow) -> int:
 class ChatRoutes:
     """The /api/chat and /api/council part of the dashboard's request handler."""
 
+    @contextlib.contextmanager
+    def _until_gone(self):
+        """An event that is set as soon as the client closes the connection. Writing to it is too late to notice: while the
+        model reads a long prompt there is nothing to write."""
+        gone, over = threading.Event(), threading.Event()
+
+        def watch(sock):
+            while not over.wait(0.25):
+                try:
+                    if not sock.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT):
+                        break
+                except (BlockingIOError, InterruptedError):
+                    continue
+                except OSError:
+                    break
+            else:
+                return
+            gone.set()
+        sock = getattr(self, "connection", None)
+        thread = threading.Thread(target=watch, args=(sock,), daemon=True) if sock else None
+        if thread:
+            thread.start()
+        try:
+            yield gone
+        finally:
+            over.set()
+            if thread:
+                thread.join()
+
     def _chat(self, body: dict) -> None:
+        with self._until_gone() as stop:
+            self._chat_until(stop, body)
+
+    def _chat_until(self, stop: threading.Event, body: dict) -> None:
         self._sse_start()
-        stop = threading.Event()
         try:
             self._sse({"kind": "status", "text": f"loading {body.get('model', 'qwen4')}"})
             BACKEND.ensure(body.get("model", DEFAULT_MODEL))
@@ -128,20 +161,18 @@ class ChatRoutes:
                         raise RuntimeError(f"this is too long for the model: {over.n_prompt:,} tokens, and it holds {over.n_ctx:,}. "
                                            "Ask with a shorter text or a smaller file") from None
                     self._sse({"kind": "forgot", "messages": gone})
+            if stop.is_set():
+                return
             self._sse({"kind": "done", "tok_s": round(BACKEND.last_tok_s, 1), "cut": BACKEND.cut})
             key = body.get("model", DEFAULT_MODEL)
             if SIGNER and answer:
-                self._sse({"kind": "status", "text": "signing receipt"})
-                r = sign_receipt({"kind": "chat", "model": model_record(key), "input": question,
+                sign_later(key, {"kind": "chat", "input": question,
                                   "input_sha256": receipt.sha256_text(question), "output": answer,
                                   "output_sha256": receipt.sha256_text(answer), "sources": sources,
                                   "deep_think": bool(body.get("think", False)),
                                   "tor": {"enabled": TOR.enabled, "exit_last_checked": TOR.checked.get("ip", ""),
                                           "is_tor": TOR.checked.get("is_tor", False)},
                                   "inference_network": BACKEND.last_net or {}})
-                if r:
-                    self._sse({"kind": "receipt", "id": r["id"], "model": r["model"]["fingerprint"][:12],
-                               "offline": (r.get("inference_network") or {}).get("offline"), "sources": len(sources)})
         except (BrokenPipeError, ConnectionResetError):
             stop.set()
         except Exception as e:
@@ -150,6 +181,10 @@ class ChatRoutes:
 
     def _council(self, body: dict) -> None:
         """Fast model drafts, strong model reviews and writes the answer."""
+        with self._until_gone() as stop:
+            self._council_until(stop, body)
+
+    def _council_until(self, stop: threading.Event, body: dict) -> None:
         self._sse_start()
         msgs = body["messages"]
         drafter, judge = body.get("drafter", "deepseek"), body.get("judge", DEFAULT_MODEL)
@@ -160,10 +195,12 @@ class ChatRoutes:
             self._sse({"kind": "status", "text": f"{name[drafter]} is drafting"})
             draft = ""
             # without the hidden reasoning: it used up the whole length and left no draft. The judge is the one who thinks
-            for kind, piece in BACKEND.stream(drafter, msgs, max_tokens=2048, think=False):
+            for kind, piece in BACKEND.stream(drafter, msgs, max_tokens=2048, think=False, stop_flag=stop):
                 if kind == "text":
                     draft += piece
                 self._sse({"kind": "draft" if kind == "text" else "draft_think", "text": piece})
+            if stop.is_set():
+                return
             if not draft.strip():
                 raise RuntimeError(f"{name[drafter]} wrote no draft. Pick another drafter.")
             self._sse({"kind": "status", "text": f"loading {name[judge]}"})
@@ -172,10 +209,12 @@ class ChatRoutes:
             request = msgs[-1]["content"]
             review = [*msgs[:-1], {"role": "user", "content": COUNCIL_REVIEW.format(request=request, draft=draft)}]
             final = ""
-            for kind, piece in BACKEND.stream(judge, review, max_tokens=8192):
+            for kind, piece in BACKEND.stream(judge, review, max_tokens=8192, stop_flag=stop):
                 if kind == "text":
                     final += piece
                 self._sse({"kind": kind, "text": piece})
+            if stop.is_set():
+                return
             if not final.strip():
                 raise RuntimeError(f"{name[judge]} used up its length on reasoning and wrote no answer.")
             self._sse({"kind": "done", "tok_s": round(BACKEND.last_tok_s, 1)})

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import http.client
 import json
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -53,8 +55,16 @@ class V1Routes:
         BACKEND.holds_agent = False
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}{path}", data=json.dumps(body).encode(),
                                      headers={"content-type": "application/json"})
+        with self._until_gone() as gone:
+            try:
+                self._forward(req, key, bool(body.get("stream")), gone)
+            except (OSError, http.client.HTTPException):
+                if not gone.is_set():
+                    raise
+
+    def _forward(self, req: urllib.request.Request, key: str, stream: bool, gone: threading.Event) -> None:
         try:
-            r = open_local(req, timeout=1800)
+            r = open_local(req, timeout=1800, stop=gone)
         except urllib.error.HTTPError as e:
             data = e.read()
             self.send_response(e.code)
@@ -68,7 +78,7 @@ class V1Routes:
             self.send_header("content-type", r.headers.get("content-type", "application/json"))
             self.send_header("cache-control", "no-cache")
             self.send_header("x-nonos-model", key)
-            if not body.get("stream"):
+            if not stream:
                 data = r.read()
                 self.send_header("content-length", str(len(data)))
                 self.end_headers()
