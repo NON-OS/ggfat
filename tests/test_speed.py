@@ -291,7 +291,7 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
         def start(command, **more):
             started.update(more["env"])
             raise OSError("enough")
-        with mock.patch.object(speed.subprocess, "Popen", start), self.assertRaises(OSError):
+        with mock.patch.object(backend, "reads_big", return_value=False), mock.patch.object(speed.subprocess, "Popen", start), self.assertRaises(OSError):
             speed.measure("qwen38fn", ["engine", "--moe-cache-mib", "1"], {}, 1, log=self.home / "log", switches={"LLAMA_METAL_SPIN_US": "9"})
         self.assertEqual((started["GGML_METAL_NO_RESIDENCY"], started["LLAMA_METAL_SPIN_US"]), ("1", "9"))
 
