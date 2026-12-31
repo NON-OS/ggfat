@@ -46,6 +46,12 @@ class Names(ProjectFolder):
                      "from ....... import far\n", "from tool.cli import *\n"):
             self.assertEqual(self.project(test), "", test)
 
+    def test_a_project_one_folder_down_and_a_name_that_is_there_twice(self):
+        write(self.dir, {"app/tool/__init__.py": "", "app/tool/cli.py": CLI, "app/tests/test_cli.py": "from tool import cli\ncli._run([])\n"})
+        self.assertIn("app/tool/cli.py has no _run", code_names.note(self.dir, self.dir / "app/tests/test_cli.py"))
+        write(self.dir, {"tool/__init__.py": "", "tool/cli.py": "def _run(a): pass\n"})
+        self.assertEqual(code_names.note(self.dir, self.dir / "app/tests/test_cli.py"), "")
+
     def test_a_link_out_of_the_project_is_not_followed(self):
         outside = self.dir.parent / (self.dir.name + "-outside.py")
         outside.write_text("secret_name = 1\n")
@@ -85,6 +91,26 @@ class AfterAnEdit(ScriptedAgent):
         job, _ = self.drive([("write_file", {"path": f"m{n}.py", "content": f"x = {n}\n"}) for n in (1, 2)])
         self.assertIn("they fail", self.results(job)[0])
         self.assertIn("the same failures as before", self.results(job)[1])
+
+    def test_a_project_one_folder_down_is_tested_too(self):
+        write(self.dir, {"calc/calc.py": self.BAD})
+        job, _ = self.drive([("write_file", {"path": "calc/tests/test_calc.py", "content": self.TEST}),
+                             ("edit_file", {"path": "calc/calc.py", "old": "a - b", "new": "a + b"}), "DONE: fixed", "DONE: fixed"])
+        self.assertIn("they fail", self.results(job)[0])
+        self.assertIn("they pass", self.results(job)[1])
+        self.assertEqual([e["verdict"] for e in job["events"] if e["kind"] == "gate"], ["pass"])
+
+    def test_tests_that_passed_are_not_run_for_ever(self):
+        write(self.dir, {"calc.py": self.GOOD, "tests/test_calc.py": self.TEST})
+        check = "python3 -m unittest discover -s tests"
+        job, _ = self.drive([("run", {"command": check}), ("run", {"command": check + " 2>&1"}), ("run", {"command": "echo x >> notes.txt"}),
+                             ("run", {"command": check + " -v"}), ("run", {"command": "cd /; true"}), ("run", {"command": check + " -v 2>&1"})])
+        self.assertEqual(["already passed" in text for text in self.results(job)], [False, True, False, False, False, True])
+
+    def test_a_run_without_tests_proves_nothing(self):
+        (self.dir / "tests").mkdir()
+        job, _ = self.drive([("run", {"command": "python3 -m unittest discover -s tests"})])
+        self.assertIn("no test ran", self.results(job)[0])
 
     def test_an_empty_folder_starts_with_the_python_version(self):
         _, seen = self.drive(["DONE: hello"])

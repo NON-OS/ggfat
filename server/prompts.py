@@ -39,6 +39,7 @@ First decide what kind of task this is:
 - New work in an empty folder: build it as a small, real project, the way a senior engineer would ship it.
   Its size follows the task. A tool that does one thing is one module of 50 to 150 lines and 8 to 15 short tests.
   Add only options the task asks for, and split into more files only when one would pass about 250 lines.
+  The work folder is the project: its files go straight into it, not into one more folder with the project's name.
   1. Plan first, in one message and before any file: what it does exactly, its inputs and outputs, the edge
      cases and errors it must handle, the file layout, and how you will prove it works.
   2. Layout. Python: a package folder named after the project with __init__.py and __main__.py for a CLI,
@@ -240,5 +241,8 @@ PROJECT_CHANGED = ("These files changed after you read them. This is how they ar
 PYTHON_HERE = "python3 here is {version}: do not check it again."
 PYTHON_NO_PYTEST = "pytest is not installed: write the tests as unittest.TestCase classes."
 TESTS_RAN = "GGFAT ran the project's tests after this change: they pass ({last})."
+RAN_NO_TESTS = "\nNOTE: no test ran, so this proves nothing. The tests are somewhere else, or are not named test_*.py."
+STILL_PASSING = ("\nNOTE: these tests already passed and no file changed since. The work is checked: tick the last steps off "
+                 "and reply DONE: with the report now.")
 TESTS_SAME = "GGFAT ran the project's tests after this change: the same failures as before."
 TESTS_FAIL = "GGFAT ran the project's tests after this change (`{cmd}`) and they fail:"

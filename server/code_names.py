@@ -80,11 +80,9 @@ class _Project:
         parts = dotted.split(".")
         if not all(parts) or parts[0] in getattr(sys, "stdlib_module_names", ()):
             return None
-        for base in (self.root, self.root / "src", near.parent):
-            found = self.file(base.joinpath(*parts))
-            if found:
-                return found
-        return None
+        above = [p for p in near.parents if p.is_relative_to(self.root)]
+        found = {path for base in above for folder in (base, base / "src") if (path := self.file(folder.joinpath(*parts)))}
+        return found.pop() if len(found) == 1 else None         # two of that name: which one is meant depends on how it runs
 
     def file(self, place: Path) -> Path | None:
         for path in (place / "__init__.py", place.with_name(place.name + ".py")):

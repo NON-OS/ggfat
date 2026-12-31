@@ -23,6 +23,17 @@ class Gate(ProjectFolder):
         d = write(Path(tempfile.mkdtemp(dir=self.dir)), {"package.json": '{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}'})
         self.assertIsNone(gate.check_command(d))
 
+    def test_a_project_in_the_only_folder_that_has_tests(self):
+        write(self.dir, {"my app/tests/test_a.py": "", "docs/x.md": ""})
+        self.assertTrue(gate.check_command(self.dir).startswith("cd './my app' && {"))
+        write(self.dir, {"other/tests/test_a.py": ""})
+        self.assertIsNone(gate.check_command(self.dir))
+
+    def test_all_passed(self):
+        for text, want in (("exit 0\nRan 3 tests in 0.1s\n\nOK", True), ("exit 0\n3 passed in 0.1s", True), ("exit 0\nok", False), ("exit 1\n3 passed", False),
+                           ("exit 0\nRan 3 tests in 0.1s\n\nFAILED (errors=1)", False), ("exit 0\n1 failed, 3 passed", False), ("exit 0\nRan 0 tests", False)):
+            self.assertEqual(gate.all_passed(text), want, text)
+
     def test_outcome(self):
         for text, want in (("exit 0\n3 passed", "pass"), ("exit 1\n1 failed", "fail"), ("exit 127\nnot found", "none"),
                            ("exit 5\nno tests ran in 0.01s", "none"), ("exit 0\nRan 0 tests in 0.0s", "none"), ("ERROR: x", "none"),

@@ -24,9 +24,9 @@ from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_b
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
-                     OUT_OF_STEPS, PIN, PLAN_HELD, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, SAY_WHAT_YOU_FOUND,
-                     SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, TESTS_PASS, TOOLS, USER_SAID,
-                     calls_in_text)
+                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, SAY_WHAT_YOU_FOUND,
+                     SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
+                     USER_SAID, calls_in_text)
 import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, inside_sandbox, jail_description, project_folder
@@ -354,6 +354,7 @@ class Agent:
             offered = {t["function"]["name"] for t in tools}
             keep = 2 + self._known_project(job, msgs, tools)
             failed: dict[str, int] = {}
+            green = ""                        # the project's last state in which the model saw all its tests pass
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
             repeats, empty, told_pytest = 0, 0, False      # empty: searches in a row without a match
             plans: set[str] = set()           # plans sent since the last file change
@@ -622,6 +623,13 @@ class Agent:
                     fresh += not result.startswith("ERROR")
                     if off and fresh >= LOOKS_BACK and times_off == 1:
                         off, tools = "", [t for t in every_tool if t in tools or t["function"]["name"] == off]
+                if name == "run":
+                    if gate.RAN_NONE.search(result):
+                        result += RAN_NO_TESTS
+                    elif gate.all_passed(result) and job["snaps"] and job["snaps"][-1][0] == step:
+                        state = job["snaps"][-1][1]         # as it was right before this run
+                        result += STILL_PASSING if green and not cps.diff(green, state).strip() else ""
+                        green = state
                 result, hidden = redact(result)
                 if hidden:
                     self.emit(job, "redacted", name=name, count=hidden)

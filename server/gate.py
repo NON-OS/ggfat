@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 ROUNDS = 3                      # how often a failing check sends the model back to work
@@ -12,11 +13,24 @@ MAX_CONFIG_CHARS = 200_000
 NOT_RUNNABLE = ("126", "127")   # the shell's codes for a command it cannot execute or find
 TIMED_OUT = "exit 124"          # what a command that ran out of time reports: tests that hang have failed
 NO_TESTS_FOUND = "5"            # pytest and unittest
+MAX_FOLDERS = 200               # a folder with more than this in it is not searched for the project
+RAN_NONE = re.compile(r"^(?:Ran 0 tests|.*no tests ran)", re.M | re.I)
+TESTS_RAN = re.compile(r"^(?:Ran [1-9]\d* tests?\b|.*\b\d+ passed\b|test result: ok)", re.M)
+TESTS_BROKE = re.compile(r"\b(?:FAILED|FAIL|ERROR|Traceback|[1-9]\d* (?:failed|errors?))\b")
 
 
 def check_command(base: Path) -> str | None:
-    """The project's own test command, or None when it has no tests this can recognise.
-    OSError when a project file cannot be read."""
+    """The project's own test command, or None when it has no tests this can recognise. When the project is not in `base`
+    itself but in the only folder of it that has tests, the command goes there first. OSError when a file cannot be read."""
+    if command := _command_in(base):
+        return command
+    folders = [f for f in base.iterdir() if f.is_dir() and not f.is_symlink() and not f.name.startswith(".")
+               and f.name not in ("node_modules", "venv", "env", "target", "build", "dist")] if base.is_dir() else []
+    found = [(f, command) for f in sorted(folders) if (command := _command_in(f))] if len(folders) <= MAX_FOLDERS else []
+    return f"cd {shlex.quote('./' + found[0][0].name)} && {{ {found[0][1]}; }}" if len(found) == 1 else None
+
+
+def _command_in(base: Path) -> str | None:
     def text(name: str) -> str:
         p = base / name
         return p.read_text(errors="replace")[:MAX_CONFIG_CHARS] if p.is_file() and not p.is_symlink() else ""
@@ -55,3 +69,9 @@ def outcome(result: str) -> str:
     if m[1] == "0":
         return "none" if re.search(r"Ran 0 tests", result) else "pass"
     return "fail"
+
+
+def all_passed(result: str) -> bool:
+    """Whether a command the model ran itself was a test run and all of it passed. Its exit code alone does not say so:
+    `python3 -m unittest | tail` ends well whatever the tests did."""
+    return outcome(result) == "pass" and bool(TESTS_RAN.search(result)) and not TESTS_BROKE.search(result)
