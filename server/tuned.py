@@ -12,7 +12,7 @@ from config import HOME, log
 FILE = HOME / "tuned.json"
 UNPACK = "LLAMA_METAL_IQ"          # adds up in another order, so the last digits differ
 SWITCHES = ("LLAMA_MOE_DIRECT_MAPS", "LLAMA_METAL_SPIN_US", "LLAMA_MOE_ALIGNED_READ", "LLAMA_MOE_FAST_READ_KB",
-            "LLAMA_MOE_ZERO_ONCE", "LLAMA_MOE_EARLY", "LLAMA_METAL_CHUNK", UNPACK)
+            "LLAMA_MOE_ZERO_ONCE", "LLAMA_MOE_EARLY", "LLAMA_METAL_CHUNK", "LLAMA_MOE_QUEUE", UNPACK)
 LEAN = "LLAMA_MOE_ROUTE_BIAS"      # leans toward experts already in memory. It changes some words, so only the user switches it on
 
 PROTECT = "LLAMA_MOE_ROUTE_PROTECT"   # and this many of the first choices for every token are never changed

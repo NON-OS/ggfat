@@ -155,13 +155,13 @@ echo "every expert, one pass   $ms ms"
             self.assertEqual(speed.fastest(kept["rows"]), "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies")      # fastest, but it wrote something else
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
-            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "8", "LLAMA_METAL_CHUNK": "32", tuned.UNPACK: "3"})
+            self.assertEqual(tuned.switches("qwen38fn"), {"LLAMA_MOE_EARLY": "8", "LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1", tuned.UNPACK: "3"})
             args = json.loads(tuned.FILE.read_text())["qwen38fn"]["args"]
             self.assertIn("helper.gguf", args)
             self.assertEqual(args[-4:], speed.COPIES)               # the fastest of those that write the same
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use(lean=True)
-            self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "6.4", tuned.PROTECT: "4", "LLAMA_METAL_CHUNK": "32", tuned.UNPACK: "3"})
+            self.assertEqual(tuned.switches("qwen38fn"), {tuned.LEAN: "6.4", tuned.PROTECT: "4", "LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1", tuned.UNPACK: "3"})
 
     def test_a_slow_moment_of_the_machine_is_not_a_gain(self):
         slow, fast = self.rows(every=10.3), self.rows(every=20.9)

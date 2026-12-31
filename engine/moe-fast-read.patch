@@ -99,16 +99,31 @@ index 949114f35..579729724 100644
  
  common_speculative_draft_params & common_speculative_get_draft_params(common_speculative * spec, llama_seq_id seq_id);
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index 88def1505..729d2612f 100644
+index 88def1505..2a3058cbf 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
-@@ -2193,8 +2193,14 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+@@ -2173,6 +2173,13 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+         }
+     }
+ 
++    // NØNOS: cache-aware routing has a small list for every layer, set once before the graph runs. Waiting for the GPU to copy it, as
++    // below, would stop it in every layer. In the queue the copy is made after whatever still uses that memory
++    if (strncmp(input->name, "moe_route_scale-", 16) == 0 && split_backend->iface.set_tensor_async != NULL) {
++        ggml_backend_tensor_set_async(split_backend, input_cpy, input->data, 0, ggml_nbytes(input));
++        return false;
++    }
++
+     // without pipeline parallelism the input copy has a single slot, so it can be written in order on the split backend
+     ggml_backend_buffer_t input_buf = input->view_src ? input->view_src->buffer : input->buffer;
+     if (sched->fast_async_host_input[split_backend_id] && sched->events[split_backend_id][sched->cur_copy] == NULL &&
+@@ -2193,8 +2200,15 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
          return false;
      }
  
 +    // NØNOS split-phase: the pass B slot map is written into its own copy in the backend queue, after pass A
-+    // was queued, so the GPU can keep running pass A while the callback waits for the expert reads
-+    const bool no_wait = sched->callback_copy != NULL && strncmp(input->name, "moe_cache.slot_map_b", 20) == 0;
++    // was queued, so the GPU can keep running pass A while the callback waits for the expert reads.
++    // The one of pass A as well, or its callback waits by itself
++    const bool no_wait = sched->callback_copy != NULL && (strncmp(input->name, "moe_cache.slot_map_b", 20) == 0 || strncmp(input->name, "moe_cache.slot_map-", 19) == 0);
 +
      // wait for the split backend to finish using the input before overwriting it
 -    if (sched->events[split_backend_id][sched->cur_copy] != NULL) {
@@ -765,10 +780,10 @@ index 39715bfc3..e61e17c0a 100644
      // list of [first, last) byte ranges within a file
      using ranges = std::vector<std::pair<size_t, size_t>>;
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index db30860ca..18f3920ce 100644
+index db30860ca..3d430d938 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
-@@ -6,6 +6,21 @@
+@@ -6,6 +6,22 @@
  #include "llama-model.h"
  
  #include "ggml-cpp.h"
@@ -784,13 +799,14 @@ index db30860ca..18f3920ce 100644
 +#include <condition_variable>
 +#include <deque>
 +#include <functional>
++#include <map>
 +#include <memory>
 +#include <mutex>
 +#include <thread>
  
  #include <algorithm>
  #include <array>
-@@ -24,6 +39,565 @@ namespace {
+@@ -24,6 +40,572 @@ namespace {
  // CRF (combined recency and frequency) = uses of an expert, decayed with a half-life of N tokens, retained across evictions
  // class = floor(log2(CRF)), at most n_class - 1; each slot is in the LRU list of the class, as of its last use
  // victim: an empty slot, or the least recently used slot of each list not in the current plan() with the max age/2^class
@@ -1270,6 +1286,13 @@ index db30860ca..18f3920ce 100644
 +    }();
 +    return on;
 +}
++// NØNOS queue ahead: pass A only needs to know which experts are in memory, and that is known before the router picks. So it is
++// queued right behind the router, and the GPU goes on while the CPU reads the picks and fetches the missing experts for pass B.
++// Without it the GPU stands still in every layer until the CPU has seen the picks and answered. LLAMA_MOE_QUEUE=1 turns it on.
++static bool moe_queue_enabled() {
++    static const bool on = moe_switch("LLAMA_MOE_QUEUE");
++    return on;
++}
 +static constexpr int64_t moe_split_max_tokens = 16; // copied text is checked in passes of up to 16 tokens, guessed text in up to 8
 +
 +struct moe_async_reads {
@@ -1356,7 +1379,7 @@ index db30860ca..18f3920ce 100644
  struct moe_cache_lru {
      static constexpr int   n_class  = 8; // floor(log2(1/(1 - 2^(-1/crf_half_life)))) = 7, class of CRF_max for half-life of 128
      static constexpr float crf_half_life = 128.0f; // tokens
-@@ -55,6 +629,18 @@ struct moe_cache_lru {
+@@ -55,6 +637,18 @@ struct moe_cache_lru {
      std::vector<int32_t> misses;
      std::vector<uint64_t> token_zero; // [n_tokens] zero slots used by each token
  
@@ -1375,7 +1398,7 @@ index db30860ca..18f3920ce 100644
      void init(int32_t n_layer, int32_t n_expert, int32_t n_slots) {
          GGML_ASSERT(n_class == (int) std::log2(1.0f/(1.0f - std::exp2(-1.0f/crf_half_life))) + 1);
          this->n_expert = n_expert;
-@@ -79,6 +665,58 @@ struct moe_cache_lru {
+@@ -79,6 +673,58 @@ struct moe_cache_lru {
          last_use.assign((size_t) n_layer*n_expert, -1);
          clock.assign(n_layer, 0);
          seen.assign(n_expert, 0);
@@ -1434,7 +1457,7 @@ index db30860ca..18f3920ce 100644
      }
  
      // move slot s to the most recently used end of list c
-@@ -152,6 +790,20 @@ struct moe_cache_lru {
+@@ -152,6 +798,20 @@ struct moe_cache_lru {
      }
  
      int32_t victim(int32_t il) const {
@@ -1455,7 +1478,7 @@ index db30860ca..18f3920ce 100644
          int32_t res = -1;
          double res_score = -1.0;
          for (int c = 0; c < n_class; ++c) {
-@@ -210,6 +862,10 @@ struct moe_cache_lru {
+@@ -210,6 +870,10 @@ struct moe_cache_lru {
  
          int32_t * slots = slot_map[il];
  
@@ -1466,7 +1489,7 @@ index db30860ca..18f3920ce 100644
          // update the CRF of all selected experts and promote hits before choosing victims for misses
          misses.clear();
          for (int32_t e : uniq) {
-@@ -362,6 +1018,11 @@ struct llama_moe_cache::impl {
+@@ -362,6 +1026,15 @@ struct llama_moe_cache::impl {
          int32_t n_used = 0;                 // experts selected per token by the graph, set by build_lookup
          std::vector<ggml_tensor *> experts; // host expert tensors, in the order of the banks
          std::vector<std::array<std::vector<float>, LLAMA_MOE_CACHE_SCALE_COUNT>> scales;
@@ -1474,11 +1497,15 @@ index db30860ca..18f3920ce 100644
 +        ggml_tensor * slot_map_b = nullptr; // I32 [1, n_expert] in host memory: the slots of the misses, -1 for the others
 +        std::vector<int32_t> map_a, map_b;  // what was uploaded for the two passes, kept alive for the async copies
 +        std::vector<int32_t> split_fills;   // experts filled by the pending reads
++        const ggml_tensor * queued = nullptr; // pass A is queued before anyone has seen these picks, see queue_ahead
++        std::vector<int32_t> queued_ids;
++        bool queued_direct = false;           // the CPU reads them where the GPU wrote them
++        int64_t queued_sel = 0;               // how many of them are the picks, the guess for the next layer follows
 +        moe_async_reads async;
      };
  
      struct binding {
-@@ -393,6 +1054,7 @@ struct llama_moe_cache::impl {
+@@ -393,6 +1066,7 @@ struct llama_moe_cache::impl {
      std::unordered_map<const ggml_tensor *, std::pair<int32_t, bool>> layer_of; // slot map -> layer, and if the graph that looks it up has a CPU part
  
      std::vector<int32_t> ids;
@@ -1486,7 +1513,7 @@ index db30860ca..18f3920ce 100644
      std::vector<moe_cache_lru::fill> fills;
      std::vector<moe_cache_lru::fill> cpu;
  
-@@ -400,6 +1062,71 @@ struct llama_moe_cache::impl {
+@@ -400,6 +1074,71 @@ struct llama_moe_cache::impl {
      uint32_t cpu_share_q = 0; // cpu_share in 1/65536, integer so that a simulator can reproduce the rounding
      int32_t  n_zero    = 0; // zero slots per group
  
@@ -1558,7 +1585,7 @@ index db30860ca..18f3920ce 100644
      // LLAMA_MOE_CACHE_TRACE: the selected experts of each slot lookup, for a simulator of the cache
      FILE * trace = nullptr;
  
-@@ -559,7 +1286,7 @@ struct llama_moe_cache::impl {
+@@ -559,7 +1298,7 @@ struct llama_moe_cache::impl {
                  n_scales += std::count_if(rows.begin(), rows.end(), [](int64_t r) { return r > 0; });
              }
              n_tensors[g.id] += (g.ref.size() + n_scales)*(1 + g.layers.size()) + g.n_scalar;
@@ -1567,7 +1594,7 @@ index db30860ca..18f3920ce 100644
          }
          if (n_tensors_host == 0) {
              throw std::runtime_error("MoE cache is too small to hold the experts of one token");
-@@ -648,6 +1375,12 @@ struct llama_moe_cache::impl {
+@@ -648,6 +1387,12 @@ struct llama_moe_cache::impl {
                  ggml_format_name(l.slot_map, "moe_cache.slot_map-%d", il);
                  layer_of[l.slot_map] = { il, false };
                  buf_host_size += GGML_PAD(ggml_nbytes(l.slot_map), alignment_host);
@@ -1580,7 +1607,17 @@ index db30860ca..18f3920ce 100644
                  if (n_zero > 0) {
                      l.slot_map_cpu = ggml_new_tensor_2d(ctx_host.get(), GGML_TYPE_I32, 1, g.ref[0]->ne[2]);
                      ggml_format_name(l.slot_map_cpu, "moe_cache.slot_map_cpu-%d", il);
-@@ -795,6 +1528,37 @@ struct llama_moe_cache::impl {
+@@ -774,6 +1519,9 @@ struct llama_moe_cache::impl {
+ 
+     ~impl() {
+         log_stats();
++        for (auto & [id, ev] : picked) {
++            ggml_backend_event_free(ev);
++        }
+         if (trace != nullptr) {
+             fclose(trace);
+         }
+@@ -795,6 +1543,40 @@ struct llama_moe_cache::impl {
          return cpu_part ? l.slot_map_cpu : l.slot_map;
      }
  
@@ -1594,6 +1631,9 @@ index db30860ca..18f3920ce 100644
 +    // pass B of split-phase: wait for the reads started by pass A, then point the misses at their slots
 +    bool copy_b(ggml_backend_t backend, int32_t il, ggml_tensor * dst) {
 +        layer & l = layers[il];
++        if (l.queued != nullptr) {
++            fetch_queued(backend, il);
++        }
 +        l.map_b.assign(l.slot_map_b->ne[1], -1);
 +        if (l.async.pending) {
 +            const int64_t t = ggml_time_us();
@@ -1604,11 +1644,11 @@ index db30860ca..18f3920ce 100644
 +            const int64_t now = ggml_time_us();
 +            prof_read_us += now - t;                 // the part of the reads the GPU did not hide
 +            split_overlap_us += t - l.async.t0;      // the part it hid behind pass A
-+            const int32_t * slots = groups[l.ig].lru.slot_map[il];
-+            for (int32_t e : l.split_fills) {
-+                l.map_b[e] = slots[e];
-+            }
 +            split_layers++;
++        }
++        const int32_t * slots = groups[l.ig].lru.slot_map[il];
++        for (int32_t e : l.split_fills) {
++            l.map_b[e] = slots[e];
 +        }
 +        l.split_fills.clear();
 +        ggml_backend_tensor_set_async(backend, dst, l.map_b.data(), 0, ggml_nbytes(l.slot_map_b));
@@ -1618,7 +1658,7 @@ index db30860ca..18f3920ce 100644
      // the experts of layer il computed on the CPU: I32 [1, n_expert] in host memory, e for these experts, -1 for the others
      // nullptr if no misses of layer il are computed on the CPU for ubatches of n_tokens tokens
      ggml_tensor * get_cpu_map(int32_t il, int64_t n_tokens) const {
-@@ -827,6 +1591,70 @@ struct llama_moe_cache::impl {
+@@ -827,6 +1609,70 @@ struct llama_moe_cache::impl {
          return it != bindings.end() ? it->second.scales[kind] : nullptr;
      }
  
@@ -1689,7 +1729,7 @@ index db30860ca..18f3920ce 100644
      int64_t copy_experts(ggml_backend_t backend, const ggml_tensor * w, ggml_tensor * dst, int64_t e, int64_t last) {
          const auto it = bindings.find(w);
          if (it == bindings.end()) {
-@@ -862,11 +1690,23 @@ struct llama_moe_cache::impl {
+@@ -862,15 +1708,28 @@ struct llama_moe_cache::impl {
          return n;
      }
  
@@ -1713,7 +1753,12 @@ index db30860ca..18f3920ce 100644
          const int32_t il      = it->second.first;
          const bool    has_cpu = it->second.second;
          layer & l = layers[il];
-@@ -902,9 +1742,34 @@ struct llama_moe_cache::impl {
+         group & g = groups[l.ig];
++        l.queued = nullptr; // left over from a decode that was aborted
+ 
+         GGML_ASSERT(backend == devices[g.id].backend);
+ 
+@@ -902,9 +1761,131 @@ struct llama_moe_cache::impl {
          GGML_ASSERT(n_used > 0 && ggml_nelements(sel) % n_used == 0);
          const int64_t n_tokens = ggml_nelements(sel)/n_used;
  
@@ -1723,6 +1768,12 @@ index db30860ca..18f3920ce 100644
 +        // the guess for the next layer sits behind the selected experts, see build_lookup: one copy brings both
 +        const ggml_tensor * both = sel->view_src != nullptr && sel->view_offs == 0 && strncmp(sel->view_src->name, "moe_early", 9) == 0 ? sel->view_src : sel;
 +        const int64_t n_sel = ggml_nelements(sel);
++        if (moe_queue_enabled() && l.slot_map_b != nullptr && !has_cpu && n_tokens <= moe_split_max_tokens && queue_ahead(backend, il, both, n_sel, dst)) {
++            prof_wait_us  += ggml_time_us() - prof_t0;
++            prof_total_us += ggml_time_us() - prof_t0;
++            prof_calls++;
++            return true;
++        }
 +        ids.resize(ggml_nelements(both));
 +        if (const void * in_place = moe_in_place(both)) {
 +            ggml_backend_synchronize(backend);
@@ -1748,10 +1799,101 @@ index db30860ca..18f3920ce 100644
 +            p.split_fills.clear();
 +        }
 +        prof_wait_us += ggml_time_us() - prof_t0;
++
++        const bool split = fetch(backend, il, has_cpu, n_tokens, false);
++
++        // the next copy synchronizes the backend before it changes the slot map again
++        if (split) {
++            // pass A must not read the slots still being filled: their experts read as zero (-1) in pass A
++            const int32_t * live = (const int32_t *) l.slot_map->data;
++            l.map_a.assign(live, live + l.slot_map->ne[1]);
++            for (int32_t e : l.split_fills) {
++                l.map_a[e] = -1;
++            }
++        }
++        // everything that read the last slots is done since the synchronize above, and what reads these is not queued yet
++        const void * slots = split ? l.map_a.data() : l.slot_map->data;
++        if (void * in_place = moe_in_place(dst)) {
++            memcpy(in_place, slots, ggml_nbytes(l.slot_map));
++        } else {
++            ggml_backend_tensor_set_async(backend, dst, slots, 0, ggml_nbytes(l.slot_map));
++        }
++        prof_calls++;
++        prof_total_us += ggml_time_us() - prof_t0;
++
++        return true;
++    }
++
++    // Queues pass A with the experts that are in the cache now. The picks are read when pass B needs them. False if an earlier
++    // pass B never ran: its reads have to be finished first, with the GPU standing still.
++    bool queue_ahead(ggml_backend_t backend, int32_t il, const ggml_tensor * both, int64_t n_sel, ggml_tensor * dst) {
++        layer & l = layers[il];
++        group & g = groups[l.ig];
++        for (int32_t jl : g.layers) {
++            if (layers[jl].async.pending) {
++                return false;
++            }
++        }
++        l.queued     = both;
++        l.queued_sel = n_sel;
++        l.queued_ids.resize(ggml_nelements(both));
++        const ggml_backend_buffer_t buf = both->view_src != nullptr ? both->view_src->buffer : both->buffer;
++        l.queued_direct = moe_bank_cpu_writable(buf);
++        if (l.queued_direct) {
++            ggml_backend_event_t & ev = picked[g.id];
++            if (ev == nullptr) {
++                ev = ggml_backend_event_new(ggml_backend_get_device(backend));
++            }
++            if (ev == nullptr) {
++                l.queued = nullptr;
++                return false;
++            }
++            ggml_backend_event_record(ev, backend);     // reached when the router is done, before pass A
++        } else {
++            ggml_backend_tensor_get_async(backend, both, l.queued_ids.data(), 0, ggml_nbytes(both));
++        }
++        const int32_t * slots = g.lru.slot_map[il];
++        l.map_a.resize(l.slot_map->ne[1]);
++        for (size_t e = 0; e < l.map_a.size(); ++e) {
++            l.map_a[e] = slots[e] < g.n_slots ? slots[e] : -1;
++        }
++        // in the queue and not in place: the GPU may still be using this memory for something else
++        ggml_backend_tensor_set_async(backend, dst, l.map_a.data(), 0, ggml_nbytes(l.slot_map));
++        return true;
++    }
++
++    // The picks of a layer whose pass A was queued ahead: plans the slots and starts the reads for pass B. The experts pass A
++    // uses are among the picks, and a plan never gives away the slot of a pick, so nothing it reads is written to.
++    void fetch_queued(ggml_backend_t backend, int32_t il) {
++        layer & l = layers[il];
++        const int64_t t = ggml_time_us();
++        if (l.queued_direct) {
++            ggml_backend_event_synchronize(picked[groups[l.ig].id]);
++            const ggml_tensor * both = l.queued;
++            memcpy(l.queued_ids.data(), both->data, l.queued_ids.size()*sizeof(int32_t));
++        } else {
++            ggml_backend_synchronize(backend);
++        }
++        l.queued = nullptr;
++        ids.assign(l.queued_ids.begin(), l.queued_ids.begin() + l.queued_sel);
++        guess.assign(l.queued_ids.begin() + l.queued_sel, l.queued_ids.end());
++        prof_wait_us += ggml_time_us() - t;
++        fetch(backend, il, false, l.queued_sel/l.n_used, true);
++        prof_total_us += ggml_time_us() - t;
++    }
++
++    std::map<size_t, ggml_backend_event_t> picked; // for each device, reached when the router of the newest layer is done
++
++    // Gives the picks in `ids` their slots and has the missing experts read. Returns whether they are for pass B: then the reads
++    // are still running. queued: pass A is on its way already, so they always are, and the GPU must not be waited for.
++    bool fetch(ggml_backend_t backend, int32_t il, bool has_cpu, int64_t n_tokens, bool queued) {
++        layer & l = layers[il];
++        group & g = groups[l.ig];
++        const int32_t n_used = l.n_used;
  
          if (trace != nullptr) {
              write_trace(il, n_used);
-@@ -933,18 +1798,80 @@ struct llama_moe_cache::impl {
+@@ -933,18 +1914,80 @@ struct llama_moe_cache::impl {
              }
          }
  
@@ -1802,7 +1944,7 @@ index db30860ca..18f3920ce 100644
 +                    }
 +                }
 +                if (fd >= 0) {
-+                    if (direct && !synced) {
++                    if (direct && !synced && !queued) {
 +                        // the slots are written by the CPU now, not in the backend queue: let the GPU finish with them first
 +                        ggml_backend_synchronize(backend);
 +                        synced = true;
@@ -1834,7 +1976,7 @@ index db30860ca..18f3920ce 100644
                  bytes += n*expert_size;
                  for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
                      if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
-@@ -958,6 +1885,41 @@ struct llama_moe_cache::impl {
+@@ -958,16 +2001,48 @@ struct llama_moe_cache::impl {
              }
          }
  
@@ -1850,7 +1992,7 @@ index db30860ca..18f3920ce 100644
 +        }
 +
 +        // split-phase: pass A computes the cached experts while these reads run, pass B the misses
-+        const bool split = l.slot_map_b != nullptr && n_tokens <= moe_split_max_tokens && !reads.empty();
++        const bool split = queued || (l.slot_map_b != nullptr && n_tokens <= moe_split_max_tokens && !reads.empty());
 +        if (split) {
 +            l.async.reads = std::move(reads);
 +            l.split_fills.clear();
@@ -1876,32 +2018,18 @@ index db30860ca..18f3920ce 100644
          stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
          st.hits   += n_hit;
          st.misses += fills.size() + cpu.size();
-@@ -965,7 +1927,23 @@ struct llama_moe_cache::impl {
+         st.cpu    += cpu.size();
          st.bytes  += bytes;
  
-         // the next copy synchronizes the backend before it changes the slot map again
+-        // the next copy synchronizes the backend before it changes the slot map again
 -        ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
-+        if (split) {
-+            // pass A must not read the slots still being filled: their experts read as zero (-1) in pass A
-+            const int32_t * live = (const int32_t *) l.slot_map->data;
-+            l.map_a.assign(live, live + l.slot_map->ne[1]);
-+            for (int32_t e : l.split_fills) {
-+                l.map_a[e] = -1;
-+            }
-+        }
-+        // everything that read the last slots is done since the synchronize above, and what reads these is not queued yet
-+        const void * slots = split ? l.map_a.data() : l.slot_map->data;
-+        if (void * in_place = moe_in_place(dst)) {
-+            memcpy(in_place, slots, ggml_nbytes(l.slot_map));
-+        } else {
-+            ggml_backend_tensor_set_async(backend, dst, slots, 0, ggml_nbytes(l.slot_map));
-+        }
-+        prof_calls++;
-+        prof_total_us += ggml_time_us() - prof_t0;
- 
-         return true;
+-
+-        return true;
++        return split;
      }
-@@ -979,6 +1957,23 @@ struct llama_moe_cache::impl {
+ 
+     void log_stats() const {
+@@ -979,6 +2054,23 @@ struct llama_moe_cache::impl {
              LLAMA_LOG_INFO("llama_moe_cache: %s: hits = %zu, misses = %zu (%zu on the CPU), hit rate = %.2f%%, uploaded = %.2f MiB\n",
                  name, st.hits, st.misses, st.cpu, 100.0*st.hits/n, st.bytes/1024.0/1024.0);
          };
@@ -1925,7 +2053,7 @@ index db30860ca..18f3920ce 100644
          log("ubatch <= 8", stats_small);
          log("ubatch  > 8", stats_large);
          if (stats_copy.hits > 0) {
-@@ -997,6 +1992,67 @@ ggml_tensor * llama_moe_cache::get_experts(const ggml_tensor * w) const {
+@@ -997,6 +2089,67 @@ ggml_tensor * llama_moe_cache::get_experts(const ggml_tensor * w) const {
      return pimpl->get_experts(w);
  }
  
@@ -1993,7 +2121,7 @@ index db30860ca..18f3920ce 100644
  llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g, const llama_moe_cache_layer & layer, ggml_tensor * selected_experts) const {
      const int32_t il = layer.il;
      ggml_context * ctx0 = g.ctx0;
-@@ -1035,6 +2091,18 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
+@@ -1035,6 +2188,18 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
      }
      ids = ggml_reshape_1d(ctx0, ids, ggml_nelements(ids));
  
@@ -2012,7 +2140,7 @@ index db30860ca..18f3920ce 100644
      // the slot map is a host weight, so the scheduler starts a new split here and copies it with the copy callback
      // the callback reads the selected experts, uploads the missing ones and updates the slot map
      ggml_tensor * slots = ggml_get_rows(ctx0, slot_map, ids); // [1, n_expert_used*n_tokens]
-@@ -1056,7 +2124,11 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
+@@ -1056,7 +2221,11 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
          cpu_ids = ggml_reshape_2d(ctx0, cpu_ids, selected_experts->ne[0], selected_experts->ne[1]);
      }
  
@@ -2025,7 +2153,7 @@ index db30860ca..18f3920ce 100644
  }
  
  ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const llama_moe_cache_lookup & lookup,
-@@ -1064,6 +2136,18 @@ ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const
+@@ -1064,6 +2233,18 @@ ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const
      GGML_ASSERT(lookup.slots != nullptr);
  
      ggml_tensor * experts = build(cur, selected_experts, lookup.slots, true, user_data);
@@ -2044,7 +2172,7 @@ index db30860ca..18f3920ce 100644
      if (lookup.cpu_ids != nullptr) {
          // the cached experts and the misses computed from the host experts, each reads the others as zero
          // the cached experts come first in the graph, so that they are computed while the misses are
-@@ -1075,6 +2159,14 @@ ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const
+@@ -1075,6 +2256,14 @@ ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const
      return experts;
  }
  
@@ -2059,7 +2187,7 @@ index db30860ca..18f3920ce 100644
  ggml_tensor * llama_moe_cache::get_scales(const ggml_tensor * w, llama_moe_cache_scale kind) const {
      return pimpl->get_scales(w, kind);
  }
-@@ -1083,6 +2175,81 @@ bool llama_moe_cache::copy(ggml_backend_t backend, const ggml_tensor * src, ggml
+@@ -1083,6 +2272,81 @@ bool llama_moe_cache::copy(ggml_backend_t backend, const ggml_tensor * src, ggml
      return pimpl->copy(backend, src, dst, graph);
  }
  

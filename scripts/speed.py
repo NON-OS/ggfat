@@ -66,7 +66,8 @@ NOW = "as it is now"
 # A wrong guess costs a read; none may change an answer
 SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 # what `--record` tries. Leaning toward experts already in memory changes the answers, so `--use` keeps it only with `--lean`
-SOON = {"LLAMA_METAL_CHUNK": "32"}      # the GPU starts on a layer while the rest of it is still being written out
+# the GPU starts on a layer while the rest of it is still being written out, and on the experts in memory before the CPU has seen the picks
+SOON = {"LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1"}
 RECORD = {"helper, 7 ahead, early 8, sooner, copies": {"LLAMA_MOE_EARLY": "8", **SOON},
           "helper, 7 ahead, lean 0.25, sooner, copies": {tuned.LEAN: "0.25", **SOON},
           "helper, 7 ahead, lean 6.4 after the first 4, sooner, copies": {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}}
