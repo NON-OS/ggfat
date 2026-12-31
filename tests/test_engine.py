@@ -57,6 +57,18 @@ class CacheSizeOnACard(unittest.TestCase):
         self.assertEqual(self.size("Available devices:\n  (none)\n"), 1024)
 
 
+class Memory(unittest.TestCase):
+    def test_a_model_bigger_than_memory_keeps_no_old_chats_in_it(self):
+        with mock.patch.object(backend, "moe_cache_mib", return_value=1), mock.patch.object(backend, "engine_binary", return_value="engine"), \
+                mock.patch.object(backend.glob, "glob", return_value=[__file__]):
+            for key, m in backend.MODELS.items():
+                if m["kind"] == "llama":
+                    with mock.patch.dict(m, file=None):
+                        command = backend.Backend().command(key)
+                    kept = [command[command.index(flag) + 1] if flag in command else None for flag in ("--cache-ram", "--ctx-checkpoints")]
+                    self.assertEqual(kept, ["0", "3"] if m.get("moe_cache") else [None, None], key)
+
+
 @mock.patch("engine.sys.platform", "darwin")
 class BigReads(unittest.TestCase):
     def setUp(self):

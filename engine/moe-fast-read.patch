@@ -132,11 +132,35 @@ index 949114f35..579729724 100644
  };
  
  common_speculative_draft_params & common_speculative_get_draft_params(common_speculative * spec, llama_seq_id seq_id);
+diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
+index 4f6399900..a19e3beb4 100644
+--- a/ggml/include/ggml-backend.h
++++ b/ggml/include/ggml-backend.h
+@@ -389,6 +389,9 @@ extern "C" {
+     GGML_API void                 ggml_backend_sched_reset(ggml_backend_sched_t sched);
+ 
+     // Set a callback to be called for each resulting node during graph compute
++    // NØNOS: asked before each split. When it returns true the graph stops there, with GGML_STATUS_ABORTED and nothing left running
++    GGML_API void                 ggml_backend_sched_set_stop_callback(ggml_backend_sched_t sched, ggml_abort_callback callback, void * user_data);
++
+     GGML_API void                 ggml_backend_sched_set_eval_callback(ggml_backend_sched_t sched, ggml_backend_sched_eval_callback callback, void * user_data);
+ 
+     // Set a callback to be called when the inputs weights of a split are being copied
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index 88def1505..2a3058cbf 100644
+index 88def1505..8bcaf9cdc 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
-@@ -2173,6 +2173,13 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+@@ -1235,6 +1235,9 @@ struct ggml_backend_sched {
+ 
+     struct ggml_context * ctx;
+ 
++    ggml_abort_callback callback_stop; // NØNOS: see ggml_backend_sched_set_stop_callback
++    void * callback_stop_user_data;
++
+     ggml_backend_sched_eval_callback callback_eval;
+     void * callback_eval_user_data;
+ 
+@@ -2173,6 +2176,13 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
          }
      }
  
@@ -150,7 +174,7 @@ index 88def1505..2a3058cbf 100644
      // without pipeline parallelism the input copy has a single slot, so it can be written in order on the split backend
      ggml_backend_buffer_t input_buf = input->view_src ? input->view_src->buffer : input->buffer;
      if (sched->fast_async_host_input[split_backend_id] && sched->events[split_backend_id][sched->cur_copy] == NULL &&
-@@ -2193,8 +2200,15 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+@@ -2193,8 +2203,15 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
          return false;
      }
  
@@ -167,6 +191,33 @@ index 88def1505..2a3058cbf 100644
          ggml_backend_event_wait(split_backend, sched->events[split_backend_id][sched->cur_copy]);
      } else {
          ggml_backend_synchronize(split_backend);
+@@ -2291,6 +2308,13 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+         int split_backend_id = split->backend_id;
+         ggml_backend_t split_backend = sched->backends[split_backend_id];
+ 
++        if (sched->callback_stop && sched->callback_stop(sched->callback_stop_user_data)) {
++            for (int i = 0; i < sched->n_backends; i++) {
++                ggml_backend_synchronize(sched->backends[i]);
++            }
++            return GGML_STATUS_ABORTED;
++        }
++
+         // ensure the previous split's async work has completed before we start
+         // this split, the allocator may have reused buffer regions across splits
+         if (split->n_inputs == 0 && prev_backend_id >= 0 && prev_backend_id != split_backend_id) {
+@@ -2579,6 +2603,12 @@ void ggml_backend_sched_synchronize(ggml_backend_sched_t sched) {
+     }
+ }
+ 
++void ggml_backend_sched_set_stop_callback(ggml_backend_sched_t sched, ggml_abort_callback callback, void * user_data) {
++    GGML_ASSERT(sched);
++    sched->callback_stop = callback;
++    sched->callback_stop_user_data = user_data;
++}
++
+ void ggml_backend_sched_set_eval_callback(ggml_backend_sched_t sched, ggml_backend_sched_eval_callback callback, void * user_data) {
+     GGML_ASSERT(sched);
+     sched->callback_eval = callback;
 diff --git a/ggml/src/ggml-metal/ggml-metal-context.m b/ggml/src/ggml-metal/ggml-metal-context.m
 index b35067724..2484851b1 100644
 --- a/ggml/src/ggml-metal/ggml-metal-context.m
@@ -672,7 +723,7 @@ index 000000000..bbff2803a
 +    pthread_mutex_unlock(&g_nonos_runs_lock);
 +}
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 8de28ed38..eba71b880 100644
+index 8de28ed38..42b48449a 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -595,6 +595,18 @@ llama_context::llama_context(
@@ -694,14 +745,17 @@ index 8de28ed38..eba71b880 100644
          }
  
          sched_reserve();
-@@ -766,6 +778,31 @@ void llama_context::sched_new(const sched_params & params) {
+@@ -766,6 +778,36 @@ void llama_context::sched_new(const sched_params & params) {
      sched_params_cur = params;
  }
  
 +void llama_context::set_reading(bool on) {
-+    if (reading.on == on) {
-+        return;
++    if (reading.on != on) {
++        new_moe_cache(on);
 +    }
++}
++
++void llama_context::new_moe_cache(bool on) {
 +    synchronize();
 +    const int64_t t_start_us = ggml_time_us();
 +
@@ -715,7 +769,9 @@ index 8de28ed38..eba71b880 100644
 +    moe_cache.reset();
 +
 +    reading.on       = on;
-+    cparams.n_ubatch = on ? reading.ubatch : reading.chunk;
++    if (reading.chunk > 0) {
++        cparams.n_ubatch = on ? reading.ubatch : reading.chunk;
++    }
 +    moe_cache = std::make_unique<llama_moe_cache>(model, model.no_alloc(), backend_ptrs, backend_buft,
 +        on ? reading.cache : cparams.moe_cache_size, cparams.moe_cache_cpu_share);
 +    sched_need_reserve = true;
@@ -726,7 +782,7 @@ index 8de28ed38..eba71b880 100644
  void llama_context::sched_reserve() {
      if (!sched_need_reserve) {
          return;
-@@ -992,7 +1029,7 @@ uint32_t llama_context::n_batch() const {
+@@ -992,7 +1034,7 @@ uint32_t llama_context::n_batch() const {
  }
  
  uint32_t llama_context::n_ubatch() const {
@@ -735,7 +791,30 @@ index 8de28ed38..eba71b880 100644
  }
  
  uint32_t llama_context::n_seq_max() const {
-@@ -2238,6 +2275,15 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+@@ -1407,6 +1449,11 @@ void llama_context::set_abort_callback(bool (*abort_callback)(void * data), void
+     }
+ }
+ 
++void llama_context::set_stop_callback(ggml_abort_callback callback, void * user_data) {
++    stop_callback      = callback;
++    stop_callback_data = user_data;
++}
++
+ void llama_context::set_embeddings(bool value) {
+     LLAMA_LOG_DEBUG("%s: value = %d\n", __func__, value);
+ 
+@@ -1877,7 +1924,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+ 
+     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
+     if (status != GGML_STATUS_SUCCESS) {
+-        LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
++        if (status != GGML_STATUS_ABORTED) {
++            LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
++        }
+         ret = status;
+         return nullptr;
+     }
+@@ -2238,6 +2287,15 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
  
      GGML_ASSERT(n_tokens_all <= cparams.n_batch);
  
@@ -751,7 +830,29 @@ index 8de28ed38..eba71b880 100644
      if (llm_graph_pools_spans(cparams) && balloc->get_n_spans() > LLAMA_MAX_POOL_SPANS) {
          LLAMA_LOG_ERROR("%s: too many spans to pool, n_spans = %u > %d\n", __func__, balloc->get_n_spans(), LLAMA_MAX_POOL_SPANS);
          return -1;
-@@ -3231,6 +3277,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -2414,6 +2472,10 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+                 memory->seq_rm(s, pos_min[s], -1);
+             }
+ 
++            if (status == GGML_STATUS_ABORTED && moe_cache) {
++                new_moe_cache(false); // it stopped between looking up experts and using them: start with a cache that knows what it holds
++            }
++
+             switch (status) {
+                 case GGML_STATUS_ABORTED:      return  2;
+                 case GGML_STATUS_ALLOC_FAILED: return -2;
+@@ -3166,8 +3228,9 @@ ggml_status llama_context::graph_compute(
+ 
+     copy_experts.reset();
+ 
++    ggml_backend_sched_set_stop_callback(sched.get(), stop_callback, stop_callback_data);
+     auto status = ggml_backend_sched_graph_compute_async(sched.get(), gf);
+-    if (status != GGML_STATUS_SUCCESS) {
++    if (status != GGML_STATUS_SUCCESS && status != GGML_STATUS_ABORTED) {
+         LLAMA_LOG_ERROR("%s: ggml_backend_sched_graph_compute_async failed with error %d\n", __func__, status);
+     }
+ 
+@@ -3231,6 +3294,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          st.ids = ids;
      }
  
@@ -762,7 +863,7 @@ index 8de28ed38..eba71b880 100644
      // group consecutive experts and copy them together
      for (int64_t first = 0; first < n_expert; ) {
          if (!st.used[first]) {
-@@ -3251,7 +3301,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3251,7 +3318,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
                  continue;
              }
              if (next < e) {
@@ -771,7 +872,7 @@ index 8de28ed38..eba71b880 100644
              }
              e   += n;
              next = e;
-@@ -3262,12 +3312,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3262,12 +3329,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          const size_t padding = last < n_expert - 1 ? std::min<size_t>(expert_size, 512) : 0;
          const size_t size    = (last + 1 - next)*expert_size + padding;
          if (size > 0) {
@@ -796,11 +897,30 @@ index 8de28ed38..eba71b880 100644
      return true;
  }
  
+@@ -4695,6 +4773,10 @@ int32_t llama_n_threads_batch(llama_context * ctx) {
+     return ctx->n_threads_batch();
+ }
+ 
++void llama_set_stop_callback(llama_context * ctx, ggml_abort_callback callback, void * user_data) {
++    ctx->set_stop_callback(callback, user_data);
++}
++
+ void llama_set_abort_callback(llama_context * ctx, bool (*abort_callback)(void * data), void * abort_callback_data) {
+     ctx->set_abort_callback(abort_callback, abort_callback_data);
+ }
 diff --git a/src/llama-context.h b/src/llama-context.h
-index e7ababe51..0ae37c69f 100644
+index e7ababe51..01cc88440 100644
 --- a/src/llama-context.h
 +++ b/src/llama-context.h
-@@ -350,6 +350,18 @@ private:
+@@ -120,6 +120,7 @@ struct llama_context {
+     void set_n_threads(int32_t n_threads, int32_t n_threads_batch);
+ 
+     void set_abort_callback(bool (*abort_callback)(void * data), void * abort_callback_data);
++    void set_stop_callback(ggml_abort_callback callback, void * user_data);
+ 
+     void set_embeddings (bool value);
+     void set_embeddings_nextn(bool value, bool masked);
+@@ -350,6 +351,22 @@ private:
      llama_memory_ptr memory;
      llama_moe_cache_ptr moe_cache;
  
@@ -815,10 +935,29 @@ index e7ababe51..0ae37c69f 100644
 +    } reading;
 +
 +    void set_reading(bool on);
++    void new_moe_cache(bool on); // with all buffers that depend on it
++
++    ggml_abort_callback stop_callback      = nullptr;
++    void *              stop_callback_data = nullptr;
 +
      // decode output (2-dimensional array: [n_outputs][n_vocab])
      buffer_view<float> logits = {nullptr, 0};
  
+diff --git a/src/llama-ext.h b/src/llama-ext.h
+index 2dbe9fa2d..c50c04e61 100644
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -150,6 +150,10 @@ LLAMA_API bool llama_batch_ext_set_pool_span_type(struct llama_batch_ext * batch
+ // n_embd_out pooled values, or 1 score for an option span of a decision head
+ LLAMA_API float * llama_get_embeddings_pool_span(struct llama_context * ctx, int32_t span);
+ 
++// NØNOS: lets a long llama_decode stop between two layers. The callback is asked before each one, on the thread that calls llama_decode;
++// when it returns true, llama_decode returns 2. The caller must then clear the sequences that were in the batch
++LLAMA_API void llama_set_stop_callback(struct llama_context * ctx, ggml_abort_callback callback, void * user_data);
++
+ // entries packed after a shared prefix in one sequence, contexts without memory only
+ // 0 (default) is seen by all, scope k > 0 is hidden from other scopes in full attn layers
+ LLAMA_API bool llama_batch_ext_set_attn_scope(struct llama_batch_ext * batch, int32_t idx, int32_t scope);
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
 index e14fd2a86..f8feb8d5a 100644
 --- a/src/llama-graph.cpp
@@ -2610,10 +2749,28 @@ index e88a12ee9..82afbfcb5 100644
                  model.layers[il].hc_ffn_norm,
                  model.layers[il].hc_ffn_down,
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
-index d6be6561b..223c3bf4a 100644
+index d6be6561b..f526dbec6 100644
 --- a/tools/server/server-context.cpp
 +++ b/tools/server/server-context.cpp
-@@ -3901,6 +3901,9 @@ private:
+@@ -268,6 +268,8 @@ struct server_batch {
+     }
+ };
+ 
++struct prompt_stopped {};
++
+ struct server_slot {
+     int id;
+ 
+@@ -3651,6 +3653,8 @@ private:
+                     // try again with the updated n_batch
+                     continue;
+                 }
++            } catch (const prompt_stopped &) {
++                break;
+             } catch (const std::exception & e) {
+                 SRV_ERR("decode() failed: %s\n", e.what());
+                 abort_all_slots("decode() failed: " + std::string(e.what()));
+@@ -3901,6 +3905,9 @@ private:
                              /* .temp     = */ slot.task->params.sampling.temp,
                              /* .seed     = */ slot.task->params.sampling.seed,
                          };
@@ -2623,6 +2780,96 @@ index d6be6561b..223c3bf4a 100644
  
                          drafting.push_back(&slot);
                      }
+@@ -4633,7 +4640,7 @@ private:
+     }
+ 
+     // returns true = success ; false = retry with smaller batch size
+-    // throw std::runtime_error on fatal error
++    // throw std::runtime_error on fatal error, prompt_stopped when the only task in it was cancelled
+     bool decode(int32_t & n_batch, int32_t off) {
+         SRV_DBG("n_batch (effective) = %d, off = %d\n", n_batch, off);
+ 
+@@ -4667,6 +4674,26 @@ private:
+ 
+         // yield to the queue, so we can still handle metrics tasks while decoding
+         // note: the sync is done here too, so that the wait is also covered by the yield
++        // NØNOS: a long prompt that nobody waits for any more stops between two layers, not at the end of the batch.
++        // Only when it is alone, and not while writing: a stop clears what the model has read
++        server_slot * alone = nullptr;
++        int n_busy = 0;
++        for (auto & slot : slots) {
++            if (slot.is_processing()) {
++                n_busy++;
++                alone = &slot;
++            }
++        }
++        struct stop_t { server_queue * queue; int id_task; } stop = { &queue_tasks, -1 };
++        const bool can_stop = n_busy == 1 && alone->task && batch.view.size() > 512;
++        if (can_stop) {
++            stop.id_task = alone->task->id;
++            llama_set_stop_callback(ctx_tgt, [](void * data) {
++                auto * s = static_cast<stop_t *>(data);
++                return s->queue->is_cancelled(s->id_task);
++            }, &stop);
++        }
++
+         int ret = 0;
+         queue_tasks.yield_to_queue([&]() {
+             ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
+@@ -4675,6 +4702,16 @@ private:
+             }
+         });
+ 
++        if (can_stop) {
++            llama_set_stop_callback(ctx_tgt, nullptr, nullptr);
++            if (ret == 2) {
++                SLT_WRN(*alone, "stopped while reading the prompt, off = %d, n_batch = %d\n", off, n_batch);
++                alone->release();
++                alone->prompt_clear();
++                throw prompt_stopped();
++            }
++        }
++
+         if (ret != 0) {
+             {
+                 std::string err;
+diff --git a/tools/server/server-queue.cpp b/tools/server/server-queue.cpp
+index d5975c815..e0e05bdc9 100644
+--- a/tools/server/server-queue.cpp
++++ b/tools/server/server-queue.cpp
+@@ -87,6 +87,18 @@ int server_queue::get_new_id() {
+     return new_id;
+ }
+ 
++bool server_queue::is_cancelled(int id_task) {
++    std::unique_lock<std::mutex> lock(mutex_tasks);
++    for (const auto * tasks : { &queue_tasks, &queue_tasks_unhandled }) {
++        for (const auto & task : *tasks) {
++            if (task.type == SERVER_TASK_TYPE_CANCEL && task.id_target == id_task) {
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
+ void server_queue::pop_deferred_task(int id_slot) {
+     std::unique_lock<std::mutex> lock(mutex_tasks);
+     if (!queue_tasks_deferred.empty()) {
+diff --git a/tools/server/server-queue.h b/tools/server/server-queue.h
+index c788b8045..3b00b2065 100644
+--- a/tools/server/server-queue.h
++++ b/tools/server/server-queue.h
+@@ -56,6 +56,9 @@ public:
+     // multi-task version of post()
+     int post(std::vector<server_task> && tasks, bool front = false);
+ 
++    // NØNOS: whether a request to cancel this task is waiting. Safe while yielding
++    bool is_cancelled(int id_task);
++
+     // Add a new task, but defer until one slot is available
+     void defer(server_task && task);
+ 
 diff --git a/tools/server/server-schema.cpp b/tools/server/server-schema.cpp
 index e111e983d..fc56f4cc2 100644
 --- a/tools/server/server-schema.cpp

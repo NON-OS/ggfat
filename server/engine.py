@@ -39,6 +39,9 @@ def moe_cache_mib(spec: dict) -> int:
     return int(max(1, min(gb, spec.get("experts_gb", gb))) * 1024)
 
 
+# llama-server keeps finished chats in memory, up to 8 GB, and 32 points to go back to in the open one, 131 MiB each for the 180B.
+# A model bigger than the memory needs that room for its experts: on 24 GB it was 1.3 GB of swap after one long prompt
+KEEPS_LITTLE = {"--cache-ram": "0", "--ctx-checkpoints": "3"}
 READ = "LLAMA_MOE_READ"            # set by the user, it switches the big chunks off and leaves everything to them
 READ_CHUNK, READ_CACHE = 8192, 3072      # tokens, and MiB of expert cache while the model reads
 NEEDS_CACHE = 9 * 1024                   # MiB the cache must have to lend that room. On a 24 GB Mac it has 10 GB

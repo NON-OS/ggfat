@@ -19,7 +19,7 @@ import parking
 import speeds
 import tuned
 from governor import GOVERNOR
-from engine import big_reads, engine_binary, in_big_chunks, moe_cache_mib, reads_big, warm_up
+from engine import KEEPS_LITTLE, big_reads, engine_binary, in_big_chunks, moe_cache_mib, reads_big, warm_up
 from loopback import open_local
 from sysinfo import footprint_gb, memory, model_server_on, other_model_servers
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
@@ -104,7 +104,8 @@ class Backend:
             if reads_big(m):
                 args = in_big_chunks(args)
             if m.get("moe_cache"):
-                args = [*args, "--moe-cache-mib", str(moe_cache_mib(m["moe_cache"]))]
+                kept = [part for flag, value in KEEPS_LITTLE.items() if flag not in args for part in (flag, value)]
+                args = [*args, *kept, "--moe-cache-mib", str(moe_cache_mib(m["moe_cache"]))]
             return [engine_binary(m), "-m", ggufs[0], "-ngl", "99", *args,
                     "--host", HOST, "--port", port, "--alias", key, "--no-webui",
                     "--slot-save-path", str(parking.folder())]
