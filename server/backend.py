@@ -16,11 +16,12 @@ import urllib.request
 from pathlib import Path
 
 import parking
+import speeds
 import tuned
 from governor import GOVERNOR
 from engine import engine_binary, moe_cache_mib, warm_up
 from loopback import open_local
-from sysinfo import footprint_gb, memory, model_server_on, other_model_servers  # noqa: F401  memory is re-exported
+from sysinfo import footprint_gb, memory, model_server_on, other_model_servers
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 
 
@@ -48,6 +49,18 @@ def context_overflow(err) -> ContextOverflow | None:
     n_prompt = int(err.get("n_prompt_tokens") or (nums[0] if nums else 0))
     n_ctx = int(err.get("n_ctx") or (nums[1] if len(nums) > 1 else 0))
     return ContextOverflow(msg, n_prompt, n_ctx)
+
+
+def too_big(key: str) -> str:
+    """Why this computer cannot run a model, or an empty string. Loading it anyway would swap for minutes and then fail."""
+    try:
+        total = memory()["total_gb"]
+    except Exception:           # not known here: let the engine find out
+        return ""
+    need = MODELS[key].get("ram_gb") or 0
+    # a computer sold with 8 GB reports 7.7: the system keeps the rest
+    return "" if need <= total * 1.05 else f"{MODELS[key].get('label', key)} needs {need:g} GB of memory and this computer has {total:g}. Pick a smaller model under Machine."
+
 
 class Backend:
     """The one model process. Loading another stops this one first."""
@@ -139,6 +152,8 @@ class Backend:
         if key not in MODELS:
             raise ValueError(f"unknown model {key}")
         self.last_used = time.time()
+        if why := too_big(key):
+            raise RuntimeError(why)
         with self.lock:
             if self.model == key and self.state == "ready" and self.proc and self.proc.poll() is None:
                 return
@@ -202,17 +217,20 @@ class Backend:
 
     def stream(self, key: str, messages: list[dict], *, max_tokens: int = 4096,
                temperature: float = 0.6, stop_flag: threading.Event | None = None,
-               think: bool = True, tools: list | None = None, purpose: str = "chat"):
+               think: bool = True, tools: list | None = None, purpose: str = "chat", on_read=None):
         """Yield ("text"|"think", piece) from the loaded model, streaming.
         think=False asks the model to answer straight away, without a hidden reasoning pass.
         purpose picks the draft from the model's "draft" table: code edits repeat what the model just read,
         so the agent drafts further ahead than chat; a confidence cutoff stops a draft at the first unlikely
         token, since on a model streaming from the SSD every rejected draft token costs its own reads."""
+        # on_read(done, total, seconds) is told how far the model is with reading the prompt
         self.ensure(key)
         req_body = {"model": self.request_model(key), "messages": messages,
                     "max_tokens": max_tokens, "temperature": temperature, "stream": True}
         if tools:
             req_body["tools"] = tools
+        if on_read:
+            req_body["return_progress"] = True
         self.holds_agent = purpose == "agent" and MODELS[key]["kind"] == "llama"
         if self.holds_agent:
             req_body["id_slot"] = parking.SLOT
@@ -233,7 +251,7 @@ class Backend:
                                      data=body, headers={"content-type": "application/json"})
         t0, n, measured = time.time(), 0, 0.0
         self.last_net, self.cut, self.full = None, False, False
-        written = 0
+        written, timings = 0, {}
         calls: dict[int, dict] = {}
         try:
             resp = open_local(req, timeout=1800)
@@ -262,7 +280,11 @@ class Backend:
                     continue
                 if obj.get("error"):
                     self._failed(obj["error"])
+                if on_read and isinstance(at := obj.get("prompt_progress"), dict):
+                    kept = at.get("cache") or 0
+                    on_read((at.get("processed") or 0) - kept, (at.get("total") or 0) - kept, (at.get("time_ms") or 0) / 1000)
                 if isinstance(obj.get("timings"), dict):
+                    timings = obj["timings"]
                     written = obj["timings"].get("predicted_n") or written
                 if isinstance(obj.get("timings"), dict) and obj["timings"].get("predicted_per_second"):
                     # llama-server's own count: writing speed, without the time spent reading the prompt
@@ -292,6 +314,7 @@ class Backend:
                     c["arguments"] += fn.get("arguments") or ""
                     yield "tool_delta", fn.get("arguments") or fn.get("name") or ""
         self.full = self.cut and 0 < written < max_tokens
+        speeds.note(key, timings)
         dt = time.time() - t0
         if measured:
             self.last_tok_s = measured

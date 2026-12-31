@@ -1,0 +1,146 @@
+"""What a small or slow computer sees: its own speeds, models that do not fit, shorter pages, and files added to a chat."""
+import base64
+import io
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
+import backend
+import file_text
+import passages
+import speeds
+from chat_routes import ChatRoutes, links_in
+
+
+BOXES = sys.platform == "darwin" or shutil.which("bwrap")
+READER = shutil.which("pdftotext")
+
+
+def pdf(words: str) -> bytes:
+    page = f"BT /F1 24 Tf 40 100 Td ({words}) Tj ET".encode() if words else b""
+    parts = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+             b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+             b"<</Length %d>>stream\n%s\nendstream" % (len(page), page), b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+    out, at = b"%PDF-1.4\n", []
+    for n, part in enumerate(parts, 1):
+        at.append(len(out))
+        out += b"%d 0 obj%s endobj\n" % (n, part)
+    table = b"".join(b"%010d 00000 n \n" % a for a in at)
+    return out + b"xref\n0 6\n0000000000 65535 f \n" + table + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % len(out)
+
+
+class SmallComputer(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        patch = mock.patch.object(speeds, "FILE", Path(folder.name) / "speeds.json")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_its_own_speed_is_kept_and_short_answers_say_nothing(self):
+        speeds.note("a", {"predicted_n": 300, "predicted_per_second": 3.14, "prompt_n": 900, "prompt_per_second": 11.0})
+        speeds.note("a", {"predicted_n": 3, "predicted_per_second": 99, "prompt_n": 2, "prompt_per_second": 99})
+        speeds.note("b", {})
+        self.assertEqual(speeds.seen(), {"a": {"write": 3.1, "read": 11.0}})
+        speeds.FILE.write_text("broken")
+        self.assertEqual(speeds.seen(), {})
+
+    def test_a_slow_reader_gets_shorter_pages(self):
+        with mock.patch.object(speeds, "GUESS", 15.0):
+            self.assertEqual(speeds.page_chars("a"), 5400)
+        with mock.patch.object(speeds, "GUESS", 500.0):
+            self.assertEqual(speeds.page_chars("a"), 12000)
+        speeds.note("a", {"prompt_n": 900, "prompt_per_second": 11.0})
+        self.assertEqual(speeds.page_chars("a"), 3960)
+        self.assertEqual(speeds.page_chars("a", 3), 2500)
+        speeds.note("a", {"prompt_n": 900, "prompt_per_second": 500.0})
+        self.assertEqual(speeds.page_chars("a"), 12000)
+
+    def test_a_model_bigger_than_the_memory_is_refused_before_it_loads(self):
+        with mock.patch.dict(backend.MODELS, {"m": {"label": "Big", "ram_gb": 13.9}}), mock.patch.object(backend, "memory", lambda: {"total_gb": 7.7}), \
+                mock.patch.object(backend.subprocess, "Popen") as started:
+            with self.assertRaisesRegex(RuntimeError, "Big needs 13.9 GB of memory and this computer has 7.7"):
+                backend.Backend().ensure("m")
+            started.assert_not_called()
+
+    def test_the_model_says_how_far_it_has_read(self):
+        lines = [{"choices": [{"delta": {}}], "prompt_progress": {"total": 1100, "cache": 100, "processed": 600, "time_ms": 5000}},
+                 {"choices": [{"delta": {"content": "hi"}}]},
+                 {"choices": [{"delta": {}, "finish_reason": "stop"}], "timings": {"predicted_n": 40, "predicted_per_second": 3.0, "prompt_n": 1000, "prompt_per_second": 9.0}}]
+        answer, asked, told = io.BytesIO(b"".join(b"data: " + json.dumps(x).encode() + b"\n\n" for x in lines)), [], []
+        b = backend.Backend()
+        with mock.patch.object(b, "ensure"), mock.patch.object(backend, "open_local", lambda req, timeout: asked.append(json.loads(req.data)) or answer):
+            out = list(b.stream(next(iter(backend.MODELS)), [], on_read=lambda *a: told.append(a)))
+        self.assertEqual((out, told), ([("text", "hi")], [(500, 1000, 5.0)]))
+        self.assertTrue(asked[0]["return_progress"])
+        self.assertEqual(speeds.seen()[next(iter(backend.MODELS))], {"write": 3.0, "read": 9.0})
+
+    def test_links_inside_an_added_file_are_not_fetched(self):
+        self.assertEqual(links_in('read example.org\n\n<file name="a.md">\nsee https://secret.example.com\n</file>'), ["https://example.org"])
+
+    def test_the_page_hears_what_was_cut_and_the_model_too(self):
+        said, sent = [], []
+        page = b"<p>" + b"word " * 3000 + b"</p>"
+        chat = ChatRoutes()
+        chat._sse_start, chat._sse = lambda: None, said.append
+        speeds.note("m", {"prompt_n": 900, "prompt_per_second": 11.0})
+
+        def stream(key, messages, **more):
+            sent.extend(messages)
+            more["on_read"](5, 10, 1.0)
+            yield "text", "ok"
+        with mock.patch("chat_routes.BACKEND") as b, mock.patch("chat_routes.TOR") as tor, mock.patch("chat_routes.SIGNER", None):
+            b.stream, b.last_tok_s, tor.fetch.return_value, tor.checked = stream, 3.0, page, {}
+            chat._chat({"model": "m", "messages": [{"role": "user", "content": "read example.org"}]})
+        source = next(e for e in said if e["kind"] == "source")
+        self.assertLessEqual(source["chars"], 3960)
+        self.assertGreater(source["chars"], 3000)
+        self.assertGreater(source["of"], 14000)
+        self.assertIn(f"[these are the {source['chars']} of", sent[-1]["content"])
+        self.assertIn({"kind": "reading", "done": 5, "total": 10, "seconds": 1.0}, said)
+
+    def test_the_part_that_answers_is_kept(self):
+        filler = [f"Paragraph {n} talks about the garden, the weather and the long road to the sea." for n in range(400)]
+        filler[333] = "The torque for the M10 bolts is 49 newton metres."
+        text = "Workshop handbook. " + " ".join(filler)
+        got = passages.fitting(text, "What torque do the M10 bolts need? https://garden.example.org", 2500)
+        self.assertLessEqual(len(got), 2500)
+        self.assertTrue(got.startswith("Workshop handbook."))
+        self.assertIn("49 newton metres", got)
+        self.assertIn("[...]", got)
+        self.assertEqual(passages.fitting("short", "x", 2500), "short")
+        for odd in ("x" * 9000, "wort " * 3000, "a. " * 4000):      # no words of the question, no sentences, no spaces
+            self.assertTrue(0 < len(passages.fitting(odd, "torque", 2500)) <= 2500)
+
+    def test_what_is_not_a_pdf_is_refused(self):
+        with mock.patch.object(file_text.shutil, "which", lambda _: "/usr/bin/pdftotext"):
+            for data, why in ((base64.b64encode(b"hello").decode(), "not a PDF"), ("%%%", "did not arrive whole")):
+                with self.assertRaisesRegex(ValueError, why):
+                    file_text.pdf_text(data)
+        with mock.patch.object(file_text.shutil, "which", lambda _: None), self.assertRaisesRegex(ValueError, "poppler"):
+            file_text.pdf_text("")
+
+    @unittest.skipUnless(BOXES, "needs the sandbox")
+    def test_a_pdf_is_opened_inside_the_sandbox(self):
+        real = shutil.which
+        with mock.patch.object(file_text.shutil, "which", lambda name: "/bin/echo" if name == "pdftotext" else real(name)):     # says how it was called
+            said = file_text.pdf_text(base64.b64encode(pdf("x")).decode())
+        self.assertRegex(said, r"^-layout -enc UTF-8 \S+/in\.pdf -$")
+        self.assertEqual(list(file_text.SANDBOX.glob("pdf-*")), [])
+
+    # some computers replace pdftotext with a boxed one of their own, which refuses to run inside a second box
+    @unittest.skipUnless(BOXES and READER and Path(READER).resolve().name == "pdftotext", "needs pdftotext itself and the sandbox")
+    def test_the_text_of_a_pdf(self):
+        self.assertEqual(file_text.pdf_text(base64.b64encode(pdf("Torque 35 Nm")).decode()), "Torque 35 Nm")
+        with self.assertRaisesRegex(ValueError, "only pictures"):
+            file_text.pdf_text(base64.b64encode(pdf("")).decode())
+
+
+if __name__ == "__main__":
+    unittest.main()

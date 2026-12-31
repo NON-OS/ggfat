@@ -20,8 +20,8 @@ die() { printf '\033[38;5;197mxx\033[0m %s\n' "$*"; exit 1; }
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || die "needs an Apple Silicon Mac, or Linux"
 command -v brew >/dev/null || die "Homebrew is required: https://brew.sh"
 
-say "Homebrew packages: python@3.12 llama.cpp tor"
-brew install python@3.12 llama.cpp tor
+say "Homebrew packages: python@3.12 llama.cpp tor poppler"
+brew install python@3.12 llama.cpp tor poppler
 
 say "Python environment in $HOME_DIR/venv"
 mkdir -p "$HOME_DIR/models" "$HOME_DIR/workspace"

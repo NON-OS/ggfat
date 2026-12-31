@@ -17,7 +17,7 @@ class PortBusy(unittest.TestCase):
         listed = subprocess.CompletedProcess([], 0, stdout=processes)
         model = backend.Backend()
         with mock.patch.object(sysinfo.subprocess, "run", return_value=listed), \
-                mock.patch.object(model, "_port_busy", return_value=True), mock.patch("backend.time.sleep"), \
+                mock.patch.object(model, "_port_busy", return_value=True), mock.patch("backend.too_big", return_value=""), mock.patch("backend.time.sleep"), \
                 self.assertRaises(RuntimeError) as refused:
             model.ensure(next(iter(MODELS)))
         self.assertEqual(model.state, "error")

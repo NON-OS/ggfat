@@ -149,7 +149,7 @@ On a Mac `install.sh` installs Python 3.12, llama.cpp and Tor from Homebrew, and
 
 ## Using it
 
-**Chat** answers and folds the thinking away; history is encrypted on your disk. **Council** lets one model draft and a stronger one judge. **Agent** takes a task and a project folder, and every step shows live: what it does, the diff, the output. **Undo** puts the folder back.
+**Chat** answers and folds the thinking away; history is encrypted on your disk. Add text, code or PDF files to a question, or name a link: of a long page the model reads the parts that fit the question, as much as this computer reads in about a minute and a half. **Council** lets one model draft and a stronger one judge. **Agent** takes a task and a project folder, and every step shows live: what it does, the diff, the output. **Undo** puts the folder back.
 
 [docs/AGENT.md](docs/AGENT.md) covers big projects, two models on one task, skills, long jobs and real runs.
 

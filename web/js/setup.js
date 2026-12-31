@@ -46,7 +46,7 @@ export async function loadSetup() {
       <p class="dim" style="font-size:14px">Add <b>--tor</b> to download through Tor. Hugging Face sometimes refuses Tor exits.</p>
     </div>
     <div class="box wide"><h3>Speeds with ~ are estimates</h3>
-      <p>Only our three models are measured, on a 24 GB Apple M5. The rest are scaled from each chip's memory bandwidth. Ran one on your machine? Tell us the chip, the model and the tok/s the page shows, and we will replace the estimate with your number.</p>
+      <p>A number without ~ was measured, here or on our 24 GB Apple M5. The rest are scaled from each chip's memory bandwidth, and become your own once a model has answered here. Ran one on your machine? Tell us the chip, the model and the tok/s the page shows, and we will replace the estimate with your number.</p>
       <code class="cmd">github.com/NON-OS/ggfat/issues</code>
     </div>
     <div class="box wide"><h3>Connect your apps</h3>

@@ -17,6 +17,7 @@
 .model.missing { opacity: .6; cursor: default; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag { font-size: 12px; padding: 1px 9px; border-radius: 99px; background: var(--fill); color: var(--ink2); }
+.tag.big { color: var(--del); }
 .model.on .tag { background: var(--card); }
 .kv { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; font-size: 14px; }
 .kv > span { color: var(--ink2); flex: none; }

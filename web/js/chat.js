@@ -1,9 +1,10 @@
 // The chat panel: messages, encrypted history, read links and streaming answers.
-import { api, stream } from "./api.js";
+import { api, clock, stream } from "./api.js";
 import { ask, renameInPlace } from "./ask.js";
 import { $, $$, state } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { enterSends } from "./tabs.js";
+import { hasFiles, split, takeFiles } from "./attach.js";
 
 export const SUGGESTIONS = [
   "Explain how this dashboard keeps my data on my computer",
@@ -28,6 +29,11 @@ export function bubble(role, html, label) {
   $("#log").scrollTop = $("#log").scrollHeight;
   return d;
 }
+const shown = (m) => {
+  if (m.role !== "user") return md(m.content);
+  const { words, labels } = split(m.content);
+  return md(words) + labels;
+};
 export function renderChat() {
   const log = $("#log");
   log.innerHTML = "";
@@ -39,7 +45,7 @@ export function renderChat() {
     return;
   }
   for (const m of state.chat) {
-    const d = bubble(m.role === "user" ? "user" : "ai", md(m.content), m.role === "user" ? "You" : modelName(m.model));
+    const d = bubble(m.role === "user" ? "user" : "ai", shown(m), m.role === "user" ? "You" : modelName(m.model));
     d.dataset.raw = m.content;
   }
 }
@@ -130,13 +136,14 @@ export async function migrateOldChat() {
 let chatAbort = null;
 $("#chatForm").onsubmit = async (e) => {
   e.preventDefault();
-  const text = $("#chatIn").value.trim();
-  if (!text || state.busy) return;
+  const typed = $("#chatIn").value.trim();
+  if ((!typed && !hasFiles()) || state.busy) return;
+  const text = takeFiles(typed || "Tell me what is in this file.");
   state.busy = true;
   $("#chatIn").value = "";
   $("#chatStop").hidden = false;
   state.chat.push({ role: "user", content: text });
-  bubble("user", md(text), "You");
+  bubble("user", shown({ role: "user", content: text }), "You");
   await saveChat();                       // a closed tab or a crash must not lose the question
 
   const model = state.current;
@@ -144,16 +151,30 @@ $("#chatForm").onsubmit = async (e) => {
   const body = $(".body", d);
   d.classList.add("streaming");
   let answer = "", think = "", thinkEl = null, srcEl = null, n = 0, t0 = 0;
+  // a slow computer reads for minutes before the first word: say what it does and for how long
+  const asked = performance.now();
+  let ticking = 0;
+  const wait = (what) => {
+    clearInterval(ticking);
+    const paint = () => { const s = (performance.now() - asked) / 1000; $("#chatStatus").textContent = `${what}${s > 5 ? ` · ${clock(s)}` : "..."}`; };
+    paint();
+    ticking = setInterval(paint, 1000);
+  };
   const live = (what) => {
     const s = (performance.now() - t0) / 1000;
     $("#chatStatus").textContent = `${what} · ${n} tokens · ${s > 0.5 ? (n / s).toFixed(1) : "…"} tok/s`;
   };
   const onEvent = (ev) => {
-    if (ev.kind === "status" && ev.text !== "signing receipt") $("#chatStatus").textContent = ev.text + "...";
+    if (ev.kind === "status" && ev.text !== "signing receipt") wait(ev.text);
+    if (ev.kind === "reading" && ev.total > 0 && ev.done < ev.total) {
+      const left = ev.done > 0 && ev.seconds > 0 ? (ev.seconds / ev.done) * (ev.total - ev.done) : 0;
+      wait(`reading ${ev.total.toLocaleString()} tokens${ev.done > 0 ? ` · ${Math.round((100 * ev.done) / ev.total)}%` : ""}${left > 60 ? ` · about ${Math.round(left / 60)} min left` : left > 5 ? ` · about ${Math.round(left)} s left` : ""}`);
+    }
+    if (ev.kind === "think" || ev.kind === "text" || ev.kind === "done" || ev.kind === "error") clearInterval(ticking);
     if (ev.kind === "source") {
       if (!srcEl) { srcEl = document.createElement("div"); srcEl.className = "sources"; d.insertBefore(srcEl, body); }
       const c = document.createElement("span");
-      c.textContent = ev.error ? `✕ ${ev.url}` : `read ${ev.url}`;
+      c.textContent = ev.error ? `✕ ${ev.url}` : `read ${ev.url}${ev.of > ev.chars ? `, the ${Math.max(1, Math.round((100 * ev.chars) / ev.of))}% that fits your question` : ""}`;
       if (ev.error) { c.className = "bad"; c.title = ev.error; }
       srcEl.appendChild(c);
     }
@@ -197,6 +218,7 @@ $("#chatForm").onsubmit = async (e) => {
   } catch (err) {
     if (err.name !== "AbortError") { d.classList.add("err"); body.textContent = String(err); }
   }
+  clearInterval(ticking);
   d.classList.remove("streaming");
   d.dataset.raw = answer;
   if (answer) { state.chat.push({ role: "assistant", content: answer, model }); saveChat(); }

@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import speeds
 from setup_detect import (BANDWIDTH, CATALOG, DISK_HEADROOM_GB, GB, GIB, HEADROOM_GB, HEADROOM_SMALL_GB,
                           MAX_MODELS, detect, load_catalog)
 
@@ -148,7 +149,12 @@ def plan_json(models_home: Path | None = None, catalog_path: Path = CATALOG) -> 
     """detect + plan in one dict. For the dashboard's /api/setup."""
     catalog = load_catalog(catalog_path)
     hw = detect(models_home, catalog)
-    return {"hardware": hw, "plan": plan(hw, catalog)}
+    made = plan(hw, catalog)
+    ran = speeds.seen()
+    for row in made["chosen"] + made["also_fits"]:
+        if write := ran.get(row["id"], {}).get("write"):
+            row["tok_s"], row["tok_s_measured"] = write, True
+    return {"hardware": hw, "plan": made}
 
 
 # ---------------------------------------------------------------- report

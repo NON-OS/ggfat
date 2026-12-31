@@ -17,13 +17,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install the one dependency
-        run: pip install cryptography
+      - name: Install the one dependency, and the reader of PDFs
+        run: |
+          pip install cryptography
+          brew install poppler
       - name: Syntax and lint
         run: |
           python -m py_compile server/*.py
           pip install ruff && ruff check server tests bench scripts
           for f in web/js/*.js; do node --input-type=module --check < "$f"; done
+      - name: Run the suite
+        run: python -m unittest discover -s tests -v
+
+  linux:
+    name: safety tests (Linux sandbox)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install what scripts/install-linux.sh installs
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap tor netcat-openbsd poppler-utils
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          pip install cryptography
       - name: Run the suite
         run: python -m unittest discover -s tests -v
 

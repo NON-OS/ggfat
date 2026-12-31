@@ -8,12 +8,14 @@ from http.server import BaseHTTPRequestHandler
 
 from agent import AGENT
 from project import PROJECTS
-from backend import BACKEND, memory
+from backend import BACKEND, memory, too_big
 from chat_routes import ChatRoutes
 import chats
 import erase
+import file_text
 import governor
 import power
+import speeds
 from chats import chat_vault
 from config import DEFAULT_MODEL, HOME, MODELS, SANDBOX, WEB, receipt, TOR_ONLY_FILE, tor_only
 from leaktest import leak_checks
@@ -90,9 +92,9 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 "chats_key": chats.STORE.key_where, "power": power.cached_status(), "watt_limit": governor.limit(),
             })
         if path == "/api/models":
-            out = {}
+            out, ran = {}, speeds.seen()
             for k, m in MODELS.items():
-                out[k] = {**m, "installed": (HOME / m["path"]).exists()}
+                out[k] = {**m, "installed": (HOME / m["path"]).exists(), "too_big": too_big(k), "here": ran.get(k, {})}
             return self._json(out)
         if path.startswith("/api/receipt/"):
             r = SIGNER.load(path.rsplit("/", 1)[1]) if SIGNER else None
@@ -191,6 +193,11 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                     return self._json({"ok": True, "sessions": erase.all_sessions()})
                 except ValueError as e:
                     return self._json({"error": str(e)}, 409)
+            if path == "/api/file-text":
+                try:
+                    return self._json({"text": file_text.pdf_text(str(body.get("data", "")))})
+                except ValueError as e:
+                    return self._json({"error": str(e)})
             if path == "/api/chat":
                 return self._chat(body)
             if path == "/api/council":

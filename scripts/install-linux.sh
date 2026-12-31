@@ -17,19 +17,19 @@ die() { printf '\033[38;5;197mxx\033[0m %s\n' "$*"; exit 1; }
 
 if command -v apt-get >/dev/null; then
   install=(apt-get install -y)
-  packages=(build-essential cmake ninja-build git bubblewrap tor netcat-openbsd curl python3 python3-venv)
+  packages=(build-essential cmake ninja-build git bubblewrap tor netcat-openbsd curl python3 python3-venv poppler-utils)
 elif command -v dnf >/dev/null; then
   install=(dnf install -y)
-  packages=(gcc-c++ cmake ninja-build git bubblewrap tor nmap-ncat curl python3)
+  packages=(gcc-c++ cmake ninja-build git bubblewrap tor nmap-ncat curl python3 poppler-utils)
 elif command -v pacman >/dev/null; then
   install=(pacman -S --needed --noconfirm)
-  packages=(base-devel cmake ninja git bubblewrap tor openbsd-netcat curl python)
+  packages=(base-devel cmake ninja git bubblewrap tor openbsd-netcat curl python poppler)
 else
   die "no apt, dnf or pacman here: install a C++ compiler, cmake, ninja, git, bubblewrap, tor, nc and Python 3.10, then run engine/build.sh"
 fi
 
 missing=()
-for tool in g++ cmake ninja git bwrap tor nc curl python3; do command -v $tool >/dev/null || missing+=("$tool"); done
+for tool in g++ cmake ninja git bwrap tor nc curl python3 pdftotext; do command -v $tool >/dev/null || missing+=("$tool"); done
 python3 -c 'import ensurepip' 2>/dev/null || missing+=("python3-venv")
 if [ ${#missing[@]} -gt 0 ]; then
   say "Missing: ${missing[*]}. Installing: ${packages[*]}"

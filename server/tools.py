@@ -8,6 +8,7 @@ import os
 import re
 import signal
 import subprocess
+from html import unescape
 from pathlib import Path
 
 from config import FORBIDDEN_CMD, SANDBOX
@@ -24,9 +25,7 @@ from tor import TOR, tor_proxy_for
 def strip_html(html: str) -> str:
     html = re.sub(r"(?is)<(script|style|noscript|svg).*?</\1>", " ", html)
     text = re.sub(r"(?s)<[^>]+>", " ", html)
-    text = re.sub(r"&nbsp;", " ", text)
-    text = re.sub(r"&amp;", "&", text)
-    return re.sub(r"\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", unescape(text)).strip()
 
 
 

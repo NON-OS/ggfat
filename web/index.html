@@ -77,7 +77,9 @@
       <div id="log" class="log"></div>
       <form id="chatForm" class="composer">
         <textarea id="chatIn" rows="2" aria-label="message" placeholder="Ask anything. Shift+Enter makes a new line."></textarea>
+        <div id="chatFiles" class="files" hidden></div>
         <div class="row">
+          <button type="button" id="chatAdd" class="ghost add" title="Text, code or PDF. You can also drop files here or paste them.">Add file</button><input type="file" id="chatPick" multiple hidden>
           <label class="chip" title="Off: answers straight away. On: the model reasons first. Slower, better on hard problems."><input type="checkbox" id="cThink">Deep think</label>
           <label class="chip" title="Reads any link or domain you mention. Through Tor when Tor is on."><input type="checkbox" id="cWeb" checked><em id="cWebTxt">read links</em></label>
           <span id="chatStatus" class="status"></span>

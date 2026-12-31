@@ -7,7 +7,7 @@ import json
 import re
 
 
-CHAT_RULES = ("You run locally on the user's Mac: your weights are files on its disk and you run on its own "
+CHAT_RULES = ("You run locally on the user's own computer: your weights are files on its disk and you run on its own "
               "chip, with no cloud and no server anywhere else. Be direct and useful. If you do not actually know a "
               "specific company, product, website or person, say you do not know it and suggest pasting the "
               "link; never invent names, founders, numbers or history.")
@@ -22,7 +22,7 @@ SMALL_TALK_REPLY = ("Hi. Give me a task and, if you like, a project folder, and 
                     "for example \"the tests fail, find and fix the bugs\" or \"build a CLI that converts CSV to JSON, "
                     "with tests\".")
 
-AGENT_SYSTEM = """You are an autonomous coding agent on the user's Mac. You work in the folder {sandbox} and nowhere else.
+AGENT_SYSTEM = """You are an autonomous coding agent on the user's computer. You work in the folder {sandbox} and nowhere else.
 You finish tasks yourself. You do not ask the user questions; you make reasonable choices and say what you chose.
 Use the tools to act. Call one tool at a time and wait for its result.
 

@@ -7,7 +7,8 @@ export async function loadModels() {
   state.models = await api("/api/models");
   const keys = Object.keys(state.models);
   state.current = localStorage.getItem("nl.model");
-  if (!state.models[state.current]?.installed) state.current = keys.find((k) => state.models[k].installed) || keys[0];
+  const usable = (k) => state.models[k]?.installed && !state.models[k].too_big;
+  if (!usable(state.current)) state.current = keys.find(usable) || keys[0];
 
   const box = $("#models");
   box.innerHTML = "";
@@ -15,13 +16,13 @@ export async function loadModels() {
   const ordered = Object.entries(state.models).sort(([, a], [, b]) => (b.engine === "nonos") - (a.engine === "nonos"));
   for (const [k, m] of ordered) {
     const b = document.createElement("button");
-    b.className = "model" + (m.installed ? "" : " missing") + (m.engine === "nonos" ? " engine" : "");
+    b.className = "model" + (m.installed && !m.too_big ? "" : " missing") + (m.engine === "nonos" ? " engine" : "");
     b.dataset.key = k;
     b.innerHTML = `<b>${esc(m.label)}</b><small>${esc(m.note)}</small>
-      <div class="tags"><span class="tag">${m.ram_gb} GB</span><span class="tag">~${m.tok_s} tok/s</span>${m.uncensored ? '<span class="tag unc">uncensored</span>' : ""}${m.engine === "nonos" ? '<span class="tag unc">nønos engine</span>' : ""}</div>`;
-    b.title = m.installed ? "Use this model for chat" : "Not downloaded. Run scripts/setup.sh";
+      <div class="tags"><span class="tag">${m.ram_gb} GB</span><span class="tag">${m.here?.write ? `${m.here.write} tok/s here` : `~${m.tok_s} on an M5`}</span>${m.too_big ? '<span class="tag big">too big for this computer</span>' : ""}${m.uncensored ? '<span class="tag unc">uncensored</span>' : ""}${m.engine === "nonos" ? '<span class="tag unc">nønos engine</span>' : ""}</div>`;
+    b.title = m.too_big ? m.too_big : m.installed ? "Use this model for chat" : "Not downloaded. Run scripts/setup.sh";
     b.onclick = () => {
-      if (!m.installed || state.busy) return;
+      if (!m.installed || m.too_big || state.busy) return;
       state.current = k;
       localStorage.setItem("nl.model", k);
       paintModels();
@@ -30,12 +31,12 @@ export async function loadModels() {
     box.appendChild(b);
   }
   const options = Object.entries(state.models)
-    .filter(([, m]) => m.installed)
+    .filter(([, m]) => m.installed && !m.too_big)
     .map(([k, m]) => `<option value="${k}">${esc(m.label)}</option>`)
     .join("");
   for (const sel of ["#cDrafter", "#cJudge", "#aModel"]) $(sel).innerHTML = options;
   // Council: the smaller model drafts, the bigger one judges.
-  const bySize = keys.filter((k) => state.models[k].installed).sort((a, b) => state.models[a].ram_gb - state.models[b].ram_gb);
+  const bySize = keys.filter(usable).sort((a, b) => state.models[a].ram_gb - state.models[b].ram_gb);
   if (bySize.length) {
     $("#cDrafter").value = bySize[0];
     $("#cJudge").value = bySize[bySize.length - 1];
