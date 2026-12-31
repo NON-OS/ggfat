@@ -19,7 +19,7 @@
 #           Windows: the same inside WSL2.
 set -euo pipefail
 
-COMMIT=1579b0254                      # llama.cpp 1.1.1, the version the patch is written for
+COMMIT=1579b02545274244eb159d204218d8dfab37baf0                      # llama.cpp 1.1.1, the version the patch is written for
 HERE=$(cd "$(dirname "$0")" && pwd)
 OS=$(uname -s)
 HOME_DIR=${NONOS_LOCAL_HOME:-$HOME/local-ai}
@@ -28,7 +28,7 @@ OUT=$HOME_DIR/engine/bin
 
 # Tor only (set in the dashboard) or --tor: fetch llama.cpp through Tor, never directly
 git_net=()
-if [[ ${1:-} == --tor || -e $HOME_DIR/tor-only || ${NONOS_LOCAL_TOR_ONLY:-} == 1 ]]; then
+if [[ ${1:-} == --tor || -e "$HOME_DIR/tor-only" || ${NONOS_LOCAL_TOR_ONLY:-} == 1 ]]; then
   nc -z 127.0.0.1 9050 || { echo "Tor only is on but Tor is not running: brew services start tor"; exit 1; }
   git_net=(-c http.proxy=socks5h://127.0.0.1:9050 -c https.proxy=socks5h://127.0.0.1:9050)
   # anything else in the build that reaches the network (cmake downloads) goes through Tor as well
@@ -45,12 +45,12 @@ case $OS in
   *) echo "not supported on $OS (on Windows, use WSL2)"; exit 1 ;;
 esac
 
-if [[ ! -d $SRC/.git ]]; then
+if [[ ! -d "$SRC/.git" ]]; then
   mkdir -p "$(dirname "$SRC")"
-  git ${git_net[@]+"${git_net[@]}"} clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git $SRC
+  git ${git_net[@]+"${git_net[@]}"} clone --filter=blob:none https://github.com/ggml-org/llama.cpp.git "$SRC"
 fi
-cd $SRC
-git ${git_net[@]+"${git_net[@]}"} fetch -q origin $COMMIT 2>/dev/null || true
+cd "$SRC"
+git cat-file -e "$COMMIT^{commit}" 2>/dev/null || git ${git_net[@]+"${git_net[@]}"} fetch -q origin "$COMMIT"
 
 # llama.cpp as published. The checkout leaves files that the patch added, and then the patch does not apply a second time
 as_published() {
@@ -58,8 +58,8 @@ as_published() {
   git apply --summary "$HERE/moe-fast-read.patch" | sed -n 's/^ create mode [0-9]* //p' | while IFS= read -r added; do rm -f -- "$added"; done
 }
 as_published
-git apply --check $HERE/moe-fast-read.patch
-git apply $HERE/moe-fast-read.patch
+git apply --check "$HERE/moe-fast-read.patch"
+git apply "$HERE/moe-fast-read.patch"
 
 if [[ $OS == Darwin ]]; then
   # The newest SDK that ships with the Command Line Tools can be ahead of the OS and fail to link.
@@ -98,7 +98,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release ${gpu[@]+"${gpu[@]}"} \
   -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
 cmake --build build --target llama-server -j "$jobs"
 
-mkdir -p $OUT
+mkdir -p "$OUT"
 # the engine you had stays next to it: to go back, copy llama-server.previous over llama-server
 [[ ! -f $OUT/llama-server ]] || cp "$OUT/llama-server" "$OUT/llama-server.previous"
 cp build/bin/llama-server "$OUT/llama-server.new"

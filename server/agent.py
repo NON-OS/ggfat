@@ -92,7 +92,12 @@ class Agent:
 
     @staticmethod
     def _from_disk(rec: dict) -> dict:
-        return {**rec, "root": Path(rec["root"]), "done": True, "events": rec.get("events", []),
+        events = rec.get("events", [])
+        if not any(e["kind"] == "done" for e in events):       # the page waits for an end, so it gets one
+            at = events[-1]["t"] if events else rec.get("started", 0)
+            events = [*events, {"kind": "error", "t": at, "text": "GGFAT was closed while this task ran. Start a follow-up to go on."},
+                      {"kind": "done", "t": at}]
+        return {**rec, "root": Path(rec["root"]), "done": True, "events": events,
                 "cond": threading.Condition(), "stop": threading.Event(), "inbox": [],
                 "approvals": {}, "snaps": [tuple(s) for s in rec.get("snaps", [])], "trace": [], "nets": [], "seen": "",
                 "tainted": bool(rec.get("tainted")), "taint_reason": "", "plan": rec.get("plan", []),
@@ -203,6 +208,7 @@ class Agent:
         with job["cond"]:
             job["approvals"][aid] = ok
             job["cond"].notify_all()
+        self.emit(job, "answered", id=aid, ok=ok)
 
     def say(self, jid: str, text: str) -> None:
         """A message from the user to a running job. The agent reads it at the start of its next step."""

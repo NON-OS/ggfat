@@ -47,4 +47,4 @@ esac
 say "Safety tests"
 (cd "$REPO" && "$HOME_DIR/venv/bin/python" -m unittest discover -s tests) || die "safety tests failed; do not run the agent"
 
-say "Done. Next: scripts/get-models.sh, then: ggfat"
+say "Done. Next: scripts/setup.sh, then: ggfat"

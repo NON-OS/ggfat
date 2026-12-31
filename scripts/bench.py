@@ -31,6 +31,7 @@ import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "server"))
 import power
+from config import registry
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOME = pathlib.Path(os.environ.get("NONOS_LOCAL_HOME", pathlib.Path.home() / "local-ai"))
@@ -72,7 +73,7 @@ def chat(messages: list, max_tokens: int) -> dict:
 
 
 def run(model: str, extra: list[str], label: str) -> dict:
-    spec = json.loads((ROOT / "server/models.json").read_text())[model]
+    spec = registry()[model]
     gguf = sorted(glob.glob(str(HOME / spec["path"] / "*.gguf")))[0]
     base = [a for a in spec.get("args", []) if a]
     # flags given on the command line replace the same flag from models.json

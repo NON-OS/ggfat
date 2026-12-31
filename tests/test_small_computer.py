@@ -117,13 +117,49 @@ class SmallComputer(unittest.TestCase):
 
     def test_empty_think_tags_are_not_shown(self):
         for pieces, want in ((["\n<th", "ink>", "</think>", "\nThe", " page"], "The page"), (["<b", ">bold"], "<b>bold"), (["No", "."], "No.")):
-            lines = [{"choices": [{"delta": {"content": p}}]} for p in pieces]
+            lines = [*({"choices": [{"delta": {"content": p}}]} for p in pieces), {"choices": [{"delta": {}, "finish_reason": "stop"}]}]
             answer, asked = io.BytesIO(b"".join(b"data: " + json.dumps(x).encode() + b"\n\n" for x in lines)), []
             b = backend.Backend()
             with mock.patch.dict(backend.MODELS, {"m": {"kind": "llama", "always_thinks": True}}), mock.patch.object(b, "ensure"), \
                     mock.patch.object(backend, "open_local", lambda req, timeout, a=answer, s=asked: s.append(json.loads(req.data)) or a):
                 self.assertEqual("".join(text for _, text in b.stream("m", [], think=False)), want)
             self.assertEqual(asked[0]["reasoning_budget_tokens"], 0)
+
+    def test_an_answer_that_breaks_off_is_an_error(self):
+        half = io.BytesIO(b'data: {"choices": [{"delta": {"content": "half an ans"}}]}\n\n')
+        b, got = backend.Backend(), []
+        with mock.patch.object(b, "ensure"), mock.patch.object(backend, "open_local", lambda req, timeout: half), \
+                self.assertRaisesRegex(RuntimeError, "before the answer was complete"):
+            for _, text in b.stream(next(iter(backend.MODELS)), []):
+                got.append(text)
+        self.assertEqual(got, ["half an ans"])
+
+    def test_a_model_without_a_file_is_an_error_and_not_loading_for_ever(self):
+        b = backend.Backend()
+        with mock.patch.object(b, "command", side_effect=FileNotFoundError("no .gguf")), mock.patch.object(b, "_port_busy", lambda: False), \
+                mock.patch.object(backend, "too_big", lambda key: ""), self.assertRaises(FileNotFoundError):
+            b.ensure(next(iter(backend.MODELS)))
+        self.assertEqual((b.state, b.error, b.busy()), ("error", "no .gguf", False))
+
+    def test_a_chat_longer_than_the_context_loses_its_oldest_messages(self):
+        said, asked, chat = [], [], ChatRoutes()
+        chat._sse_start, chat._sse = lambda: None, said.append
+
+        def stream(key, messages, **more):
+            asked.append(len(messages))
+            n = sum(len(m["content"]) for m in messages) // 4
+            if n > 8192:
+                raise backend.ContextOverflow("too long", n, 8192)
+            yield "text", "ok"
+        long = [{"role": ("user", "assistant")[i % 2], "content": "x" * 1500} for i in range(40)]
+        with mock.patch("chat_routes.BACKEND") as b, mock.patch("chat_routes.SIGNER", None):
+            b.stream, b.last_tok_s, b.cut = stream, 3.0, False
+            chat._chat({"model": "m", "messages": [*long, {"role": "user", "content": "and now?"}]})
+            self.assertEqual([e["messages"] for e in said if e["kind"] == "forgot"], [30])
+            self.assertEqual(said[-1]["kind"], "done")
+            said.clear()
+            chat._chat({"model": "m", "messages": [{"role": "user", "content": "x" * 90000}]})
+            self.assertIn("too long for the model", said[-1]["text"])
 
     def test_links_inside_an_added_file_are_not_fetched(self):
         self.assertEqual(links_in('read example.org\n\n<file name="a.md">\nsee https://secret.example.com\n</file>'), ["https://example.org"])

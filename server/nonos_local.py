@@ -81,7 +81,7 @@ def battery_watch() -> None:
         time.sleep(60)
         try:
             idle_min = power.cached_status()["idle_unload_min"]
-            busy = any(not j["done"] for j in agent.AGENT.jobs.values())
+            busy = any(not j["done"] for j in agent.AGENT.jobs.values()) or BACKEND.busy()
             idle = time.time() - getattr(BACKEND, "last_used", time.time())
             if idle_min and not busy and BACKEND.model and BACKEND.state == "ready" and idle > idle_min * 60:
                 log(f"on battery and idle {int(idle // 60)} min: freeing {BACKEND.model}")
@@ -114,6 +114,7 @@ def main() -> None:
         if proc and proc.poll() is None:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGTERM)
+                os.killpg(proc.pid, signal.SIGCONT)     # paused to keep the Mac cool, it would never see the first one
         os._exit(0)
 
     signal.signal(signal.SIGTERM, shutdown)

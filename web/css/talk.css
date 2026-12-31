@@ -75,3 +75,5 @@
 .cols .box { display: flex; flex-direction: column; min-height: 0; }
 .pane { flex: 1; overflow-y: auto; padding-top: 10px; }
 @media (max-width: 860px) { .work { padding: 0 12px 12px; } .cols { grid-template-columns: minmax(0, 1fr); } }
+.ending { margin-top: 8px; font-size: 13px; opacity: .75; }
+.msg.err .ending { color: var(--del); opacity: 1; }

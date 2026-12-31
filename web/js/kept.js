@@ -1,7 +1,7 @@
 // What GGFAT keeps on this computer, and deleting all of it.
 import { api } from "./api.js";
 import { ask } from "./ask.js";
-import { loadHistory, startNewChat } from "./chat.js";
+import { dropChat, loadHistory } from "./chat.js";
 import { $ } from "./dom.js";
 import { afterDelete, loadSessions } from "./sessions.js";
 
@@ -17,8 +17,8 @@ export async function loadKept() {
 }
 $("#wipeChats").onclick = async () => {
   if (!await ask({ title: "Delete all chats?", text: "Every chat and the signed receipts of its answers are deleted from this computer. This cannot be undone.", yes: "Delete all chats" })) return;
+  await dropChat();
   await api("/api/chats/delete-all", {});
-  startNewChat();
   loadHistory();
   loadKept();
 };

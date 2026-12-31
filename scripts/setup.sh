@@ -1,6 +1,6 @@
 #!/bin/bash
 # First-run setup: look at this machine, offer the models that fit, download them
-# after you say yes, check them and add them to server/models.json.
+# after you say yes, check them and add them to models.json next to the models.
 #
 #   scripts/setup.sh                 detect, show the plan, ask, download
 #   scripts/setup.sh --dry-run       show everything, download and write nothing
@@ -73,12 +73,15 @@ need=$("${PLAN[@]}" files "${id_list[@]}" | while IFS=$'\t' read -r _ _ dir name
   if [ -f "$f" ] && [ "$(wc -c < "$f" | tr -d ' ')" = "$bytes" ]; then echo 0; else echo "$bytes"; fi
 done | LC_ALL=C awk '{s+=$1} END {printf "%.1f", s/1e9}')
 
+# kilobytes of a download that was interrupted: the next one goes on from there
+begun() { find "$1/.cache/huggingface/download" -name '*.incomplete' -exec du -k {} + 2>/dev/null | LC_ALL=C awk '{s+=$1} END {print s+0}'; }
+
 # each model is checked against its own folder's disk: the folder can be a link to an external one
 for id in "${id_list[@]}"; do
   folder="$HOME_DIR/$("${PLAN[@]}" files "$id" | head -1 | cut -f3)"
   left=$("${PLAN[@]}" files "$id" | while IFS=$'\t' read -r _ _ _ name bytes _; do
     [ -f "$folder/$name" ] && [ "$(wc -c < "$folder/$name" | tr -d ' ')" = "$bytes" ] || echo "$bytes"
-  done | LC_ALL=C awk '{s+=$1} END {printf "%.0f", s/1e9}')
+  done | LC_ALL=C awk -v kb="$(begun "$folder")" '{s+=$1} END {s-=kb*1024; printf "%.0f", (s>0 ? s : 0)/1e9}')
   while [ ! -d "$folder" ]; do folder=$(dirname "$folder"); done
   free=$(df -Pk "$folder" | LC_ALL=C awk 'NR == 2 {printf "%.0f", $4*1024/1e9}')
   if [ "$left" -gt "$free" ]; then
@@ -115,7 +118,7 @@ else
   "${PLAN[@]}" verify "${id_list[@]}" | sed 's/^/    /' || die "a file did not check out; delete it and run this again"
 fi
 
-say "Register in server/models.json"
+say "Register in $HOME_DIR/models.json"
 reg=("${PLAN[@]}" register)
 [ $dry = 1 ] && reg+=(--dry-run)
 [ -n "$default" ] && reg+=(--default "$default")

@@ -74,8 +74,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         self.send_header("cache-control", "no-cache")
         self.end_headers()
 
-    def _sse(self, obj) -> None:
-        self.wfile.write(b"data: " + json.dumps(obj).encode() + b"\n\n")
+    def _sse(self, obj, number: int | None = None) -> None:
+        self.wfile.write((f"id: {number}\n" if number is not None else "").encode() + b"data: " + json.dumps(obj).encode() + b"\n\n")
         self.wfile.flush()
 
     def do_GET(self):
@@ -174,7 +174,12 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 BACKEND.stop()
                 return self._json({"ok": True})
             if path == "/api/chats/save":
-                return self._json(chat_vault().save(body["messages"], body.get("id"), body.get("title")))
+                try:
+                    return self._json(chat_vault().save(body["messages"], body.get("id"), body.get("title"), seen=body.get("updated")))
+                except RuntimeError as e:               # another window deleted it, or wrote to it
+                    if not getattr(e, "changed", False):
+                        raise
+                    return self._json({"error": str(e), "changed": True, "gone": e.gone}, 409)
             if path == "/api/chats/rename":
                 chat_vault().rename(body["id"], str(body.get("title", "")))
                 return self._json({"ok": True})
@@ -283,6 +288,9 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
             return self.send_error(404)
         self._sse_start()
         i = 0
+        if (seen := self.headers.get("last-event-id", "")).isdigit():       # the page lost the connection: only what it has not had
+            i = min(int(seen) + 1, len(job["events"]) - (2 if job["done"] else 0))
+        i = max(i, 0)
         try:
             while True:
                 with job["cond"]:
@@ -290,10 +298,10 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                         job["cond"].wait(timeout=15)
                         if i >= len(job["events"]):
                             break
-                    batch = job["events"][i:]
+                    first, batch = i, job["events"][i:]
                     i = len(job["events"])
-                for ev in batch:
-                    self._sse(ev)
+                for n, ev in enumerate(batch, first):
+                    self._sse(ev, n)
                 if job["done"] and i >= len(job["events"]):
                     break
                 if not batch:

@@ -57,6 +57,15 @@ def load_key(home: Path, use_keychain: bool | None = None) -> tuple[bytes, str]:
     return key, "file"
 
 
+class Changed(RuntimeError):
+    """The chat on disk is not the one the page has in front of it."""
+    changed = True
+
+    def __init__(self, gone: bool):
+        super().__init__("this chat was deleted" if gone else "this chat was changed in another window")
+        self.gone = gone
+
+
 class Vault:
     def __init__(self, folder: Path, key: bytes):
         self.dir = folder
@@ -83,13 +92,18 @@ class Vault:
     def unseal(self, name: str, blob: bytes) -> dict:
         return self._open(f"with-chats/{name}", blob)
 
-    def save(self, messages: list[dict], cid: str | None = None, title: str | None = None) -> dict:
+    def save(self, messages: list[dict], cid: str | None = None, title: str | None = None, *,
+             seen: float | None = None, when: float | None = None) -> dict:
+        """Writes a chat. `seen` is the "updated" of the version the writer knows: Changed when the chat on disk is gone
+        or another one, so two windows never overwrite each other."""
         cid = cid or secrets.token_hex(8)
         path = self._path(cid)
         old = self.get(cid) if path.exists() else {}
+        if seen is not None and old.get("updated") != seen:
+            raise Changed(gone=not old)
         first = next((m["content"] for m in messages if m.get("role") == "user"), "")
         chat = {"id": cid, "title": (title or old.get("title") or _title(first))[:80],
-                "created": old.get("created", time.time()), "updated": time.time(),
+                "created": old.get("created", time.time()), "updated": time.time() if when is None else when,
                 "messages": [{k: m[k] for k in ("role", "content", "model") if k in m} for m in messages]}
         tmp = path.with_suffix(".tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -103,7 +117,7 @@ class Vault:
 
     def rename(self, cid: str, title: str) -> None:
         chat = self.get(cid)
-        self.save(chat["messages"], cid, title.strip() or chat["title"])
+        self.save(chat["messages"], cid, title.strip() or chat["title"], when=chat["updated"])
 
     def delete(self, cid: str) -> None:
         self._path(cid).unlink(missing_ok=True)

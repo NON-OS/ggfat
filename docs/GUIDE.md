@@ -110,15 +110,32 @@ cd ggfat
 # 3. Runtimes and Tor. Runs the safety tests at the end.
 scripts/install.sh
 
-# 4. Weights. All three is about 41 GB; or name one.
-scripts/get-models.sh
-scripts/get-models.sh deepseek
+# 4. Models. Picks the ones that fit your computer and asks before it downloads.
+scripts/setup.sh
 
 # 5. Go
 ggfat
 ```
 
 Everything lives in `~/local-ai`: the Python environment, the models, the agent's workspace and the logs. Set `NONOS_LOCAL_HOME` to put it somewhere else.
+
+**Updating:**
+
+```bash
+ggfat stop
+git pull && scripts/install.sh
+ggfat
+```
+
+If `git pull` says that local changes to `server/models.json` would be overwritten: setup in version 0.6 and older wrote your models there. Put the file back with `git checkout server/models.json`, pull, and run `scripts/setup.sh` again. It downloads nothing twice, and from then on keeps your models in `~/local-ai/models.json`.
+
+**Ubuntu 23.10 and newer** let only listed programs make a sandbox. When the installer says that bubblewrap cannot make one:
+
+```bash
+sudo cp scripts/apparmor-bwrap /etc/apparmor.d/bwrap && sudo systemctl reload apparmor
+```
+
+Without it the chat works and the agent runs no command.
 
 Without the dashboard, each runtime works on its own:
 
@@ -175,7 +192,7 @@ OPENAI_API_BASE=http://127.0.0.1:8801/v1 OPENAI_API_KEY=local \
 | Symptom | Cause and fix |
 |---|---|
 | Mac slows to a crawl | Weights plus context too close to total RAM. Use a smaller model or close apps. |
-| Model stuck on loading | Read `~/local-ai/backend.log`. Usually a missing file: rerun `get-models.sh` for that model. |
+| Model stuck on loading | Read `~/local-ai/backend.log`. Usually a missing file: run `scripts/setup.sh --only` with that model again. |
 | `couldn't bind ... port 8801` | Another backend is still running: `ggfat stop`, then start again. |
 | Tor shows not running | `brew services start tor`, wait ten seconds, press check exit. |
 | HTTP 429 while downloading over Tor | Hugging Face rate-limits Tor exits. Retry later, or download without `--tor`. |

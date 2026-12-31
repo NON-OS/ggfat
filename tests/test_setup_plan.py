@@ -8,9 +8,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import throwaway  # noqa: F401  first: it points the server at throwaway folders
+import config
 import setup_plan as sp
 
 CATALOG = sp.load_catalog()
@@ -37,7 +39,7 @@ def chosen(p):
 
 class Catalog(unittest.TestCase):
     def test_a_new_install_runs_the_180b_as_it_was_measured(self):
-        shipped = json.loads(sp.MODELS_JSON.read_text())["qwen38fn"]
+        shipped = json.loads(sp.SHIPPED_JSON.read_text())["qwen38fn"]
         entry = sp.registry_entry(sp.by_id(CATALOG)["qwen38fn"])
         for setting in ("args", "draft", "moe_cache", "engine", "file"):
             self.assertEqual(entry[setting], shipped[setting], setting)
@@ -71,7 +73,7 @@ class Catalog(unittest.TestCase):
         d = cat["deepseek"]
         self.assertEqual(d["repo"], "mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF")
         self.assertEqual(d["files"][0]["name"], "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q6_K.gguf")
-        current = json.loads(sp.MODELS_JSON.read_text())
+        current = json.loads(sp.SHIPPED_JSON.read_text())
         for k in ("qwen4u", "deepseek"):
             if k not in current:
                 continue
@@ -279,6 +281,24 @@ class VerifyAndRegister(unittest.TestCase):
         self.assertEqual(merged["deepseek"], old["deepseek"])   # existing entries are kept as they are
         self.assertEqual(json.loads(path.read_text()), merged)
         self.assertEqual(json.loads((self.home / "models.json.bak").read_text()), old)
+
+    def test_setup_leaves_the_repository_alone_and_an_update_brings_new_settings(self):
+        shipped = json.loads(sp.SHIPPED_JSON.read_text())
+        with mock.patch.dict(os.environ, {"NONOS_LOCAL_HOME": str(self.home)}):
+            sp.register(["deepseek4b"], CATALOG, default="deepseek4b", log=lambda s: None)
+        self.assertEqual(json.loads(sp.SHIPPED_JSON.read_text()), shipped)
+        newer = {k: {**v, "args": ["--new"]} for k, v in shipped.items()}
+        (self.home / "shipped.json").write_text(json.dumps(newer))
+        found = config.registry(self.home / "shipped.json", self.home / "models.json")
+        self.assertEqual(next(iter(found)), "deepseek4b")
+        self.assertTrue(all(found[k]["args"] == ["--new"] for k in shipped))
+
+    def test_an_interrupted_download_counts(self):
+        m = next(m for m in CATALOG["models"] if m["id"] == "deepseek4b")
+        begun = self.home / m["dir"] / ".cache/huggingface/download"
+        begun.mkdir(parents=True)
+        (begun / "x.incomplete").write_bytes(b"x" * (3 << 20))
+        self.assertAlmostEqual(sp.detect(self.home, CATALOG)["partial"]["deepseek4b"], 3 << 20, delta=1 << 16)
 
     def test_register_dry_run_writes_nothing(self):
         path = self.home / "models.json"

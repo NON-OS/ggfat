@@ -29,6 +29,20 @@ class VaultTest(unittest.TestCase):
         self.assertEqual(self.v.get(meta["id"])["messages"], msgs)
         self.assertEqual(self.v.list()[0]["title"], "how do I keep my prompts private")
 
+    def test_two_windows_never_overwrite_each_other(self):
+        q = [{"role": "user", "content": "q"}]
+        first = self.v.save(q)
+        self.v.rename(first["id"], "new name")                  # a name is no new content
+        second = self.v.save([*q, {"role": "assistant", "content": "from A"}], first["id"], seen=first["updated"])
+        with self.assertRaises(vault.Changed) as other:
+            self.v.save([*q, {"role": "assistant", "content": "from B"}], first["id"], seen=first["updated"])
+        self.assertFalse(other.exception.gone)
+        self.assertEqual(self.v.get(first["id"])["messages"][1]["content"], "from A")
+        self.v.delete(first["id"])
+        with self.assertRaises(vault.Changed) as deleted:       # an answer that ends late does not bring it back
+            self.v.save(q, first["id"], seen=second["updated"])
+        self.assertTrue(deleted.exception.gone)
+
     def test_files_are_encrypted_and_private(self):
         meta = self.v.save([{"role": "user", "content": "my secret plan"}])
         p = self.home / "chats" / f"{meta['id']}.chat"

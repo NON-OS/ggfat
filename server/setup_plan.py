@@ -10,7 +10,7 @@ Helpers used by scripts/setup.sh and scripts/get-models.sh:
     ids [--only a,b]          the ids the plan picks, one per line
     verify <id>...            check sizes and sha256 of downloaded files
     register [--dry-run] [--default <id>] <id>...
-                              add entries to server/models.json (backup in models.json.bak)
+                              add entries to ~/local-ai/models.json (backup in models.json.bak)
 
 Standard library only. Runs on macOS and Linux;
 plan() is a pure function of what detect() returns and the catalog.
@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from setup_detect import (BANDWIDTH, CATALOG, DISK_HEADROOM_GB, GB, GIB, HEADROOM_GB,  # noqa: F401
-                          HEADROOM_SMALL_GB, MAX_MODELS, MODELS_JSON, ROOT, VERIFIED, by_id, detect,
+                          HEADROOM_SMALL_GB, MAX_MODELS, ROOT, SHIPPED_JSON, VERIFIED, by_id, detect,
                           home, installed, linux_processor, load_catalog)
 from setup_fit import chip_family, disk_gb, format_detect, format_plan, plan, plan_json, speed  # noqa: F401
 from setup_models import merge_models, register, registry_entry, verify  # noqa: F401

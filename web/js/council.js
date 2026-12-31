@@ -28,7 +28,8 @@ let abort = null;
 $("#councilForm").onsubmit = async (e) => {
   e.preventDefault();
   const text = $("#councilIn").value.trim();
-  if (!text || state.busy) return;
+  if (!text) return;
+  if (state.busy) return void ($("#councilStatus").textContent = "the model is busy with a chat: stop it first");
   state.busy = true;
   let writing = false;
   $("#cDrafterName").textContent = $("#cDrafter").value;

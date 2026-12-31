@@ -43,7 +43,7 @@ export function md(src) {
     return `\u0000${blocks.length - 1}\u0000`;
   });
   const lines = esc(src)
-    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/`([^`\n]+)`/g, (_, code) => `\u0000${blocks.push(`<code>${code}</code>`) - 1}\u0000`)
     .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .split("\n");

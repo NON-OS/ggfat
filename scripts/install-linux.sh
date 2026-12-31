@@ -39,7 +39,17 @@ fi
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || die "Python 3.10 or newer is needed, this is $(python3 --version)"
 
 say "Agent sandbox"
-bwrap --ro-bind / / --unshare-net true || die "bubblewrap cannot make a sandbox here (user namespaces are off), and the agent will not run a command without one"
+jail=1
+bwrap --ro-bind / / --unshare-net true || {
+  jail=0
+  say "bubblewrap cannot make a sandbox here. The chat works, the agent will not run a command without one."
+  if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+    say "Ubuntu 23.10 and newer allow it per program. Allow it for bubblewrap, then run this again:"
+    echo "    sudo cp '$REPO/scripts/apparmor-bwrap' /etc/apparmor.d/bwrap && sudo systemctl reload apparmor"
+  else
+    say "Your system has user namespaces switched off: switch them on, then run this again."
+  fi
+}
 
 say "Python environment in $HOME_DIR/venv"
 mkdir -p "$HOME_DIR/models" "$HOME_DIR/workspace"
@@ -66,6 +76,8 @@ if nc -z 127.0.0.1 9050 2>/dev/null; then say "Tor listening on 127.0.0.1:9050"
 else say "Tor is installed but not running. Web tools need it: sudo systemctl enable --now tor"; fi
 
 say "Safety tests"
-(cd "$REPO" && "$HOME_DIR/venv/bin/python" -m unittest discover -s tests) || die "safety tests failed; do not run the agent"
+if [ $jail = 1 ]; then
+  (cd "$REPO" && "$HOME_DIR/venv/bin/python" -m unittest discover -s tests) || die "safety tests failed; do not run the agent"
+else say "Not run: they need the sandbox"; fi
 
 say "Done. Next: scripts/setup.sh, then: ggfat"

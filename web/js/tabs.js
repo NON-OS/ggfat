@@ -16,6 +16,9 @@ export function openTab(name) {
 $$("[data-tab]").forEach((b) => (b.onclick = () => openTab(b.dataset.tab)));
 $("#pulse").onclick = () => openTab("setup");
 $("#railOpen").onclick = () => document.body.classList.toggle("rail");
+const closeRail = () => document.body.classList.remove("rail");
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeRail(); });
+document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#rail, #railOpen, dialog")) closeRail(); });
 const last = localStorage.getItem("nl.tab");
 openTab(ORDER.includes(last) ? last : "agent");
 

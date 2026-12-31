@@ -33,7 +33,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
 import power
-from config import HOME
+from config import HOME, registry
 from engine import moe_cache_mib
 
 PORT = 8094
@@ -155,7 +155,7 @@ def context_memory(log: str) -> dict:
 
 def engine_command(cache_gb: float | None = None, key: str = DEFAULT_MODEL) -> tuple[list[str], dict]:
     """The command that serves a streamed model as the dashboard does, and the record of the machine it runs on."""
-    spec = json.loads((ROOT / "server/models.json").read_text()).get(key)
+    spec = registry().get(key)
     if not spec or not spec.get("moe_cache"):
         sys.exit(f"{key} is not a streamed model that is set up here: run scripts/setup.sh --only {key}")
     model = HOME / spec["path"]

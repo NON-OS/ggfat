@@ -1,4 +1,6 @@
-"""Setup, part three: check downloaded files and add them to server/models.json."""
+"""Setup, part three: check downloaded files and add them to the user's own models.json.
+
+It lies next to the models and not in the repository, so `git pull` never meets a file that setup changed."""
 
 from __future__ import annotations
 
@@ -9,7 +11,7 @@ import os
 import shutil
 from pathlib import Path
 
-from setup_detect import MODELS_JSON, VERIFIED, by_id
+from setup_detect import SHIPPED_JSON, VERIFIED, by_id, home
 
 
 def _sha256(path: Path) -> str:
@@ -80,9 +82,9 @@ def merge_models(existing: dict, entries: dict, default: str | None = None) -> d
 
 
 def register(ids: list[str], catalog: dict, *, default: str | None = None,
-             path: Path = MODELS_JSON, dry_run: bool = False, log=print) -> dict:
-    cat = by_id(catalog)
-    existing = json.loads(path.read_text()) if path.exists() else {}
+             path: Path | None = None, dry_run: bool = False, log=print) -> dict:
+    cat, path = by_id(catalog), path or home() / "models.json"
+    existing = json.loads(path.read_text()) if path.exists() else json.loads(SHIPPED_JSON.read_text())
     merged = merge_models(existing, {i: registry_entry(cat[i]) for i in ids}, default)
     added = [k for k in merged if k not in existing]
     if list(merged) == list(existing) and not added:

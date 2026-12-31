@@ -50,7 +50,7 @@ def _row(m: dict, hw: dict, catalog: dict, have: set, why: str) -> dict:
     return {
         "id": m["id"], "label": m["label"], "family": m["family"], "quant": m.get("quant"),
         "repo": m["repo"], "ram_gb": m["ram_gb"], "disk_gb": round(disk_gb(m), 1),
-        "download_gb": 0.0 if is_in else round(disk_gb(m), 1),
+        "download_gb": 0.0 if is_in else round(disk_gb(m) - (hw.get("partial") or {}).get(m["id"], 0) / GB, 1),
         "tok_s": tps, "tok_s_measured": measured, "installed": is_in, "why": why,
     }
 
@@ -112,7 +112,7 @@ def plan(hw: dict, catalog: dict) -> dict:
                 out["does_not_fit"].append(_row(m, hw, catalog, have,
                     "streamed from the SSD: setup does not size it for a graphics card yet, see docs/ENGINE.md"))
                 continue
-            need_disk = 0.0 if m["id"] in have else disk_gb(m)
+            need_disk = 0.0 if m["id"] in have else disk_gb(m) - (hw.get("partial") or {}).get(m["id"], 0) / GB
             if m["ram_gb"] > ram_budget:
                 out["does_not_fit"].append(_row(m, hw, catalog, have,
                     f"needs {m['ram_gb']:.1f} GB RAM; this machine can give a model {ram_budget:.1f} GB"))

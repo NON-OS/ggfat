@@ -13,7 +13,7 @@ The dashboard at `http://127.0.0.1:7777` is also an API. Requests must come from
   "sandbox": "/Users/you/local-ai/workspace" }
 ```
 
-`GET /api/models` lists the models in `server/models.json` and whether each is installed.
+`GET /api/models` lists the models in `server/models.json` and `~/local-ai/models.json` and whether each is installed.
 
 ## Models
 

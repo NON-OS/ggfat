@@ -268,7 +268,7 @@ It lists the builds; add a file name to see how much stays in RAM, how much stre
 ~/local-ai/engine/bin/llama-server -m your-moe-model.gguf --cpu-moe --moe-cache-mib 10240 -ub 1024 -b 1024 -c 8192
 ```
 
-`--cpu-moe` leaves the experts on the SSD, `--moe-cache-mib` sets the expert cache in GPU memory (about three quarters of your RAM minus 8 GB is a good start), and `-ub 1024` reads prompts in big chunks straight from the SSD. To list it in the dashboard, copy the `qwen38fn` entry in `server/models.json` and change the path and file; `moe_cache` then sizes the cache from each Mac's RAM by itself.
+`--cpu-moe` leaves the experts on the SSD, `--moe-cache-mib` sets the expert cache in GPU memory (about three quarters of your RAM minus 8 GB is a good start), and `-ub 1024` reads prompts in big chunks straight from the SSD. To list it in the dashboard, copy the `qwen38fn` entry of `server/models.json` into `~/local-ai/models.json` under a new name and change the path and file; `moe_cache` then sizes the cache from each Mac's RAM by itself.
 
 **Measure your own Mac.** Every number above is from one 24 GB Apple M5. To measure yours, with the 180B and the engine installed:
 

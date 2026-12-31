@@ -236,6 +236,9 @@ function watch(id, t0, folder, live = true, follow = true) {
 
   const words = painter(() => { if (thought) thought.innerHTML = md(said); keepUp(); });
   const es = events = new EventSource("/api/agent/events/" + id);
+  es.onerror = () => {                     // GGFAT was started again and does not know this task any more
+    if (es.readyState === EventSource.CLOSED && events === es) es.onmessage({ data: JSON.stringify({ kind: "error", text: "GGFAT was closed while this task ran" }) }), es.onmessage({ data: '{"kind":"done"}' });
+  };
   es.onmessage = (m) => {
     const x = JSON.parse(m.data);
     if (x.kind !== "token") words.now();
@@ -297,9 +300,14 @@ function watch(id, t0, folder, live = true, follow = true) {
           api("/api/agent/approve", { id, approval: x.id, ok });
           $(".row", d).textContent = ok ? "allowed" : "refused";
         };
+        d.dataset.asked = x.id;
         $(".yes", d).onclick = () => answer(true);
         $(".no", d).onclick = () => answer(false);
-        $(".yes", d).focus();
+        break;                             // never focus it: someone may be typing, and the next space would allow it
+      }
+      case "answered": {                   // in another window, or before this page was loaded again
+        const row = $(`[data-asked="${CSS.escape(x.id)}"] .row`);
+        if (row) row.textContent = x.ok ? "allowed" : "refused";
         break;
       }
       case "result": {
@@ -367,6 +375,7 @@ function watch(id, t0, folder, live = true, follow = true) {
       case "ask_continue": {
         if (!live) break;
         const c = addCard("ask", `<div class="lbl">${x.steps} steps done</div>Not finished yet. Keep going?<div class="row"><button type="button" class="go">Keep going</button><button type="button" class="ghost">Stop here</button></div>`);
+        c.dataset.asked = x.id;
         const ans = (ok) => { api("/api/agent/approve", { id, approval: x.id, ok }); c.querySelector(".row").innerHTML = ok ? "carrying on" : "stopped"; };
         c.querySelector(".go").onclick = () => ans(true);
         c.querySelector(".ghost").onclick = () => ans(false);

@@ -199,8 +199,14 @@ class Backend:
                 raise RuntimeError(self.error)
             self.state, self.model, self.error = "loading", key, ""
             logf = os.fdopen(os.open(HOME / "backend.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
-            self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
-                                         start_new_session=True, cwd=str(HOME), env=self.environment(key))
+            try:
+                self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
+                                             start_new_session=True, cwd=str(HOME), env=self.environment(key))
+            except Exception as e:                  # no model file or no engine: say so, not "loading" for ever
+                self.state, self.error = "error", str(e)
+                raise
+            finally:
+                logf.close()                        # the model has its own copy
             log(f"loading {key} (pid {self.proc.pid})")
             t0 = time.time()
             while time.time() - t0 < timeout:
@@ -293,7 +299,7 @@ class Backend:
                                      data=body, headers={"content-type": "application/json"})
         t0, n, measured = time.time(), 0, 0.0
         self.last_net, self.cut, self.full = None, False, False
-        written, timings = 0, {}
+        written, timings, whole = 0, {}, False           # whole: the model said that it was done
         calls: dict[int, dict] = {}
         opening = "" if MODELS[key].get("always_thinks") else None      # the first words, held back while they may be empty think tags
         try:
@@ -316,6 +322,7 @@ class Backend:
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    whole = True
                     break
                 try:
                     obj = json.loads(data)
@@ -336,6 +343,7 @@ class Backend:
                     choice = obj["choices"][0]
                 except (KeyError, IndexError):
                     continue
+                whole = whole or bool(choice.get("finish_reason"))
                 self.cut = self.cut or choice.get("finish_reason") == "length"
                 delta = choice.get("delta") or {}
                 if n == 1 and receipt and self.proc:
@@ -362,6 +370,8 @@ class Backend:
                     c["name"] += fn.get("name") or ""
                     c["arguments"] += fn.get("arguments") or ""
                     yield "tool_delta", fn.get("arguments") or fn.get("name") or ""
+        if not whole and not (stop_flag is not None and stop_flag.is_set()):
+            raise RuntimeError("the model was stopped before the answer was complete")      # crashed, unloaded or switched
         self.full = self.cut and 0 < written < max_tokens
         speeds.note(key, timings)
         dt = time.time() - t0

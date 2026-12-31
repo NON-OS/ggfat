@@ -61,8 +61,20 @@ def _replaced(args: list[str], pairs: list[str]) -> list[str]:
     return args
 
 
-MODELS = with_context(json.loads((ROOT / "server" / "models.json").read_text()), ram_gb(), os.environ.get("NONOS_LOCAL_CONTEXT", ""))
-DEFAULT_MODEL = next(iter(MODELS))   # the first entry in models.json
+def registry(shipped: Path = ROOT / "server" / "models.json", mine: Path = HOME / "models.json") -> dict:
+    """The models GGFAT knows: those it comes with, and in front, in their order, those setup put into the user's own
+    models.json. An update brings new settings for the first kind, so for those the user's file only says the order."""
+    known = json.loads(shipped.read_text())
+    try:
+        own = json.loads(mine.read_text())
+    except (OSError, ValueError):
+        own = {}
+    return {**{key: known.get(key, spec) for key, spec in own.items() if isinstance(spec, dict)},
+            **{key: spec for key, spec in known.items() if key not in own}}
+
+
+MODELS = with_context(registry(), ram_gb(), os.environ.get("NONOS_LOCAL_CONTEXT", ""))
+DEFAULT_MODEL = next(iter(MODELS))   # the first entry
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("NONOS_LOCAL_PORT", "7777"))
 BACKEND_PORT = int(os.environ.get("NONOS_LOCAL_BACKEND_PORT", "8801"))

@@ -17,7 +17,7 @@ from typing import Any, NamedTuple
 import code_index
 import codemap
 import parking
-from config import HOME, log, vault
+from config import HOME, log, registry, vault
 from context import CHARS_PER_TOKEN
 from prompts import PROJECT_CHANGED, PROJECT_READ, PROJECT_TEXT
 from safety import fence, injection_reason, redact
@@ -250,8 +250,7 @@ def recall(root: Path, reader: Reader) -> tuple[list[dict], str, str]:
 
 def forget(root: Path | None = None) -> int:
     """Deletes what was kept of one project, or of all. How many files that were."""
-    models = json.loads((Path(__file__).parent / "models.json").read_text())
-    files = [f for m in models for f in _files(root, m)] if root else list(FOLDER.glob("*")) if FOLDER.is_dir() else []
+    files = [f for m in registry() for f in _files(root, m)] if root else list(FOLDER.glob("*")) if FOLDER.is_dir() else []
     files = [f for f in files if f.exists()]
     for file in files:
         file.unlink()

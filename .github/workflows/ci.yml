@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap tor netcat-openbsd poppler-utils
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo cp scripts/apparmor-bwrap /etc/apparmor.d/bwrap && sudo systemctl reload apparmor      # as the installer says
           pip install cryptography
       - name: Run the suite
         run: python -m unittest discover -s tests -v

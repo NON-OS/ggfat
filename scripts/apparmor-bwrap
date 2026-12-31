@@ -1,0 +1,8 @@
+# Lets bubblewrap make sandboxes on Ubuntu 23.10 and newer, where programs may not do that unless they are listed.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}

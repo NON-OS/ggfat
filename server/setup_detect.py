@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CATALOG = ROOT / "server" / "catalog.json"
-MODELS_JSON = ROOT / "server" / "models.json"
+SHIPPED_JSON = ROOT / "server" / "models.json"            # the models GGFAT comes with
 
 GB = 1e9                     # model and disk sizes are decimal GB, as Hugging Face shows them
 GIB = 1 << 30                # a "24 GB" Mac has 24 GiB
@@ -121,10 +121,23 @@ def detect(models_home: Path | None = None, catalog: dict | None = None) -> dict
     hw["venv"] = (h / "venv" / "bin" / "python").exists()
     hw["hf"] = (h / "venv" / "bin" / "hf").exists()
     try:
-        hw["installed"] = installed(catalog or load_catalog(), h)
+        cat = catalog or load_catalog()
+        hw["installed"], hw["partial"] = installed(cat, h), partial(cat, h)
     except (OSError, ValueError):
-        hw["installed"] = []
+        hw["installed"], hw["partial"] = [], {}
     return hw
+
+
+def partial(catalog: dict, models_home: Path) -> dict[str, int]:
+    """Bytes of an unfinished download already on the disk, by catalog id. The next download goes on from there."""
+    out = {}
+    for m in catalog["models"]:
+        d = Path(models_home) / m["dir"]
+        whole = sum(f["bytes"] for f in m["files"] if (d / f["name"]).is_file() and (d / f["name"]).stat().st_size == f["bytes"])
+        begun = sum(p.stat().st_blocks * 512 for p in d.glob(".cache/huggingface/download/**/*.incomplete"))
+        if got := min(whole + begun, sum(f["bytes"] for f in m["files"])):
+            out[m["id"]] = got
+    return out
 
 
 def installed(catalog: dict, models_home: Path) -> list[str]:

@@ -24,6 +24,9 @@ class Markdown(unittest.TestCase):
                           '<p>so <span class="math">x<sup>2</sup> ≤ 10<sup>-3</sup></span>.</p>', '<p><span class="math">E = mc<sup>2</sup></span></p>',
                           alone.format("a  = 1<br>b  = 35%")])
 
+    def test_stars_in_code_stay(self):
+        self.assertEqual(self.shown("`**kwargs` and `**opts`, **bold**"), ["<p><code>**kwargs</code> and <code>**opts</code>, <b>bold</b></p>"])
+
     def test_a_line_between_two_parts(self):
         self.assertEqual(self.shown("a\n\n---\n\nb", "* * *", "- one\n- two", "| a |\n|---|\n| b |"),
                          ["<p>a</p><hr><p>b</p>", "<hr>", "<ul><li>one</li><li>two</li></ul>",
