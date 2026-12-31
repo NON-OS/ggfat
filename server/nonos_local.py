@@ -107,7 +107,9 @@ def main() -> None:
     else:
         log("receipts off: pip install cryptography to sign answers")
 
-    def shutdown(*_):
+    def shutdown(number, _frame):
+        # the log has to tell a stop from a crash, and one that was killed leaves no line at all
+        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} stopped by {signal.Signals(number).name}", file=sys.stderr, flush=True)
         # Never wait on the backend lock here: this runs on the serving thread,
         # and a model may be loading under that lock.
         proc = BACKEND.proc

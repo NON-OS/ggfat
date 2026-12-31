@@ -137,7 +137,8 @@ class SmallComputer(unittest.TestCase):
     def test_a_model_without_a_file_is_an_error_and_not_loading_for_ever(self):
         b = backend.Backend()
         with mock.patch.object(b, "command", side_effect=FileNotFoundError("no .gguf")), mock.patch.object(b, "_port_busy", lambda: False), \
-                mock.patch.object(backend, "too_big", lambda key: ""), self.assertRaises(FileNotFoundError):
+                mock.patch.object(backend, "too_big", lambda key: ""), mock.patch.object(backend, "other_model_servers", lambda port: []), \
+                self.assertRaises(FileNotFoundError):
             b.ensure(next(iter(backend.MODELS)))
         self.assertEqual((b.state, b.error, b.busy()), ("error", "no .gguf", False))
 
