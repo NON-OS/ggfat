@@ -30,6 +30,7 @@ class NoCircles(unittest.TestCase):
                 yield "text", "DONE: finished"
         job = nl.AGENT.new_job("check it", "fake", True, work)
         with mock.patch.object(nl.BACKEND, "stream", fake_stream), mock.patch.object(nl.BACKEND, "last_net", None, create=True), \
+             mock.patch.object(agent.agent_checks, "python_here", list), \
              mock.patch.object(agent, "SIGNER", None):          # never write a test receipt into the real store
             try:
                 nl.AGENT._run(job, max_steps=len(script) + 3)
