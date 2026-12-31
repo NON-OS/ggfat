@@ -58,6 +58,20 @@ class CacheSizeOnACard(unittest.TestCase):
 
 
 class Memory(unittest.TestCase):
+    def test_a_model_is_not_measured_while_it_works(self):
+        b = backend.Backend()
+        b.proc, b.state = mock.Mock(pid=7, **{"poll.return_value": None}), "ready"
+        with mock.patch.object(backend, "footprint_gb", side_effect=[12.0, 13.0]) as measure:
+            b.answering = 1
+            self.assertEqual((b.rss_gb(), measure.call_count), (0.0, 0))
+            b.answering = 0
+            self.assertEqual([b.rss_gb(), b.rss_gb()], [12.0, 12.0])
+            b.held = (7, 12.0, 0.0)
+            b.answering = 1
+            self.assertEqual((b.rss_gb(), measure.call_count), (12.0, 1))
+            b.answering = 0
+            self.assertEqual((b.rss_gb(), measure.call_count), (13.0, 2))
+
     def test_a_model_bigger_than_memory_keeps_no_old_chats_in_it(self):
         with mock.patch.object(backend, "moe_cache_mib", return_value=1), mock.patch.object(backend, "engine_binary", return_value="engine"), \
                 mock.patch.object(backend.glob, "glob", return_value=[__file__]):

@@ -65,6 +65,9 @@ def too_big(key: str) -> str:
     return "" if need <= total * 1.05 else f"{MODELS[key].get('label', key)} needs {need:g} GB of memory and this computer has {total:g}. Pick a smaller model under Machine."
 
 
+MEASURE_SECONDS = 60
+
+
 class Backend:
     """The one model process. Loading another stops this one first."""
 
@@ -80,6 +83,8 @@ class Backend:
         self.full = False            # ...and that limit was the context, not the length the reply was allowed
         self.holds_agent = False     # the conversation in the model is the agent's, not a chat
         self.answering = 0           # replies being read or written now
+        self.measuring = threading.Lock()
+        self.held = (0, 0.0, 0.0)    # process, GB it held, and when that was measured
 
     def busy(self) -> bool:
         return self.answering > 0 or self.state in ("loading", "warming")
@@ -216,13 +221,27 @@ class Backend:
             raise RuntimeError(self.error)
 
     def rss_gb(self) -> float:
-        if not self.proc or self.proc.poll() is not None:
+        """What the model holds in memory. macOS goes through all of it to tell, and an open page asks every two seconds,
+        so the model is only measured while it rests, and at most once a minute. In between it is the last number."""
+        proc = self.proc
+        if not proc or proc.poll() is not None:
             return 0.0
-        gb = footprint_gb(self.proc.pid)
-        if gb:
+        with self.measuring:
+            pid, gb, at = self.held
+            if pid != proc.pid:
+                gb, at = 0.0, 0.0
+            if not self.busy() and time.time() - at > MEASURE_SECONDS:
+                gb = self._measure(proc.pid)
+                at = time.time()
+            self.held = (proc.pid, gb, at)
+            return gb
+
+    @staticmethod
+    def _measure(pid: int) -> float:
+        if gb := footprint_gb(pid):
             return gb
         try:
-            out = subprocess.run(["ps", "-o", "rss=", "-g", str(self.proc.pid)],
+            out = subprocess.run(["ps", "-o", "rss=", "-g", str(pid)],
                                  capture_output=True, text=True, timeout=3).stdout
             return sum(int(x) for x in out.split()) / 1048576
         except Exception:
