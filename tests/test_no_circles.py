@@ -18,10 +18,11 @@ class NoCircles(unittest.TestCase):
     def drive(self, script):
         work = Path(tempfile.mkdtemp(prefix="nl-circles-", dir=nl.SANDBOX))
         self.addCleanup(shutil.rmtree, work, True)
-        seen = []
+        seen, self.thinks = [], []
 
         def fake_stream(key, msgs, **kw):
             seen.append([dict(m) for m in msgs])
+            self.thinks.append(kw["think"])
             i = sum(1 for m in msgs if m["role"] == "assistant")
             if i < len(script):
                 name, args = script[i]
@@ -46,6 +47,19 @@ class NoCircles(unittest.TestCase):
         self.assertNotIn("NOTE: you already made this exact call", tool_out[0])
         self.assertTrue(all("NOTE: you already made this exact call" in t for t in tool_out[1:]))
         self.assertTrue(any(m["role"] == "user" and "You keep making the same call" in m["content"] for m in msgs))
+
+    def test_a_repeated_check_names_the_next_step_and_then_it_thinks(self):
+        # on 31 December the 180B ran one good check nine times in a row, with that note under each
+        plan = ("plan", {"steps": ["[x] write the core", "[ ] write the command line", "[ ] write the tests"]})
+        msgs = self.drive([plan] + [("run", {"command": "echo ok"})] * 3 + [("run", {"command": "echo new"})])
+        out = [m["content"] for m in msgs if m["role"] == "tool"]
+        self.assertNotIn("not ticked", out[1])
+        self.assertIn("not ticked: write the command line.", out[2])
+        self.assertEqual(self.thinks, [False, False, False, False, agent.THINK["stuck"], False])
+
+    def test_a_file_that_goes_back_and_forth_makes_it_think(self):
+        self.drive([("write_file", {"path": "a.txt", "content": text}) for text in ("one", "two", "one")])
+        self.assertEqual(self.thinks[:4], [False, False, False, agent.THINK["stuck"]])
 
     def test_a_missing_pytest_is_explained_once(self):
         # on 27 December a job on a server spent over 80 steps searching the disk for pytest

@@ -31,6 +31,7 @@ from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 CLOSED_TO_WEB_PAGES = {"LLAMA_ARG_CORS_ORIGINS": "localhost", "LLAMA_ARG_ENDPOINT_SLOTS": "0"}
 
 
+THOUGHT_ENOUGH = "\n\nThat is enough thinking. I act on it now.\n"
 NO_THOUGHT, EMPTY_THOUGHT = "<think></think>", re.compile(r"^\s*<think>\s*</think>\s*")
 
 
@@ -272,9 +273,10 @@ class Backend:
 
     def _stream(self, key: str, messages: list[dict], *, max_tokens: int = 4096,
                temperature: float = 0.6, stop_flag: threading.Event | None = None,
-               think: bool = True, tools: list | None = None, purpose: str = "chat", on_read=None):
+               think: bool | int = True, tools: list | None = None, purpose: str = "chat", on_read=None):
         """Yield ("text"|"think", piece) from the loaded model, streaming.
-        think=False asks the model to answer straight away, without a hidden reasoning pass.
+        think=False asks the model to answer straight away, without a hidden reasoning pass. A number lets it think
+        for that many tokens at most, and then it has to answer.
         purpose picks the draft from the model's "draft" table: code edits repeat what the model just read,
         so the agent drafts further ahead than chat; a confidence cutoff stops a draft at the first unlikely
         token, since on a model streaming from the SSD every rejected draft token costs its own reads."""
@@ -304,6 +306,9 @@ class Backend:
                 req_body["chat_template_kwargs"] = {"enable_thinking": False}
                 if MODELS[key].get("always_thinks"):        # its template has no such switch: the engine ends the thinking at once
                     req_body["reasoning_budget_tokens"] = 0
+        elif think is not True and MODELS[key]["kind"] == "llama":
+            req_body["reasoning_budget_tokens"] = think
+            req_body["reasoning_budget_message"] = THOUGHT_ENOUGH
         body = json.dumps(req_body).encode()
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
                                      data=body, headers={"content-type": "application/json"})

@@ -168,7 +168,9 @@ STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests}
            "done, do not plan it again. If a step is really missing, do it now with write_file or edit_file. Otherwise "
            "reply DONE: with the report now.")
 SAME_CALL = ("NOTE: you already made this exact call since your last edit and got this same output. Nothing changed. Do not run "
-             "it again: make the next change, or if the task is done, reply DONE: with the report.\n")
+             "it again: make the next change, or if the task is done, reply DONE: with the report.{next}\n")
+NEXT_STEP = (" The first step of your plan that is not ticked: {step}. If it is done, send the plan with it ticked. If not, do it "
+             "now: write the file it needs with write_file.")
 SAME_LOOK = ("NOTE: you already made this exact call. The result is the same and stands above. Do not make it again: read_file the lines "
              "around a match you saw, or if you can answer, reply DONE: with the answer.")
 LOOK_HELD = ("You keep calling {name} for what you already have, so {name} is off for now. Go on with another tool: read_file the lines around "

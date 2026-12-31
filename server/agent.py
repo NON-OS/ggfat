@@ -24,7 +24,7 @@ from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_b
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
-                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, SAY_WHAT_YOU_FOUND,
+                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
                      USER_SAID, calls_in_text)
 import jobstore
@@ -40,11 +40,14 @@ HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks
 
 PLAN_REPEATS = 2                # the same plan sent again this often switches the plan tool off until a file changes
 EMPTY_SEARCHES = 4              # searches in a row that find nothing before GGFAT suggests another way
+DONE_STEP = re.compile(r"^\s*(?:[-*]\s*)?\[[xX]\]")
 LOOKING = frozenset({"search", "find_symbol", "outline", "read_file", "tree", "list_dir"})      # tools that only look
 SEARCHING = LOOKING - {"read_file"}     # in an empty folder these have nothing to look at
 SAME_LOOKS = 2                  # old looks repeated this often switch that tool off
 LOOKS_BACK = 2                  # new results from other tools that switch it on again, the first time
-STALL = 8                       # repeated calls without a file change before GGFAT steps in
+THINK = {"stuck": 1500}         # tokens it may think in this kind of hard moment. At 10 tok/s this is 150 seconds
+THINK_ELSE = 3000               # and in the others: the review and tests that fail again
+STALL = 5                       # repeated calls without a file change before GGFAT steps in
 DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
 
 
@@ -301,6 +304,11 @@ class Agent:
         notes = "\n".join(f"- {n}" for n in job["notes"]) if job["notes"] else "(none yet)"
         return PIN.format(plan=plan, notes=notes)
 
+    def _next_step(self, job: dict) -> str:
+        """The first step of the plan that is not ticked, in words for the model."""
+        step = next((text for text in job["plan"] if not DONE_STEP.match(text)), "")
+        return NEXT_STEP.format(step=re.sub(r"^\s*(?:[-*]\s*)?\[ ?\]\s*", "", step)[:200]) if step else ""
+
     def _repin(self, job: dict, msgs: list) -> None:
         """Keep one plan-and-notes message, always at the end, so neither is lost when old output is trimmed."""
         msgs[:] = [m for m in msgs
@@ -357,6 +365,7 @@ class Agent:
             green = ""                        # the project's last state in which the model saw all its tests pass
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
             repeats, empty, told_pytest = 0, 0, False      # empty: searches in a row without a match
+            in_a_row = 0                      # the same call again and again, with nothing new in between
             plans: set[str] = set()           # plans sent since the last file change
             states: set[str] = set()          # every text the edited files have had in this job
             again = 0                         # how many of them it had sent before
@@ -431,7 +440,7 @@ class Agent:
                     fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active, t=tools: BACKEND.count_tokens(k, m, t)), keep=keep)
                     try:
                         # the hard moments (stuck, reviewing, tests failing again) get reasoning; plain steps stay fast
-                        hard = bool(job["phase"])
+                        hard = bool(job["phase"]) and THINK.get(job["phase"], THINK_ELSE)
                         for kind, piece in BACKEND.stream(active, msgs if active == job["model"] else [msgs[0], *msgs[keep - 1:]], max_tokens=8192 if hard else 4096, temperature=0.2,
                                                           stop_flag=job["stop"], tools=tools, think=hard,
                                                           purpose="agent"):
@@ -595,6 +604,7 @@ class Agent:
                         since_edit.clear()
                         idle += 1
                         result += BACK_AGAIN
+                        job["phase"] = "stuck"
                     else:
                         states.add(state)
                         since_edit.clear()
@@ -617,9 +627,13 @@ class Agent:
                             tools = [t for t in tools if t["function"]["name"] != off]
                             self.emit(job, "stalled", text=result)
                     else:
-                        result = SAME_CALL + result
+                        # without a next step it makes the same call again, on 31 December eight times in a row
+                        result = SAME_CALL.format(next=self._next_step(job)) + result
+                        in_a_row += 1
+                        if in_a_row > 1:
+                            job["phase"] = "stuck"
                 else:
-                    since_edit[key] = steady
+                    since_edit[key], in_a_row = steady, 0
                     fresh += not result.startswith("ERROR")
                     if off and fresh >= LOOKS_BACK and times_off == 1:
                         off, tools = "", [t for t in every_tool if t in tools or t["function"]["name"] == off]
