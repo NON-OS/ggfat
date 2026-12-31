@@ -1,4 +1,5 @@
 """An agent job longer than the context: the conversation is fitted, never refused by the server."""
+import itertools
 import json
 import sys
 import unittest
@@ -48,7 +49,38 @@ class Fit(unittest.TestCase):
         context.fit(msgs, 8192)
         self.assertEqual(msgs[1]["content"], "the task")
         self.assertEqual(msgs[-1]["content"], newest)
-        self.assertRegex(msgs[3]["content"], "trimmed to fit|removed to fit")
+        self.assertRegex(str(msgs[2:4]), "trimmed to fit|removed to fit")
+
+    def test_three_hundred_steps_fit_and_the_newest_result_stays_whole(self):
+        # the plan is the last message, a project the model already knows fills half the context, and every step says a sentence
+        msgs = [{"role": "system", "content": "s" * 3000}, {"role": "user", "content": "k" * 40000}, {"role": "user", "content": "the task"}]
+        plan = {"role": "user", "content": "YOUR PLAN AND NOTES: go on"}
+        refits = 0
+        for i in range(300):
+            msgs = [m for m in msgs if m is not plan]
+            msgs += [{"role": "assistant", "content": "I look at the next file now. " * 6, "tool_calls": [
+                {"id": str(i), "type": "function", "function": {"name": "read_file", "arguments": '{"path": "a.py"}'}}]},
+                {"role": "tool", "tool_call_id": str(i), "content": f"step {i} " + "x" * 5000}]
+            if i == 100:
+                msgs.append({"role": "user", "content": "Message from the user: use tabs"})
+            msgs.append(plan)
+            refits += context.fit(msgs, 32768, keep=3) > 0
+            self.assertLessEqual(context.tokens(msgs), 32768 - context.reply_room(32768) - 1200)
+            newest = next(m for m in reversed(msgs) if m["role"] == "tool")
+            self.assertEqual(newest["content"], f"step {i} " + "x" * 5000)
+            for before, m in itertools.pairwise(msgs):
+                self.assertFalse(m["role"] == "tool" and not (before.get("tool_calls") or before["role"] == "tool"))
+        self.assertTrue(any("use tabs" in str(m["content"]) for m in msgs))
+        self.assertEqual(sum("earlier messages of this task" in str(m["content"]) for m in msgs), 1)
+        self.assertLess(refits, 150)
+
+    def test_a_cut_result_says_so(self):
+        text = "a.py  (700 lines)\n" + "\n".join(f"{n:5d}  some code here" for n in range(1, 701))
+        cut = context.cut_result("read_file", text, 5000)
+        last = int(cut.split("Read on with start=")[1].rstrip("]")) - 1
+        self.assertIn(f"{last:5d}  some code here\n", cut)
+        log = context.cut_result("run", "exit 1\n" + "x" * 9000 + "\n3 tests failed", 3000)
+        self.assertTrue(log.startswith("exit 1") and log.endswith("3 tests failed"))
 
     def test_a_short_job_is_untouched(self):
         msgs = job(3, 500)

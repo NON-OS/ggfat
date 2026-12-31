@@ -10,6 +10,7 @@ TIMEOUT_SECONDS = 600
 BASELINE_TIMEOUT_SECONDS = 120
 MAX_CONFIG_CHARS = 200_000
 NOT_RUNNABLE = ("126", "127")   # the shell's codes for a command it cannot execute or find
+TIMED_OUT = "exit 124"          # what a command that ran out of time reports: tests that hang have failed
 NO_TESTS_FOUND = "5"            # pytest and unittest
 
 

@@ -132,6 +132,20 @@ class Run(ScriptedAgent):
         self.projects.resume(held["id"])
         self.assertEqual(self.finish(held["id"])["status"], "done")
 
+    def test_a_milestone_is_not_done_because_the_model_says_so(self):
+        self.model(PLAN, *["DONE: all works"] * 40)                      # it changes nothing, and the test fails
+        held = self.finish(self.go()["id"])
+        self.assertEqual((held["status"], held["milestones"][0]["status"]), ("failed", "failed"))
+        (self.dir / "tests/test_calc.py").unlink()
+        self.model(*["DONE: all works"] * 40)                            # nothing changed, and nothing to test it with
+        self.projects.resume(held["id"])
+        self.assertIn("changed no file", self.finish(held["id"])["why"])
+
+    def test_files_written_by_a_command_are_tested_too(self):
+        self.model(PLAN, ("run", {"command": "echo '#' >> calc.py"}), *["DONE: works"] * 60)
+        held = self.finish(self.go()["id"])
+        self.assertIn("tests fail", held["why"])
+
     def test_no_usable_plan_ends_with_the_reason(self):
         self.model("I would rather not", "still no")
         ended = self.finish(self.go()["id"])

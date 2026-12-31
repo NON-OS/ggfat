@@ -83,6 +83,7 @@ TOR_CONTROL_PORT = int(os.environ.get("NONOS_LOCAL_TOR_CONTROL", "9051"))
 # Add your own with NONOS_LOCAL_PROTECT="/path/one:/path/two".
 FORBIDDEN_PATHS = [Path.home() / p for p in (
     ".ssh", ".gnupg", ".aws", ".config/gh", ".netrc", "Library/Keychains",
+    ".git-credentials", ".npmrc", ".pypirc", ".kube", ".docker", ".azure", ".config/gcloud", ".cargo/credentials.toml",
     "Library/Application Support/Google/Chrome", "Library/Application Support/Firefox",
     "Library/Messages", "Library/Mail", "Library/Safari", "Library/Cookies",
     "Library/Application Support/BraveSoftware", "Library/Application Support/Arc",

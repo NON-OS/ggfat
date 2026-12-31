@@ -14,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from project_folder import ProjectFolder, ScriptedAgent, write  # first: it points the server at throwaway folders
 import code_index
+import gate
 import loopback
 import nonos_local as nl
 import project_files
@@ -21,6 +22,7 @@ import sandbox
 import tools
 from backend import BACKEND, CLOSED_TO_WEB_PAGES
 from checkpoints import Checkpoints
+from safety import FetchRefused, plain_host
 from tor import TOR
 
 GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false"]
@@ -61,6 +63,16 @@ class Undo(WorkFolder):
         self.assertEqual((self.dir / "a.txt").read_text(), "one")
         self.assertFalse((self.dir / "b.txt").exists())
 
+    def test_a_folder_with_odd_things_in_it_can_still_be_undone(self):
+        write(self.dir, {"a.txt": "one", ".gitignore": ".env\n", ".env": "KEY=old"})
+        self.repository(self.dir / "sub")                    # a repository without a commit: git refuses to add it
+        history = Checkpoints(self.dir)
+        (history.git_dir / "index.lock").touch()             # left by a git that was killed
+        before = history.snap("before", self.dir / ".env")
+        write(self.dir, {"a.txt": "two", ".env": "KEY=new"})
+        history.restore(before)
+        self.assertEqual(((self.dir / "a.txt").read_text(), (self.dir / ".env").read_text()), ("one", "KEY=old"))
+
     def test_a_command_cannot_see_the_undo_history(self):
         history = Checkpoints(self.dir)
         self.assertNotIn("exit 0", tools.run_tool("run", {"command": f"ls {history.git_dir}/HEAD"}))
@@ -77,6 +89,12 @@ class Files(WorkFolder):
         for path in (".git/hooks/pre-commit", ".git/config", ".GIT/config", ".git"):
             with self.subTest(path), self.assertRaises(PermissionError):
                 tools.run_tool("write_file", {"path": path, "content": "x"})
+
+    def test_the_git_folder_cannot_be_swapped_for_another(self):
+        config = self.repository(self.dir) / "config"
+        before = config.read_text()
+        tools.run_tool("run", {"command": "mv .git .g2 && cp -r .g2 .git; echo '[core]' >> .git/config; true"})
+        self.assertEqual(config.read_text(), before)
 
     def test_git_itself_still_works_for_the_agent(self):
         self.repository(self.dir)
@@ -108,6 +126,27 @@ class Files(WorkFolder):
         tools.run_tool("run", {"command": "(sleep 2; echo late > late.txt) >/dev/null 2>&1 &"})
         time.sleep(2.5)
         self.assertFalse((self.dir / "late.txt").exists())
+
+    def test_a_command_that_hangs_shows_what_it_printed_and_counts_as_failed(self):
+        out = tools.run_tool("run", {"command": "echo test_seven; sleep 30", "timeout": 1})
+        self.assertIn("test_seven", out)
+        self.assertEqual(gate.outcome(out), "fail")
+        self.assertNotIn("bwrap", out)
+
+    def test_a_command_that_prints_without_end_is_ended(self):
+        with mock.patch.object(tools, "MAX_OUTPUT", 3 << 20):
+            out = tools.run_tool("run", {"command": "yes"})
+        self.assertIn("printed more than 3 MB", out)
+        self.assertLess(len(out), 21000)
+
+    def test_stop_ends_a_running_command(self):
+        stop = threading.Event()
+        sandbox._LOCAL.stop = stop
+        self.addCleanup(lambda: sandbox._LOCAL.__dict__.pop("stop", None))
+        threading.Timer(0.5, stop.set).start()
+        begun = time.monotonic()
+        self.assertIn("stopped by the user", tools.run_tool("run", {"command": "sleep 30"}))
+        self.assertLess(time.monotonic() - begun, 5)
 
 
 class Jobs(ScriptedAgent):
@@ -176,6 +215,12 @@ class Network(unittest.TestCase):
         with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}), \
                 loopback.open_local(f"http://127.0.0.1:{server.server_address[1]}/", 5) as answer:
             self.assertEqual(answer.status, 200)
+
+    def test_a_host_is_checked_in_the_form_it_is_fetched(self):
+        for url in ("http://x.\u24dbocalhost:8099/", "http://x.loc%61lhost/", "http://stra\u00dfe.de/"):
+            with self.subTest(url), self.assertRaises(FetchRefused):
+                TOR.fetch(url, via_tor=False)
+        self.assertEqual(plain_host("https://b\u00fccher.example:8/a?b=1"), "https://xn--bcher-kva.example:8/a?b=1")
 
     def test_tor_is_used_whatever_the_environment_excludes(self):
         with mock.patch.object(TOR, "running", return_value=True), mock.patch("tor.subprocess.run") as run:

@@ -26,6 +26,7 @@ BRIEF = ("{title}\n\nThis is milestone {n} of {total} of a bigger project.\nThe 
          "Write tests that show it. Leave the later milestones alone.")
 RETRY = "\n\nThe last attempt at this milestone did not finish: {why}. See what is there, then complete it."
 TESTS_FAIL = "the project's tests fail"
+NOTHING_DONE = "it said it was done, but it changed no file and no test shows it"
 FIX_FIRST = (" Run the tests first. Read the first error, read the code it points at, and fix that cause with small edits. "
              "Keep what works: do not start the files again.")
 
@@ -46,6 +47,8 @@ def verdict(job: dict) -> tuple[str, str]:
         return "failed", TESTS_FAIL
     if check == "pass":
         return "done", ""
+    if not job.get("changed"):
+        return "failed", NOTHING_DONE
     if check:
         return "untested", "no tests ran"
     if any(t.get("tool") in WRITES for t in job["trace"]):
@@ -141,12 +144,16 @@ class Projects:
             if stone["status"] in ("done", "untested"):
                 continue
             why = stone["why"]
+            touched = False                              # whether an earlier attempt already changed files
             for _ in range(ATTEMPTS):
                 if stop.is_set():
                     stone["status"], why = "stopped", "stopped by you"
                     break
                 job = self._run_job(project, stone, brief(project, index, why), stop)
                 stone["status"], why = verdict(job)
+                if why == NOTHING_DONE and touched:      # the attempt before did the work, and this one found it complete
+                    stone["status"], why = "untested", "no tests ran"
+                touched = touched or bool(job.get("changed"))
                 # text the agent read may have steered its report, and the report starts the next job
                 project["auto"] = project["auto"] and not job["tainted"]
                 if stone["status"] != "failed":
@@ -161,7 +168,7 @@ class Projects:
     def _run_job(self, project: dict, stone: dict, task: str, stop: threading.Event) -> dict:
         """One milestone as an ordinary agent job, from start to end."""
         jid = AGENT.start(task, project["model"], auto=project["auto"], net=project["net"], brain=project["brain"],
-                          follow=project["job"], work=Path(project["root"]))
+                          follow=project["job"], work=Path(project["root"]), milestone=True)
         job = AGENT.get(jid)
         project["job"] = jid
         stone.update(status="running", job=jid)

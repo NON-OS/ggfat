@@ -43,8 +43,11 @@ def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, wor
     if history:
         a += ["--bind", os.path.realpath(history), os.path.realpath(history)]
     a += ["--bind", str(folder), str(folder)]
+    git = folder / ".git"
+    if git.is_dir() and not git.is_symlink():
+        a += ["--bind", str(git), str(git)]     # a mount cannot be renamed, so nobody swaps the whole .git for another
     for name in ("hooks", "config"):            # git runs what these name, later and outside the jail
-        p = folder / ".git" / name
+        p = git / name
         if p.exists() and not p.is_symlink():
             a += ["--ro-bind", str(p), str(p)]
     a += ["--remount-ro", str(home), "--remount-ro", "/run"]

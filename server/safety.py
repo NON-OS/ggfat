@@ -42,6 +42,22 @@ def injection_reason(text: str) -> str | None:
     return m.group(0)[:120] if m else None
 
 
+def plain_host(url: str) -> str:
+    """`url` with its host in plain letters, the form every program reads the same way. FetchRefused when there is none.
+    Otherwise the address that was checked and the one that is fetched could be two different ones."""
+    try:
+        u = urllib.parse.urlsplit(url.strip())
+        host, port = u.hostname or "", u.port
+        if ":" in host or not host or "@" in u.netloc:
+            return url                                  # an IPv6 address, or something url_host_refusal refuses
+        plain = host if host.isascii() else host.encode("idna").decode("ascii")
+    except (ValueError, UnicodeError):
+        raise FetchRefused("malformed URL") from None
+    if not re.fullmatch(r"[a-z0-9._-]+", plain, re.I) or any(c in host for c in "\u00df\u03c2\u200c\u200d"):
+        raise FetchRefused(f"{host} is not a host name every program reads the same way")
+    return urllib.parse.urlunsplit(u._replace(netloc=plain + (f":{port}" if port else "")))
+
+
 def url_host_refusal(url: str) -> str | None:
     """Scheme and destination rules alone: http(s) only, no user:pass@, no
     loopback, private, link-local or otherwise non-public IP literals (any

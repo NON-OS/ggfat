@@ -30,7 +30,7 @@ flowchart TB
 **1. Kernel sandbox.** Every `run` goes through `/usr/bin/sandbox-exec` with a profile built at runtime:
 
 - writes allowed only under the work folder, `/private/tmp`, `/private/var/folders` and `/dev` (compilers need temp space)
-- reads denied for `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.netrc`, `~/.config/gh`, `~/Library/Keychains`, browser profiles, Mail and Messages, plus any folder you list in `NONOS_LOCAL_PROTECT`
+- reads denied for `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.netrc`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.git-credentials`, `~/.npmrc`, `~/.pypirc`, `~/Library/Keychains`, browser profiles, Mail and Messages, plus any folder you list in `NONOS_LOCAL_PROTECT`
 - no network. All outbound connections are denied, including DNS lookups and connections to other services on your own Mac. A task started with `net: "tor"` gets exactly one exception, the local Tor port `127.0.0.1:9050`, and its commands see `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` set to that port with the job's own Tor username. There is no setting that allows direct internet access.
 
 - no starting of other apps: `open`, Apple events and launch jobs are denied, because another app would run outside the fence
@@ -91,7 +91,7 @@ Redirects are followed one hop at a time, and each hop must pass the address rul
 - **Injection markers are a list of phrases.** Text that steers the model without using any of them will not taint a job that only reads files. Web pages always taint.
 - **Redaction is pattern based.** Secrets in formats it does not know, such as seed phrases, short passwords, or keys split across lines, pass through. Keep real secrets out of the work folder.
 - **The URL guard is a heuristic.** A model can leak a few characters at a time, or re-encode data so it looks like ordinary words. What it can leak is limited to what it has read, and with redaction that excludes the secret formats above. It also refuses some honest URLs, for example a GitHub link with a full 40-character commit hash.
-- **`net: "tor"` opens the network for commands.** A command can send anything it can read in the work folder to any site through Tor. Turn it on only for tasks that need to download, and keep approval on.
+- **`net: "tor"` opens the network for commands.** A command can send anything it can read to any site through Tor. On macOS that is more than the work folder: commands can read your home folder except for the private places listed under 1. On Linux they see no home folder and get no network. Turn it on only for tasks that need to download, and keep approval on.
 - **The kernel profile does not block `.pem` or `.key` files by name** for commands, because system tools read certificate bundles with those names. The command filter refuses commands that name them, and the file tools refuse them.
 
 ## The dashboard

@@ -88,19 +88,59 @@ def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200, keep: int = 2) -> 
     limit = budget = ctx - reply_room(ctx) - tools_tokens
     if tokens(msgs) <= budget:
         return 0
-    budget = int(budget * REFIT)
+    start = tokens(msgs[:keep])                         # never shrunk, so the goal is a share of what is left after it
+    budget = start + int(max(0, budget - start) * REFIT)
     shrunk = 0
+    # the plan and notes come after the newest result, which is the one the model is about to work with
+    newest = next((i for i in range(len(msgs) - 1, keep - 1, -1) if msgs[i].get("role") == "tool"), len(msgs) - 1)
     # 1. oldest results shrink to head and tail; 2. then the recent ones, not yet the newest;
     # 3. then the older ones drop to a one-line stub: the model still sees which tool ran and when;
-    # 4. last, the newest result shrinks to head and tail too, rather than the request being refused
-    stages = ((msgs[keep:-KEEP_LAST], shrink, budget), (msgs[keep:-1], shrink, budget), (msgs[keep:-1], _stub, budget),
-              (msgs[keep:], shrink, limit))
+    # 4. then the oldest steps go altogether; 5. last, the newest result shrinks to head and tail too, rather than the
+    # request being refused
+    stages = ((msgs[keep:-KEEP_LAST], shrink, budget), (msgs[keep:newest], shrink, budget), (msgs[keep:newest], _stub, budget))
     for window, cut, goal in stages:                    # system prompt, what is known of the project, the task
         for m in window:
             if tokens(msgs) <= goal:
                 return shrunk
             shrunk += _cut_message(m, cut)
+    shrunk += _drop_oldest(msgs, keep, budget)
+    for m in msgs[keep:]:
+        if tokens(msgs) <= limit:
+            break
+        shrunk += _cut_message(m, shrink)
     return shrunk
+
+
+DROPPED = "[{n} earlier messages of this task removed to fit the context. Files on disk are as those steps left them.]"
+DROPPED_MARK = re.compile(r"\[(\d+) earlier messages of this task removed")
+
+
+def _drop_oldest(msgs: list[dict], keep: int, goal: int) -> int:
+    """Takes out the oldest steps, a call always together with its result, until the request fits. What the user wrote
+    stays. One line says how many messages are gone."""
+    if tokens(msgs) <= goal:
+        return 0
+    rest, before = msgs[keep:], 0
+    if rest and (m := DROPPED_MARK.match(str(rest[0].get("content") or ""))):
+        before = int(m[1])
+        rest = rest[1:]
+    kept, gone, i = [], 0, 0
+    room = tokens(msgs[:keep]) + tokens(rest)
+    while i < len(rest) - KEEP_LAST and room > goal:
+        end = i + 1
+        while end < len(rest) and rest[end].get("role") == "tool":
+            end += 1
+        if end > len(rest) - 2:                         # the newest step always stays
+            break
+        if str(rest[i].get("content") or "").startswith("Message from the user"):
+            kept += rest[i:end]
+        else:
+            room -= tokens(rest[i:end])
+            gone += end - i
+        i = end
+    if gone:
+        msgs[keep:] = [{"role": "user", "content": DROPPED.format(n=before + gone)}, *kept, *rest[i:]]
+    return gone
 
 
 STUB = "[older text removed to fit the context"
@@ -113,6 +153,19 @@ def _stub(text: str) -> str:
 def result_cap(ctx: int, most: int = 20000) -> int:
     """Characters one tool result may hold: a third of the context, so a single result can never fill it."""
     return min(most, int(ctx * CHARS_PER_TOKEN / 3))
+
+
+def cut_result(name: str, text: str, cap: int) -> str:
+    """One tool result cut to `cap` characters, and it says so. A command keeps its end, where the errors are."""
+    if len(text) <= cap:
+        return text
+    if name == "run":
+        head = text[: cap // 4]
+        return f"{head}\n[... {len(text) - cap} characters in the middle not shown ...]\n{text[-(cap - cap // 4):]}"
+    body = text[:cap].rsplit("\n", 1)[0]
+    last = re.findall(r"^ *(\d+)  ", body, re.M) if name == "read_file" else []
+    return body + (f"\n[cut here: the lines after {last[-1]} do not fit. Read on with start={int(last[-1]) + 1}]" if last else
+                   f"\n[cut here: {len(text) - len(body)} more characters do not fit]")
 
 
 def shrink_budget(budget_ctx: int, over, ctx: int) -> int:

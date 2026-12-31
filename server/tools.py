@@ -6,8 +6,10 @@ from __future__ import annotations
 import contextlib
 import os
 import re
+import selectors
 import signal
 import subprocess
+import time
 from html import unescape
 from pathlib import Path
 
@@ -82,16 +84,54 @@ def run_env(net: str, isolation: str) -> dict:
     return env
 
 
+KEEP_OUTPUT = 80_000              # bytes of output, and of errors, kept of one command
+MAX_OUTPUT = 50 << 20             # a command that prints more than this is stuck in a loop
+LONGEST_RUN = 1800                # seconds the model may give one command
+
+
 def run_group(command: list[str], folder: Path, env: dict, timeout: float) -> tuple[int, str, str]:
-    """Exit code, output and errors of a command. Nothing it started stays behind, also after TimeoutExpired."""
+    """Exit code, output and errors of a command, each cut to its last KEEP_OUTPUT bytes. Nothing it started stays behind.
+    One that runs too long, prints without end or is stopped by the user is ended, and what it printed is still returned."""
+    stop = _job_local("stop", None)
+    code, why, printed, end, ended = None, "", 0, time.monotonic() + timeout, 0.0
     with subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True) as p:
+                          stderr=subprocess.PIPE, start_new_session=True) as p, selectors.DefaultSelector() as ready:
+        kept = {p.stdout: bytearray(), p.stderr: bytearray()}
+        for pipe in kept:
+            ready.register(pipe, selectors.EVENT_READ)
         try:
-            shown, errors = p.communicate(timeout=timeout)
+            while ready.get_map():
+                for key, _ in ready.select(0.2):
+                    piece = os.read(key.fd, 65536)
+                    if not piece:
+                        ready.unregister(key.fileobj)
+                    printed += len(piece)
+                    kept[key.fileobj] += piece
+                    if len(kept[key.fileobj]) > 2 * KEEP_OUTPUT:
+                        del kept[key.fileobj][:-KEEP_OUTPUT]
+                now = time.monotonic()
+                if p.poll() is not None:            # what it left running holds the pipe open: not a reason to wait
+                    ended = ended or now
+                    if now - ended > 1:
+                        break
+                elif now > end:
+                    code, why = 124, f"timed out after {timeout:g} s and was ended"
+                elif printed > MAX_OUTPUT:
+                    code, why = 125, f"printed more than {MAX_OUTPUT >> 20} MB and was ended"
+                elif stop is not None and stop.is_set():
+                    code, why = 130, "stopped by the user"
+                if why:
+                    break
+            if not why:
+                try:                                # it may close its output and still run
+                    p.wait(max(0.1, end - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    code, why = 124, f"timed out after {timeout:g} s and was ended"
         finally:
             with contextlib.suppress(ProcessLookupError, PermissionError):    # the group is gone, or only its dead are left
                 os.killpg(p.pid, signal.SIGKILL)
-    return p.returncode, shown, errors
+    shown, errors = (bytes(b[-KEEP_OUTPUT:]).decode("utf-8", "replace") for b in kept.values())
+    return (p.returncode if code is None else code), shown, errors + (f"\n[{why}]" if why else "")
 
 
 def _save(real: Path | str, path: Path, before: str | None, after: str) -> None:
@@ -166,7 +206,7 @@ def run_tool(name: str, args: dict) -> str:
             raise PermissionError("command refused by the safety filter")
         net = _job_local("net", "off")
         env = run_env(net, "nonos-" + _job_local("jid", "run"))
-        code, shown, errors = run_group(jailed([SHELL, "-c", cmd], net), base, env, int(args.get("timeout", 300)))
+        code, shown, errors = run_group(jailed([SHELL, "-c", cmd], net), base, env, min(max(1, int(args.get("timeout", 300))), LONGEST_RUN))
         out = (shown + ("\n" + errors if errors else ""))[-20000:]
         return f"exit {code}\n{out}"
     if name == "web_fetch":

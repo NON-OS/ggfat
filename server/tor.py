@@ -16,7 +16,7 @@ import urllib.parse
 from pathlib import Path
 
 from config import TOR_CONTROL_PORT, TOR_PROXY, tor_only
-from safety import FetchRefused, url_host_refusal
+from safety import FetchRefused, plain_host, url_host_refusal
 
 
 def _tor_endpoint() -> tuple[str, int]:
@@ -133,6 +133,7 @@ class Tor:
         if via_tor and not self.running():
             raise RuntimeError("Tor is on but not running (brew services start tor); refusing to go direct")
         for _hop in range(6):
+            url = plain_host(url)
             why = url_host_refusal(url)
             if why:
                 raise FetchRefused(why)

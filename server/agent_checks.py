@@ -79,7 +79,8 @@ def baseline(job: dict, emit: Emit) -> str:
         return "none"
     emit(job, "verifying", command=command, before=True)
     try:
-        return gate.outcome(run_tool("run", {"command": command, "timeout": gate.BASELINE_TIMEOUT_SECONDS}))
+        shown = run_tool("run", {"command": command, "timeout": gate.BASELINE_TIMEOUT_SECONDS})
+        return "none" if shown.startswith(gate.TIMED_OUT) else gate.outcome(shown)      # slow is not the same as failing
     except Exception as e:                       # a tool can fail in many ways, and none of them ends the job
         log(f"the tests could not run before the first change: {e}")
         return "none"

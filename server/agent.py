@@ -20,7 +20,7 @@ import project_memory
 import skills
 from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
-from context import calibrated, fit, model_ctx, result_cap, shrink_budget
+from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
@@ -148,8 +148,9 @@ class Agent:
         return {"running": self.summary(running) if running else None, "last": self.summary(last) if last else None}
 
     def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 60, folder: str = "",
-              net: str = "off", follow: str = "", brain: str = "", work: Path | None = None) -> str:
-        """Starts a job and returns its id. `work` is a folder already checked by the caller, in place of `folder`."""
+              net: str = "off", follow: str = "", brain: str = "", work: Path | None = None, milestone: bool = False) -> str:
+        """Starts a job and returns its id. `work` is a folder already checked by the caller, in place of `folder`.
+        A `milestone` of a project is always tested at the end, whatever tools it used."""
         if work is None and SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
             SANDBOX.mkdir(parents=True, exist_ok=True)
             job = self.new_job(task, model, auto, SANDBOX, net)
@@ -178,7 +179,7 @@ class Agent:
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
             del self.jobs[jid]   # out of memory after an hour; get() reads it back from disk if you open it again
         job = self.new_job(task, model, auto, work, net)
-        job["fresh"] = fresh
+        job["fresh"], job["milestone"] = fresh, milestone
         job["brain"] = brain if brain and brain in MODELS and brain != model else ""
         if prev:
             job["prior"] = self.summary(prev)
@@ -236,7 +237,10 @@ class Agent:
         if not job["snaps"]:
             raise ValueError("nothing to undo")
         cps = Checkpoints(job["root"])
-        cps.snap("before undo")
+        try:
+            cps.snap("before undo")
+        except RuntimeError as e:                    # going back must work also when the present state cannot be kept
+            log(f"no copy of the state before undo: {e}")
         step, commit = job["snaps"].pop()
         while job["snaps"] and not cps.diff(commit):       # that step changed no file, as a test run: take back the one before
             step, commit = job["snaps"].pop()
@@ -257,6 +261,17 @@ class Agent:
         job["phase"] = "stuck" if job["gates"] > 1 else None    # a second failure goes to the brain
         told = GATE_FAILED.format(cmd=cmd, n=job["gates"], most=gate.ROUNDS, before=GATE_BEFORE[job.get("baseline", "none")])
         return fence("run", f"command={cmd}", out[-room:]) + "\n" + told
+
+    def _ran_changes(self, job: dict, cps: Checkpoints, start_commit: str) -> bool:
+        """Whether commands changed files: work done with `run` is tested like work done with the file tools."""
+        if not any(t.get("tool") == "run" for t in job["trace"]):
+            return False
+        try:
+            cps.snap("before the last check")
+            return bool(cps.diff(start_commit).strip())
+        except RuntimeError as e:
+            log(f"changes cannot be read: {e}")
+            return True
 
     def _receipt(self, job: dict, final: str) -> None:
         if not SIGNER:
@@ -318,7 +333,7 @@ class Agent:
     def _run(self, job: dict, max_steps: int) -> None:
         try:
             SANDBOX.mkdir(parents=True, exist_ok=True)
-            _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen = job["root"], job["net"], job["id"], ""
+            _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen, _LOCAL.stop = job["root"], job["net"], job["id"], "", job["stop"]
             cps = Checkpoints(job["root"])
             job["start_commit"] = start_commit = cps.snap("agent start: " + job["task"][:60])
             ctx = model_ctx(MODELS.get(job["model"], {}))
@@ -449,6 +464,7 @@ class Agent:
                     msgs.append({"role": "assistant", "content": reply})
                 if not calls:
                     wrote = wrote_files(job)
+                    tested = wrote or job.get("milestone") or self._ran_changes(job, cps, start_commit)
                     if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4:
                         job["reviewed"] = True          # one review pass before handing over, on the brain if set
                         job["phase"] = "review"
@@ -458,7 +474,7 @@ class Agent:
                     if self._read_inbox(job, msgs):     # the user wrote while it was finishing: answer that first
                         continue
                     ending = "DONE:" in reply or nudges >= 3      # a model that stops without saying so is checked too
-                    if ending and wrote and (told := self._tests_failed(job, step, cps, result_cap(ctx) // 2, step < cap)):
+                    if ending and tested and (told := self._tests_failed(job, step, cps, result_cap(ctx) // 2, step < cap)):
                         msgs.append({"role": "user", "content": told})
                         continue
                     if ending:
@@ -542,9 +558,13 @@ class Agent:
                     decision = "approved by user" + (" (job tainted)" if job["tainted"] else "")
                 if name in MUTATING:
                     try:
-                        job["snaps"].append((step, cps.snap(f"before step {step}: {name}")))
+                        file = inside_sandbox(str(args.get("path", ""))) if name in ("write_file", "edit_file") else None
+                        job["snaps"].append((step, cps.snap(f"before step {step}: {name}", file)))
+                    except PermissionError:
+                        pass                         # the tool refuses the same path in a moment, and says why
                     except Exception as e:
                         log(f"checkpoint failed: {e}")
+                        self.emit(job, "noundo", step=step, why=str(e)[:200])
                 if name in ("write_file", "edit_file") and "baseline" not in job:
                     job["baseline"] = agent_checks.baseline(job, self.emit)
                 key = name + json.dumps(args, sort_keys=True)
@@ -578,7 +598,7 @@ class Agent:
                     # the same call, the same answer, nothing edited in between: it is going round in circles
                     repeats += 1
                     idle += 1
-                    if name in LOOKING and still_there(msgs, redact(result)[0][:result_cap(ctx)]):
+                    if name in LOOKING and still_there(msgs, cut_result(name, redact(result)[0], result_cap(ctx))):
                         # the same text again would only invite the same call again
                         looks += 1
                         result = SAME_LOOK
@@ -614,7 +634,7 @@ class Agent:
                 label = {"read_file": "path", "write_file": "path", "edit_file": "path", "tree": "path", "list_dir": "path",
                          "search": "pattern", "run": "command", "web_fetch": "url"}.get(name, "")
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
-                msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:result_cap(ctx)])})
+                msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, cut_result(name, result, result_cap(ctx)))})
                 if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):
                     told_pytest = True
                     msgs.append({"role": "user", "content": NO_PYTEST})
@@ -627,9 +647,8 @@ class Agent:
                     repeats = 0
                     msgs.append({"role": "user", "content": GOING_ROUND})
             try:
-                changed = cps.git("diff", "--stat", start_commit).strip()
                 cps.snap("agent end")
-                changed = cps.diff(start_commit, "HEAD").strip()
+                job["changed"] = changed = cps.diff(start_commit, "HEAD").strip()
                 if changed:
                     self.emit(job, "changes", text=changed)
             except Exception as e:
@@ -647,7 +666,7 @@ class Agent:
             parking.clear()
             job["done"] = True
             self.emit(job, "done")
-            for k in ("root", "net", "jid", "seen"):
+            for k in ("root", "net", "jid", "seen", "stop"):
                 _LOCAL.__dict__.pop(k, None)
 
 
