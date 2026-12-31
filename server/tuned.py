@@ -1,7 +1,7 @@
 """What was fastest on this computer, measured by `ggfat speed` and switched on with `--use`.
 
 The way of drafting replaces only that part of a model's settings, and only while the helper model it needs is still
-there. The switches of the engine change its speed and never an answer, except LEAN."""
+there. The switches of the engine change its speed and never an answer, except LEAN and NEED."""
 from __future__ import annotations
 
 import json
@@ -16,6 +16,7 @@ SWITCHES = ("LLAMA_MOE_DIRECT_MAPS", "LLAMA_METAL_SPIN_US", "LLAMA_MOE_ALIGNED_R
             "LLAMA_MOE_ZERO_ONCE", "LLAMA_MOE_EARLY", "LLAMA_METAL_CHUNK", "LLAMA_MOE_QUEUE", UNPACK, JOINT)
 LEAN = "LLAMA_MOE_ROUTE_BIAS"      # leans toward experts already in memory. It changes some words, so only the user switches it on
 
+NEED = "LLAMA_MOE_ROUTE_NEED"      # the other way to lean: an expert is read only when the pass gives it this much weight in all
 PROTECT = "LLAMA_MOE_ROUTE_PROTECT"   # and this many of the first choices for every token are never changed
 
 
@@ -54,7 +55,7 @@ def drafting(key: str) -> list[str] | None:
 def switches(key: str) -> dict[str, str]:
     """The measured engine switches for a model, only ones GGFAT knows."""
     env = (_all().get(key) or {}).get("env")
-    return {k: v for k, v in env.items() if k in (*SWITCHES, LEAN, PROTECT) and isinstance(v, str)} if isinstance(env, dict) else {}
+    return {k: v for k, v in env.items() if k in (*SWITCHES, LEAN, PROTECT, NEED) and isinstance(v, str)} if isinstance(env, dict) else {}
 
 
 def keep(key: str, tok_s: float, was: float, **what) -> None:

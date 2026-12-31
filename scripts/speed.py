@@ -70,8 +70,8 @@ SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 SOON = {"LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1"}
 BEST = {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}         # the fastest one of 31 December, see bench/2026-12-31
 RECORD = {"helper, lean 6.4, copies": BEST,
-          "helper while 30% sure of all, lean 6.4, copies": {**BEST, tuned.JOINT: "0.3"},
-          "helper while 30% sure of all, lean 6.4, early 8, copies": {**BEST, tuned.JOINT: "0.3", "LLAMA_MOE_EARLY": "8"}}
+          "helper while 30% sure of all, reads what the pass needs, copies": {**SOON, tuned.NEED: "0.2", tuned.JOINT: "0.3"},
+          "helper while 30% sure of all, reads what the pass needs, early 8, copies": {**SOON, tuned.NEED: "0.2", tuned.JOINT: "0.3", "LLAMA_MOE_EARLY": "8"}}
 # how the GPU unpacks the 1 and 2-bit formats most of the 180B's experts are in. The sums are rounded in another order, so a word can differ
 IQ = {"0": "as it was", "1": "16 lanes a row, so that none idles", "2": "four weights at a time", "3": "both"}
 RECORD_REST = 120             # seconds before each setup: a chip that got hot stays slow for a while after it has cooled
@@ -224,7 +224,7 @@ def use(lean: bool = False) -> None:
         if "switches" in seen:
             rows = {way: r for way, r in rows.items() if way not in other_answers(rows)}
         # a setup with a switch that may not be kept was not measured without it
-        rows = {way: r for way, r in rows.items() if set((seen.get("env") or {}).get(way, {})) <= {*tuned.SWITCHES, *([tuned.LEAN, tuned.PROTECT] if lean else [])}}
+        rows = {way: r for way, r in rows.items() if set((seen.get("env") or {}).get(way, {})) <= {*tuned.SWITCHES, *([tuned.LEAN, tuned.PROTECT, tuned.NEED] if lean else [])}}
         if why := doubt(rows):
             print(f"{MODELS[key]['label']}: nothing changed, {why}. Measure again")
             continue

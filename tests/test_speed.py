@@ -145,20 +145,20 @@ echo "every expert, one pass   $ms ms"
         runs = []
 
         def measure(key, command, extra, tokens, *, log, switches):
-            lean = switches.get(tuned.LEAN)
+            lean = switches.get(tuned.LEAN) or switches.get(tuned.NEED)
             runs.append(("helper.gguf" in command, lean, switches.get(tuned.JOINT), switches.get("LLAMA_MOE_EARLY"), command[-4:] == speed.COPIES))
             rows = self.rows(every=20.0 if len(runs) in (1, 5) else 20.0 + 5 * len(runs))
             return [{**r, "sha": "another"} for r in rows] if lean else rows
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"):
             kept, _ = self.measured(measure, asked=("--record",))
             now = (False, None, None, None, False)
-            self.assertEqual(runs, [now, (True, "6.4", None, None, True), (True, "6.4", "0.3", None, True), (True, "6.4", "0.3", "8", True), now])
-            self.assertEqual(speed.fastest(kept["rows"]), "helper while 30% sure of all, lean 6.4, early 8, copies")
+            self.assertEqual(runs, [now, (True, "6.4", None, None, True), (True, "0.2", "0.3", None, True), (True, "0.2", "0.3", "8", True), now])
+            self.assertEqual(speed.fastest(kept["rows"]), "helper while 30% sure of all, reads what the pass needs, early 8, copies")
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
                 self.assertFalse(tuned.FILE.exists())               # all of them may change words
                 speed.use(lean=True)
-            self.assertEqual(tuned.switches("qwen38fn"), {**speed.BEST, tuned.JOINT: "0.3", "LLAMA_MOE_EARLY": "8", tuned.UNPACK: "3"})
+            self.assertEqual(tuned.switches("qwen38fn"), {**speed.SOON, tuned.NEED: "0.2", tuned.JOINT: "0.3", "LLAMA_MOE_EARLY": "8", tuned.UNPACK: "3"})
             args = json.loads(tuned.FILE.read_text())["qwen38fn"]["args"]
             self.assertIn("helper.gguf", args)
             self.assertEqual(args[-4:], speed.COPIES)
