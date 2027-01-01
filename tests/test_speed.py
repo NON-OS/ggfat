@@ -337,6 +337,8 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
         self.assertEqual(speed.where_time_goes(log), "GPU at work 50% of the time at 10.00 ms a step, SSD reading 45%, waiting for the router 10%, 90.00% of the experts were in memory")
         log += "\nnonos_gaps: GPU at work 1000.0 ms, still <20 us: 20.0 ms (9), <100 us: 100.0 ms (8), longer: 880.0 ms (2)"
         self.assertIn("GPU still <20 us 1%, <100 us 5%, longer 44%", speed.where_time_goes(log))
+        log += "nonos_passes: writing: 90 passes, 6.9 tokens, 163.50 ms each, GPU at work 101.50 ms, still 62.00 ms, 20.40 ms of it during a read\n"
+        self.assertIn("a writing pass of 7 tokens 164 ms with the GPU still for 62, 20 of them during a read", speed.where_time_goes(log))
         self.assertEqual(speed.where_time_goes("the 35B says nothing"), "")
 
     def rows(self, **tok_s):

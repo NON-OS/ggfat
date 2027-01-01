@@ -587,6 +587,8 @@ def where_time_goes(log: str) -> str:
         parts += [f"SSD reading {100 * float(fills[-1][2]) / span:.0f}%", f"waiting for the router {100 * float(fills[-1][1]) / span:.0f}%"]
     if still := re.findall(r"nonos_gaps: .* still (.*)", log):
         parts.append("GPU still " + ", ".join(f"{long} {100 * float(ms) / span:.0f}%" for long, ms in re.findall(r"(<\d+ us|longer): ([\d.]+) ms", still[-1])))
+    for kind, tokens, whole, still, ssd in re.findall(r"nonos_passes: (writing|prompt): \d+ passes, ([\d.]+) tokens, ([\d.]+) ms each, GPU at work [\d.]+ ms, still ([\d.]+) ms, ([\d.]+) ms", log):
+        parts.append(f"a {kind} pass of {float(tokens):.0f} tokens {float(whole):.0f} ms with the GPU still for {float(still):.0f}, {float(ssd):.0f} of them during a read")
     if early := re.findall(r"read early: .* ([\d.]+)% of the misses", log):
         parts.append(f"{float(early[-1]):.0f}% of the missing ones were read early")
     if hits:
