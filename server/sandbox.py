@@ -30,8 +30,10 @@ def project_folder(p: str) -> Path:
         raise ValueError(f"{p} is not a folder")
     if path == home or home not in path.parents:
         raise PermissionError("pick a project folder inside your home folder, not the home folder itself")
-    for bad in [*FORBIDDEN_PATHS, home / "Library", home / "local-ai" / "models", HOME / "skills"]:
-        if path == bad or bad in path.parents or path in bad.parents:
+    low = Path(str(path).lower())                     # a Mac opens ~/.ssh under the name ~/.SSH as well
+    for folder in [*FORBIDDEN_PATHS, home / "Library", home / "local-ai" / "models", HOME / "skills"]:
+        bad = Path(str(folder).lower())
+        if low == bad or bad in low.parents or low in bad.parents:
             raise PermissionError(f"{p} is or contains a protected path")
     return path
 

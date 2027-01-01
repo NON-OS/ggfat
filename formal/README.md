@@ -45,6 +45,9 @@ theorems take as an argument, so they hold for any resolution whatsoever.
   below the root, the file name included, ends in `.key`, `.pem` or `.seed`.
 - `allowed_inside_home`: with a root that `project_folder` accepts, an
   allowed path is inside home and the root is not home itself.
+- `root_apart_from_protected`: a root that `project_folder` accepts is never
+  a protected or banned folder (`~/Library`, `~/local-ai/models`), inside one
+  or around one, compared after folding case.
 - `dotdot_cannot_escape` and `dotdot_relative_allowed_prefix`: an allowed
   relative input never leaves the root lexically. With no symlinks, if the
   normalized join of root and input is allowed, the root is its prefix.
@@ -140,7 +143,7 @@ in three places. The theorems hold either way.
   and `\`, even when the result would stay inside the root.
 - The key-name check covers every component below the root and every
   piece of the raw input, not only the file name, and ignores case.
-- The protected check ignores case.
+- The protected check ignores case, for paths and for the project folder.
 
 ## Files
 

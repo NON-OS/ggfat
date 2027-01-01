@@ -28,6 +28,7 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Path.allowed_file_name_not_secret
 #assert_core_axioms Nonos.Path.dotdot_relative_allowed_prefix
 #assert_core_axioms Nonos.Path.allowed_inside_home
+#assert_core_axioms Nonos.Path.root_apart_from_protected
 #assert_core_axioms Nonos.Path.allowed_not_protected
 #assert_core_axioms Nonos.Path.allowed_not_secret
 #assert_core_axioms Nonos.Path.dotdot_cannot_escape

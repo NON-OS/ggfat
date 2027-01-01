@@ -16,7 +16,7 @@
                    them; everything else is ASCII-lowercased)
         resolved:  "-" means the model resolves nothing (resolve = id);
                    otherwise the absolute path the OS resolved input to.
-    R home protected bans root                     project_folder accepts root
+    R home protected bans fold root                project_folder accepts root
     A tool auto tainted          auto, tainted: "0" or "1" (not hex)
     T auto call,call,...         decisions along a trace, from untainted;
                                  a call is hex(tool):ran:flagged with bits
@@ -104,12 +104,14 @@ def evalLine (line : String) : Option String :=
     let resolve : Path.Path → Path.Path :=
       if resolved = "" then id else fun _ => absPath resolved
     pure (bit (Path.pathAllowed P resolve (absPath root) input))
-  | ["R", home, prot, bans, root] => do
+  | ["R", home, prot, bans, fold, root] => do
     let home ← unhex home
     let prot ← unhex prot
     let bans ← unhex bans
+    let fold ← unhex fold
     let root ← unhex root
-    let P : Path.Policy := { home := absPath home, protectedRel := relPaths prot, rootBansRel := relPaths bans }
+    let P : Path.Policy := { home := absPath home, protectedRel := relPaths prot, rootBansRel := relPaths bans,
+                             fold := foldWith fold }
     pure (bit (Path.rootOk P (absPath root)))
   | ["A", tool, auto, tainted] => do
     let tool ← unhex tool
@@ -163,7 +165,7 @@ def selfCases : List (String × String × String) :=
   let p := fun (root input resolved : String) =>
     s!"P {hex "/h"} {prot} - {hex root} {hex input} {hex resolved}"
   let r := fun (root : String) =>
-    s!"R {hex "/h"} {prot} {hex "Library\nlocal-ai/models"} {hex root}"
+    s!"R {hex "/h"} {prot} {hex "Library\nlocal-ai/models"} - {hex root}"
   [ ("child of root", p "/h/a/b" "x/y.txt" "", "1"),
     ("dotdot escape", p "/h/a/b" "../../etc/passwd" "", "0"),
     ("string prefix sibling", p "/h/a/b" "/h/a/bc/x" "", "0"),
@@ -178,6 +180,8 @@ def selfCases : List (String × String × String) :=
     ("root is home", r "/h", "0"),
     ("root outside home", r "/etc", "0"),
     ("root in Library", r "/h/Library/x", "0"),
+    ("root in Library, other case", r "/h/library/x", "0"),
+    ("root is .ssh, other case", r "/h/.SSH", "0"),
     ("root contains .ssh", r "/h", "0"),
     ("symlink out", p "/h/a" "link/x" "/etc/x", "0"),
     ("symlink in", p "/h/a" "link/x" "/h/a/real/x", "1"),

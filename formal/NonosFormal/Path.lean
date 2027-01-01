@@ -113,10 +113,12 @@ def pathAllowed (P : Policy) (resolve : Path → Path) (root : Path) (input : St
     && !((r.drop root.length) ++ rawNames input).any (fun n => secretName (P.fold n))
 
 /-- The root rule of `project_folder`: strictly inside home, and not equal
-    to, inside, or containing a protected or banned folder. -/
+    to, inside, or containing a protected or banned folder, compared after
+    folding case. -/
 def rootOk (P : Policy) (root : Path) : Bool :=
   isPrefixB P.home root && root != P.home
-    && (P.protectedAbs ++ P.rootBansAbs).all (fun b => !isPrefixB b root && !isPrefixB root b)
+    && (P.protectedAbs ++ P.rootBansAbs).all (fun b =>
+        !isPrefixB (b.map P.fold) (root.map P.fold) && !isPrefixB (root.map P.fold) (b.map P.fold))
 
 /-- The whole policy: a root that `project_folder` accepts, and a path that
     `path_allowed` accepts under it. -/
@@ -282,6 +284,16 @@ theorem allowed_inside_home {P : Policy} {resolve : Path → Path} {root : Path}
     P.home <+: resolve (join root input) ∧ root ≠ P.home := by
   simp only [allowed, rootOk, Bool.and_eq_true, bne_iff_ne] at h
   exact ⟨(isPrefixB_iff.mp h.1.1.1).trans (allowed_inside_root h.2), h.1.1.2⟩
+
+/-- A root that `project_folder` accepts is not inside a protected or banned
+    folder and does not contain one, whatever letter case it is named in. -/
+theorem root_apart_from_protected {P : Policy} {root : Path} (h : rootOk P root = true) :
+    ∀ b ∈ P.protectedAbs ++ P.rootBansAbs,
+      ¬ b.map P.fold <+: root.map P.fold ∧ ¬ root.map P.fold <+: b.map P.fold := by
+  intro b hb
+  simp only [rootOk, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h
+  have hc := h.2 b hb
+  exact ⟨fun hp => by simp [isPrefixB_iff.mpr hp] at hc, fun hp => by simp [isPrefixB_iff.mpr hp] at hc⟩
 
 /-- (b) No allowed path has a protected location as a component prefix,
     compared after folding case. -/

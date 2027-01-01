@@ -5,11 +5,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import naming
 import nonos_local as nl
+import sandbox
 
 SANDBOX = os.environ["NONOS_LOCAL_SANDBOX"]
 
@@ -51,6 +53,18 @@ class Sandbox(unittest.TestCase):
         for bad in [str(home), str(home / ".ssh"), "/etc", str(home / "Library")]:
             with self.assertRaises((PermissionError, ValueError)):
                 nl.project_folder(bad)
+
+    def test_a_protected_folder_in_other_letters_is_not_a_project(self):
+        """A Mac opens ~/.ssh under the name ~/.SSH as well."""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(Path, "home", lambda: Path(folder).resolve()):
+            home = Path.home()
+            with mock.patch.object(sandbox, "FORBIDDEN_PATHS", [home / ".ssh"]):
+                for bad in (".SSH", ".Ssh/keys", "library/LaunchAgents", "Local-AI", "local-ai/MODELS/m"):
+                    (home / bad).mkdir(parents=True, exist_ok=True)
+                    with self.subTest(bad), self.assertRaises(PermissionError):
+                        nl.project_folder(str(home / bad))
+                (home / "Libraries").mkdir()
+                self.assertEqual(nl.project_folder(str(home / "Libraries")), home / "Libraries")
 
     def test_checkpoint_undo(self):
         d = Path(tempfile.mkdtemp(dir=str(nl.SANDBOX)))

@@ -126,7 +126,8 @@ class FormalDiff(unittest.TestCase):
             os.makedirs(p if file is None else os.path.dirname(p), exist_ok=True)
             if file is not None:
                 Path(p).write_text(file)
-        for d in [*SPEC_PROTECTED, "Library/Mail", "proj/src/lib", "a/b/c", "a/bc/x", "local-ai/models/m", "Library/other", "uni-é/sub", "日本/dir"]:
+        for d in [*SPEC_PROTECTED, "Library/Mail", "proj/src/lib", "a/b/c", "a/bc/x", "local-ai/models/m", "Library/other", "uni-é/sub", "日本/dir",
+                  ".SSH", "library/other", "LIBRARY/Mail", "Local-AI/Models/m"]:      # other folders on Linux, the same ones on a Mac
             mk(d)
         for path, text in ((".ssh/id_ed25519", "k"), (".config/gh/hosts.yml", "t"), (".aws/credentials", "c"),
                            ("proj/a.txt", "a"), ("proj/secret.pem", "s"), ("proj/src/lib/m.py", "m"),
@@ -235,7 +236,8 @@ class FormalDiff(unittest.TestCase):
         roots = [h, h + "/proj", h + "/a/b", h + "/.config", h + "/.config/gh", h + "/.ssh", h + "/.SSH",
                  h + "/Library", h + "/Library/other", h + "/Library/Keychains", h + "/local-ai",
                  h + "/local-ai/models", h + "/local-ai/models/m", h + "/projlink", h + "/uni-é", "/etc",
-                 self.tmp, h + "/proj/in_link", h + "/proj/home_link", h + "/proj/ssh_link", h + "/a"]
+                 self.tmp, h + "/proj/in_link", h + "/proj/home_link", h + "/proj/ssh_link", h + "/a", h + "/library", h + "/library/other",
+                 h + "/LIBRARY/Mail", h + "/Local-AI", h + "/Local-AI/Models", h + "/Local-AI/Models/m"]
         prot, bans = hx("\n".join(self.protected_rel)), hx("\n".join(ROOT_BANS))
         cases = []
         for r in roots:
@@ -245,7 +247,8 @@ class FormalDiff(unittest.TestCase):
                     py = "1"
                 except (PermissionError, ValueError):
                     py = "0"
-            line = " ".join(["R", hx(h), prot, bans, hx(os.path.realpath(r))])
+            real = os.path.realpath(r)
+            line = " ".join(["R", hx(h), prot, bans, hx(self.fold_table(real.split("/"))), hx(real)])
             cases.append((f"project_folder({r!r})", line, py))
         self.compare(cases, "root")
 
