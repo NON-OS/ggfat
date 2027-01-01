@@ -11,6 +11,7 @@
     ggfat speed --record --handover   only the first of those, with and without sending a layer to the GPU before its experts are in
     ggfat speed --record --pauses     what shortens the GPU's waits for the processor, each with and without: about an hour with --runs 3
     ggfat speed --record qwen4u the 35B on the NØNOS engine, with its helper, and stopping guesses in time
+    ggfat speed --record qwen4u --lighter FILE   the 35B with and without some tables in a lighter format, a file that engine/lighter.cpp writes
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --prompt --groups   the same in chunks that only fit a long context when its sparse attention works through them in groups
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
@@ -94,6 +95,8 @@ PAUSES = {"helper while 30% sure of all, lean 6.4, copies": SURE,
           "helper while 30% sure of all, lean 6.4, graphs kept, copies": {**SURE, KEPT: "16"},
           "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**SURE, HANDOVER: "1"},
           "helper while 30% sure of all, lean 6.4, graphs kept, sent ahead, copies": {**SURE, KEPT: "16", HANDOVER: "1"}}
+# `--record qwen4u --lighter FILE`: the 35B with some of its tables in a lighter format, see research/lighter-tables
+OURS, LIGHTER = "our engine", "our engine, lighter tables"
 # what an engine that knows a switch says in its log
 SAYS = {"LLAMA_MOE_EARLY": ("read early:", "read ahead"), HANDOVER: ("hand-over:", "send a layer ahead of its experts"),
         KEPT: ("nonos_graphs:", "keep graphs")}
@@ -650,6 +653,7 @@ def main() -> None:
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--handover", action="store_true")
     parser.add_argument("--pauses", action="store_true")
+    parser.add_argument("--lighter", type=Path, help="a file that engine/lighter.cpp made from the 35B, with --record qwen4u")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--groups", action="store_true")
@@ -680,6 +684,8 @@ def main() -> None:
     for flag in ("handover", "pauses"):
         if getattr(args, flag) and (not args.record or args.models == ["qwen4u"]):
             raise SystemExit(f"--{flag} goes with --record, and is for the 180B.")
+    if args.lighter and not (args.record and args.models == ["qwen4u"] and args.lighter.is_file()):
+        raise SystemExit("--lighter goes with --record qwen4u, and names a file that `lighter` wrote.")
     if args.groups and (not args.prompt or args.where):
         parser.error("--groups goes with --prompt")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot or args.models):
@@ -737,11 +743,13 @@ def main() -> None:
         if args.record:
             if not helper:
                 raise SystemExit("This needs the helper model that belongs to it: give its file with --helper.")
-            alone, tries = f"helper, {max(AHEAD)} ahead", WHOLE if key not in STREAMED else PAUSES if args.pauses else GATED if args.handover else RECORD
+            alone, tries = f"helper, {max(AHEAD)} ahead", dict.fromkeys((OURS, LIGHTER), WHOLE[OURS]) if args.lighter else WHOLE if key not in STREAMED else PAUSES if args.pauses else GATED if args.handover else RECORD
             ways = {NOW: ways[NOW], **{way: ways[alone if "helper" in way else NOW] for way in tries}}
             if key not in STREAMED:
                 ours = engine.engine_binary({"engine": "nonos"})
                 ways = {way: command if way == NOW else [ours, *command[1:]] for way, command in ways.items()}
+            if args.lighter:
+                ways[LIGHTER] = [*ways[LIGHTER], "--shard", str(args.lighter.resolve())]
             sizes = COPIES if key in STREAMED else LONG_COPIES
             ways = {way: with_copies(command, sizes) if way.endswith("copies") else command for way, command in ways.items()}
             unpack = {tuned.UNPACK: gpu(lambda line: print(f"  {line}", flush=True))}
@@ -790,7 +798,7 @@ def main() -> None:
             print(f"\nStopped after {n - 1} of {len(order)} runs. Setups that ran only once are less certain.")
         print("\n" + table(results), flush=True)
         if (args.engine or args.record) and (wrong := other_answers(results)):
-            print(f"WROTE SOMETHING ELSE, so never used: {', '.join(wrong)}" + (" (leaning always may)" if args.record else ""))
+            print(f"WROTE SOMETHING ELSE, so never used: {', '.join(wrong)}" + (" (leaning and lighter tables always may)" if args.record else ""))
         if stopped:
             break
     text = "\n\n".join(f"{MODELS[k]['label']}, tok/s\n{table(r['rows'])}\n" + "\n".join(f"{w}: {why}" for w, why in r["time"].items()) for k, r in everything.items())

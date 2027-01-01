@@ -293,6 +293,21 @@ echo "every expert, one pass   $ms ms"
         with self.assertRaisesRegex(SystemExit, "goes with --record"):
             self.measured(measure, asked=("--pauses",))
 
+    def test_lighter_tables_are_measured_against_the_same_engine_without_them(self):
+        runs, file = [], self.home / "lighter.gguf"
+        file.write_bytes(b"GGUF")
+
+        def measure(key, command, extra, tokens, *, log, switches):
+            runs.append((command[0], command[-2:] == ["--shard", str(file.resolve())]))
+            log.write_text("")
+            return self.rows(every=20.0)
+        with mock.patch.object(speed.engine, "engine_binary", lambda spec: "ours"):
+            self.measured(measure, asked=("--record", "qwen4u", "--lighter", str(file), "--runs", "1"))
+        self.assertEqual(sorted(runs), sorted([(NOW[0], False), ("ours", False), ("ours", True)]))
+        for asked in (("--record", "--lighter", str(file)), ("--record", "qwen4u", "--lighter", str(self.home / "none.gguf"))):
+            with self.assertRaisesRegex(SystemExit, "--lighter goes with"):
+                self.measured(measure, asked=asked)
+
     def test_record_leans_and_use_keeps_that_only_when_asked(self):
         runs = []
 
