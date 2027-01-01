@@ -58,6 +58,7 @@ class InAReview(ScriptedAgent):
     def test_the_doubted_findings_go_back_to_the_model_once(self):
         job, seen = self.drive([*self.start(), "DONE: 5", "DONE: 5", ADVICE, ("write_file", {"path": "REVIEW.md", "content": KEPT}), "DONE: 3"], task=TASK)
         self.assertEqual(self.told(job), ["lines", "second", "doubted"])
+        self.assertEqual([e["answer"] for e in job["events"] if e.get("why") == "doubted"], [ADVICE])        # also why it kept the others
         self.assertEqual([m["role"] for m in seen[4]], ["system", "user"])         # the reader sees none of the work before
         told = seen[5][-1]["content"]
         self.assertIn("a.py:8", told)

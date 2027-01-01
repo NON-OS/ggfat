@@ -395,7 +395,7 @@ class Agent:
             log(f"no second look at the findings: {e}")
             return ""
         out = redact(second_look.doubted(answer, rows))[0]
-        self.emit(job, "review", why="doubted", text=out, count=out.count(second_look.REASON))
+        self.emit(job, "review", why="doubted", text=out, count=out.count(second_look.REASON), answer=redact(answer)[0][:4000])      # why it kept one, too
         return SECOND_LOOK.format(end=WRITE_AGAIN if in_files else SAY_AGAIN) + fence("review", "", out) if out else ""
 
     def _aside(self, job: dict, ask: list, answer: int, msgs: list) -> str:
