@@ -87,15 +87,17 @@ def delete(jid: str) -> None:
 
 
 def summaries() -> list[dict]:
-    out = []
-    for f in DIR.glob("*.json") if DIR.is_dir() else []:
+    out, files = [], list(DIR.glob("*.json")) if DIR.is_dir() else []
+    for f in files:
         try:
             m = f.stat().st_mtime_ns
-            if _seen.get(f.name, (0, None))[0] != m:
-                _seen[f.name] = (m, summarize({**_read(f), "done": True}))
-            out.append(_seen[f.name][1])
+            if (kept := _seen.get(f.name, (0, {})))[0] != m:
+                _seen[f.name] = kept = (m, summarize({**_read(f), "done": True}))
+            out.append(kept[1])
         except (OSError, ValueError, KeyError) as e:
             log(f"jobstore: {f.name} skipped: {e}")
+    for gone in set(_seen) - {f.name for f in files}:       # removed by hand or by another program
+        _seen.pop(gone, None)
     return out
 
 
