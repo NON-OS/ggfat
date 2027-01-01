@@ -405,6 +405,9 @@ function watch(id, t0, folder, live = true, follow = true) {
           : `<div class="lbl">Self-review</div>rereading everything it wrote against a senior engineer's checklist, then fixing and testing again`);
         action = "reviewing";
         break;
+      case "late":
+        addCard("changes", `<div class="lbl">Changed after the last check</div>${esc(x.text)}`);
+        break;
       case "noundo":
         addCard("changes", `<div class="lbl">No undo for step ${x.step}</div>${esc(x.why)}`);
         break;

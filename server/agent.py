@@ -37,7 +37,7 @@ from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFO
 import build_cache
 import jobstore
 import reasons
-from git_guard import NotChecked, after_a_kill
+from git_guard import NotChecked, after_a_kill, last_look
 from safety import FROM_THE_WEB, MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, inside_sandbox, jail_description, project_folder
 from signing import SIGNER, model_record, sign_receipt
@@ -826,6 +826,11 @@ class Agent:
         except (Exception, NotChecked) as e:
             self.emit(job, "error", text=reasons.why(e))
         finally:
+            try:
+                if late := last_look(Path(job["root"]).resolve()):
+                    self.emit(job, "late", text=late)
+            except (Exception, NotChecked) as e:
+                self.emit(job, "error", text=reasons.why(e))
             finals = [e["text"] for e in job["events"] if e["kind"] == "final"]
             if finals and not job["tainted"] and job["trace"]:
                 memory_store.remember(job["root"], job["task"], finals[-1], job["notes"], job["verified"])
@@ -838,7 +843,7 @@ class Agent:
             self.emit(job, "done")
             if cache := getattr(_LOCAL, "cache", None):
                 build_cache.drop(cache)
-            for k in ("root", "net", "jid", "seen", "stop", "cache", "held", "made"):
+            for k in ("root", "net", "jid", "seen", "stop", "cache", "held", "made", "git"):
                 _LOCAL.__dict__.pop(k, None)
 
 

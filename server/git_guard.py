@@ -3,7 +3,8 @@
 git runs what a repository's settings and hooks name, also on `git status`, and it knows a repository by what lies in it. The
 kernel holds these files of a repository that was there before. It cannot do that for one the agent makes, so after every tool
 that writes each repository in the work folder is looked at, and what could start a program is taken back. When that look
-cannot finish, the task stops."""
+cannot finish, the task stops. On a Mac a program can outlive its command, so what changed after a check is looked at before the
+next tool and at the end of the task."""
 from __future__ import annotations
 
 import contextlib
@@ -22,6 +23,7 @@ from linux_sandbox import GIT_PROGRAMS
 from sandbox import _LOCAL
 
 OWN_FOLDER = b".\n"              # a commondir that says what git does without one
+OUTLIVES = not sys.platform.startswith("linux")     # whether a program can go on after its command. The Linux jail ends them all
 ROUNDS = 5                       # one file taken back can leave another that led to it. A program still running could go on for ever
 STEPS = re.compile(rb"\s*(#.*|(pick|reword|edit|squash|fixup|drop|label|reset|merge|noop|break|update-ref|revert|[presdfltmbu])(\s.*)?)?")
 TAKEN_BACK = ("\n[GGFAT took back what this did to {files}: git would run programs named there outside the sandbox. "
@@ -108,11 +110,12 @@ def clear_stand_ins(work: Path) -> None:
         _clear([work / ".git" / name for name in kept["made"] if name in GIT_PROGRAMS])
 
 
-def _take_back(work: Path, before: Look, undone: list[str]) -> Look:
+def _take_back(work: Path, before: Look, undone: list[str], users: frozenset[Path] = frozenset()) -> Look:
+    """The folder as it is afterwards. `users`: git folders in which a change is the user's own, and stays."""
     left: list[str] = []
     for _ in range(ROUNDS):
         look = Look(work, frozenset(before.closed))
-        if not (changed := _changed(look, before)):
+        if not (changed := [file for file in _changed(look, before) if users.isdisjoint(file.parents)]):
             break
         for file in changed:
             undone.append(str(file.relative_to(work)))
@@ -128,6 +131,30 @@ def _take_back(work: Path, before: Look, undone: list[str]) -> Look:
     return look
 
 
+def _since_the_last(work: Path, undone: list[str]) -> Look:
+    """The folder now, without what came after the last check of this task. The sandbox holds the repositories that were there
+    when the task began, so what is new in those is the user's own."""
+    last, users = getattr(_LOCAL, "git", (None, frozenset()))
+    if last is None or last.work != work:
+        last = Look(work)
+        users = frozenset(last.places)
+    elif OUTLIVES:
+        last = _take_back(work, last, undone, users)
+    else:
+        last = Look(work)
+    _LOCAL.git = last, users
+    return last
+
+
+def last_look(work: Path) -> str:
+    """At the end of a task: takes back what came after the last check, and says what that was."""
+    undone: list[str] = []
+    if OUTLIVES and getattr(_LOCAL, "git", None):
+        with git_turns.turn(work):
+            _since_the_last(work, undone)
+    return told(undone).strip()
+
+
 def _hold(before: Look) -> None:
     """Names the repositories that the macOS sandbox holds during the command: all but those this task made, which are only looked
     at afterwards so that it can go on working in them. The project's own is always held, as on Linux."""
@@ -141,16 +168,15 @@ def guarded(work: Path, command: bool = True) -> Iterator[list[str]]:
     undone: list[str] = []
     with git_turns.turn(work):
         clear_stand_ins(work)
-        yield from _checked(work, _stand_ins(work) if command else [], undone)
+        yield from _checked(work, command, undone)
 
 
-def _checked(work: Path, made: list[Path], undone: list[str]) -> Iterator[list[str]]:
+def _checked(work: Path, command: bool, undone: list[str]) -> Iterator[list[str]]:
+    before, made = _since_the_last(work, undone), []
     try:
-        before = Look(work)
-        for path in made:
-            before.files.pop(path, None)
         if told_once := after_a_kill(work, before):
             raise NotChecked(told_once)          # the next task starts from what is there then
+        made = _stand_ins(work) if command else []
         git_turns.begin(before, made)
         _hold(before)
         yield undone
@@ -159,6 +185,7 @@ def _checked(work: Path, made: list[Path], undone: list[str]) -> Iterator[list[s
         try:
             after = _take_back(work, before, undone)
             _LOCAL.made = getattr(_LOCAL, "made", set()) | ((after.repositories() or set()) - (before.repositories() or set()))
+            _LOCAL.git = after, _LOCAL.git[1]
             if undone:
                 log(f"git files taken back in {work}: {_readable(undone)}")     # a tool that failed says nothing of it
         except Exception as e:
