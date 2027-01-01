@@ -57,6 +57,15 @@ class NoCircles(unittest.TestCase):
         self.assertIn("not ticked: write the command line.", out[2])
         self.assertEqual(self.thinks, [False, False, False, False, agent.THINK["stuck"], False])
 
+    def test_a_plan_that_is_never_ticked_does_not_send_it_back_to_the_first_step(self):
+        plan = ("plan", {"steps": ["Read every file", "Write REVIEW.md"]})
+        msgs = self.drive([plan, ("write_file", {"path": "REVIEW.md", "content": "a.py:1 is wrong\n"}), ("run", {"command": "echo ok"}),
+                           ("run", {"command": "echo ok"}), plan])
+        out = [m["content"] for m in msgs if m["role"] == "tool"]
+        for told in (out[3], out[4]):
+            self.assertIn("you have written REVIEW.md", told)
+            self.assertNotIn("not ticked: Read every file", told)
+
     def test_a_file_that_goes_back_and_forth_makes_it_think(self):
         self.drive([("write_file", {"path": "a.txt", "content": text}) for text in ("one", "two", "one")])
         self.assertEqual(self.thinks[:4], [False, False, False, agent.THINK["stuck"]])

@@ -201,6 +201,8 @@ ONE_BY_ONE = ("ERROR: not fetched. You already got {n} files of {owner}/{name} o
               "whole repository into the work folder in one step. Then read its files there.")
 TESTS_NEXT = ("The task asks for tests and there are none yet. Write the tests for {file} now, before you change it again. GGFAT then "
               "runs them after every edit, and you see what is really wrong with it.")
+NO_TICKS = (" You have ticked no step of your plan, but you have written {files}. If that is what the task asks for and you have checked it, "
+            "the work is done: reply DONE: with the report now. If not, make the next file or change that is missing.")
 NEXT_STEP = (" The first step of your plan that is not ticked: {step}. If it is done, send the plan with it ticked. If not, do it "
              "now: write the file it needs with write_file.")
 SAME_LOOK = ("NOTE: you already made this exact call. The result is the same and stands above. Do not make it again: read_file the lines "

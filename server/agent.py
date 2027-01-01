@@ -28,7 +28,7 @@ from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT,
-                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NUDGE,
+                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE,
                      OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
                      USER_SAID, calls_in_text)
@@ -373,7 +373,12 @@ class Agent:
         return NAMED_LINES + fence("review", "", redact(rows)[0])
 
     def _next_step(self, job: dict) -> str:
-        """The first step of the plan that is not ticked, in words for the model."""
+        """The first step of the plan that is not ticked, in words for the model. One that never ticks is told what it has made:
+        on 1 January the 35B had its report ready, was told to start with step one again, and went round for five minutes."""
+        made = dict.fromkeys(str(t["args"].get("path", "")) for t in job["trace"] if t.get("tool") in ("write_file", "edit_file"))
+        made = [name for name in made if (Path(job["root"]) / name).is_file()]
+        if made and job["plan"] and not any(DONE_STEP.match(text) for text in job["plan"]):
+            return NO_TICKS.format(files=", ".join(made[-5:]))
         step = next((text for text in job["plan"] if not DONE_STEP.match(text)), "")
         return NEXT_STEP.format(step=re.sub(r"^\s*(?:[-*]\s*)?\[ ?\]\s*", "", step)[:200]) if step else ""
 
@@ -638,7 +643,8 @@ class Agent:
                         self.emit(job, "plan", steps=job["plan"])
                         ack = ("Plan saved. Work it top to bottom; call plan again to tick items off." if job["plan"] != before else
                                "This is the plan you already had. Do not send it again. If its first open step is already "
-                               "done, tick it with [x]; if not, do it now, with a tool. If all is done, reply DONE: with the report.")
+                               "done, tick it with [x]; if not, do it now, with a tool. If all is done, reply DONE: with the report."
+                               + (self._next_step(job) if wrote_files(job) else ""))
                     else:
                         note = str(args.get("text", "")).strip()
                         if note:
