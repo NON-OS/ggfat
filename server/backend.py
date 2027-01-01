@@ -225,8 +225,8 @@ class Backend:
                 logf.close()                        # the model has its own copy
             orphan.note(self.proc.pid)
             log(f"loading {key} (pid {self.proc.pid})")
-            t0 = time.time()
-            while time.time() - t0 < timeout:
+            t0 = time.monotonic()                  # it stands still while the computer sleeps: a closed lid is not a slow model
+            while time.monotonic() - t0 < timeout:
                 if self.proc.poll() is not None:
                     with open(HOME / "backend.log", "rb") as file:
                         file.seek(max(began, file.seek(0, os.SEEK_END) - LAST_WORDS))
@@ -237,11 +237,11 @@ class Backend:
                 if self.alive() and self.proc.poll() is None:
                     if MODELS[key].get("engine") == "nonos":
                         self.state = "warming"
-                        log(f"{key} loaded in {time.time() - t0:.0f} s, warmed in {warm_up(BACKEND_PORT, key):.0f} s")
+                        log(f"{key} loaded in {time.monotonic() - t0:.0f} s, warmed in {warm_up(BACKEND_PORT, key):.0f} s")
                     parking.restore(BACKEND_PORT, key)
                     self.state = "ready"
                     GOVERNOR.start(self.proc)
-                    log(f"{key} ready in {time.time() - t0:.0f} s")
+                    log(f"{key} ready in {time.monotonic() - t0:.0f} s")
                     return
                 time.sleep(1)
             self.state, self.error = "error", f"{key} did not answer in {timeout:.0f} s"
