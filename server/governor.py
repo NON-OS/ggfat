@@ -96,6 +96,16 @@ class Governor:
             self._thread.join()
             self._thread = None
 
+    def _next(self) -> float:
+        """The share after one more reading. One that is missing changes nothing: a limit is saved only where the machine can be
+        measured, so the sensor only failed once, and full speed would heat a Mac that was being kept cool."""
+        if (most := self.most()) is None:
+            return 1.0
+        if most == COOL:
+            return self.share if (heat := self.heat()) is None else cooler_share(self.share, heat)
+        watts = (self.reader() or {}).get("watts")
+        return next_share(self.share, watts, most) if watts else self.share
+
     def _pace(self, process: subprocess.Popen, end: threading.Event) -> None:
         since_read = 0.0
         try:
@@ -111,9 +121,7 @@ class Governor:
                 since_read += self.period
                 if since_read >= self.read_every:
                     since_read = 0.0
-                    most = self.most()
-                    self.share = (cooler_share(self.share, self.heat()) if most == COOL else
-                                  next_share(self.share, (self.reader() or {}).get("watts") if most else None, most))
+                    self.share = self._next()
         except ProcessLookupError:                   # the model has ended: nothing left to pace
             self.share = 1.0
 

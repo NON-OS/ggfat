@@ -90,6 +90,24 @@ class Limit(unittest.TestCase):
         self.assertEqual((slowest, pacer.share), (governor.LEAST_SHARE, 1.0), shares)
         self.assertEqual([governor.cooler_share(0.5, h) for h in (None, 0, 1, 2)], [1.0, 0.525, 0.475, 0.4])
 
+    def test_a_missing_reading_changes_nothing_while_a_limit_holds(self):
+        for most, readings in ((governor.COOL, [2, 2, None, None, 0]), (10, [40, 40, None, 0, 5])):
+            with self.subTest(most):
+                left = iter(readings)
+                pacer = governor.Governor(reader=lambda left=left: {"watts": next(left)}, most=lambda most=most: most, heat=lambda left=left: next(left))
+                shares = []
+                for _ in readings:
+                    pacer.share = pacer._next()
+                    shares.append(pacer.share)
+                self.assertLess(shares[1], 1.0)
+                self.assertEqual(shares[1:4], [shares[1]] * 3)
+                self.assertGreater(shares[4], shares[1])
+
+    def test_taking_the_limit_away_gives_full_speed_at_the_next_reading(self):
+        pacer = governor.Governor(reader=lambda: None, most=lambda: None, heat=lambda: None)
+        pacer.share = 0.2
+        self.assertEqual(pacer._next(), 1.0)
+
     def test_keep_cool_is_saved_only_where_heat_is_reported(self):
         file = Path(os.environ["NONOS_LOCAL_JOBS"]) / "watt-limit"
         with mock.patch.object(governor, "LIMIT_FILE", file):
