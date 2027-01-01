@@ -82,6 +82,7 @@ def delete(jid: str) -> None:
     """Removes a job from disk. OSError when the disk refuses it."""
     if re.fullmatch(r"[0-9a-f]{12}", jid):
         (DIR / f"{jid}.json").unlink(missing_ok=True)
+        (DIR / f"{jid}.tmp").unlink(missing_ok=True)        # left by a save that was killed
         _seen.pop(f"{jid}.json", None)
 
 

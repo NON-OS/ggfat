@@ -208,6 +208,12 @@ class Erase(ProjectFolder):
         erase.old_sessions(1)
         self.assertEqual((agent.AGENT.sessions(), folder.is_dir()), ([], True))
 
+    def test_a_session_takes_along_the_copy_a_killed_save_left(self):
+        jid = self.session(SECRET)
+        (jobstore.DIR / f"{jid}.tmp").write_text((jobstore.DIR / f"{jid}.json").read_text())
+        erase.session(jid)
+        self.assertEqual(self.left(SECRET), [])
+
     def test_cleaning_up_keeps_a_project_that_can_still_be_carried_on(self):
         project = {"id": "d" * 12, "goal": "a shop", "root": str(self.dir), "status": "failed", "milestones": [{"job": self.session("one")}]}
         project_store.save(project)
