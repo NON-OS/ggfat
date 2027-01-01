@@ -82,6 +82,12 @@ class NoCircles(unittest.TestCase):
             self.assertIn("you have written REVIEW.md", told)
             self.assertNotIn("not ticked: Read every file", told)
 
+    def test_a_model_with_a_steady_effort_reasons_in_its_reply(self):
+        with mock.patch.dict(agent.MODELS, {"fake": {"kind": "llama", "steady_effort": "off"}}):
+            msgs = self.drive([("run", {"command": "echo ok"})] * 3 + [("run", {"command": "echo new"})])
+        self.assertFalse(any(self.thinks))
+        self.assertEqual(sum(m["content"] == agent.THINK_ALOUD for m in msgs), 1)
+
     def test_a_file_that_goes_back_and_forth_makes_it_think(self):
         self.drive([("write_file", {"path": "a.txt", "content": text}) for text in ("one", "two", "one")])
         self.assertEqual(self.thinks[:4], [False, False, False, agent.THINK["stuck"]])

@@ -139,7 +139,7 @@ def _save(real: Path | str, path: Path, before: str | None, after: str) -> None:
     """Writes the file. ValueError when it already says exactly this: that is no edit, and must not look like one."""
     if before == after:
         raise ValueError("nothing changed: the file already has exactly this text. If something still fails, the cause is "
-                         "somewhere else: read the error again and the code it points at")
+                         "somewhere else: read the error again and the code it points at.")
     project_files.write_text(real, path, after)
 
 

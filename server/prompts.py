@@ -178,6 +178,11 @@ LEFTOVERS = ("\n\nGGFAT read the lines you added and found these. Fix each one, 
 NOT_READ = ("Not done yet: a review covers the code, and you have not read these files to the end. Read the ones the task is about now, "
             "several at once with read_files, and follow what you find there to the code that calls it. Then bring your findings up to date. Reply DONE: "
             "when you have read what matters, and name in the report what you left out.\n\n{files}")
+REPORT_DUE = ("You have run {n} tests and {file} is not there yet. Write it now with write_file: every finding your runs or the code have shown, "
+              "worst first, each with its file:line and the input that breaks it. Leave out what your runs did not confirm. Test further only "
+              "where a finding in it is still open.")
+THINK_ALOUD = ("Before your next call, write down in a few lines: what you know for sure, what the last results really say, and what you have "
+               "been assuming without a look. Then make the one call that follows from that.")
 NAMED_LINES = ("GGFAT looked up the lines your findings name. This is what really stands there (`>` is the named line). Go through them one by "
                "one: does this code do what your finding says, and can it really happen, or does a check before it stop it? Take out a "
                "finding the code does not show, and correct a line that is wrong, in the report file too if you wrote one. Then reply DONE: "

@@ -91,7 +91,7 @@ def main() -> None:
     ap.add_argument("--runs", type=int, default=1, help="times each task is done: one run says little about a model")
     ap.add_argument("--minutes", type=int, default=TASK_LIMIT_MINUTES, help="when a task is stopped; a slow computer needs more")
     ap.add_argument("--steady", default="", help="one thinking effort for every step, as the model's template calls it, to compare "
-                    "with switching: the 35B then does not read all again after a step with thinking")
+                    "with switching: the 35B then does not read all again after a step with thinking. off: it reasons in its replies")
     a = ap.parse_args()
     if a.steady:
         MODELS[a.model]["steady_effort"] = a.steady

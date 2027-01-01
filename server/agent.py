@@ -30,8 +30,8 @@ from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_b
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE,
-                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
-                     SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
+                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
+                     SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
 import jobstore
 from safety import FROM_THE_WEB, MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
@@ -518,6 +518,9 @@ class Agent:
                 if active != job["model"]:
                     self.emit(job, "escalate", to=active, phase=job["phase"])
                 ctx = model_ctx(MODELS.get(active, {}))
+                aloud = job["phase"] and MODELS.get(active, {}).get("steady_effort") == "off"
+                if aloud:                   # thinking would change the first line of its prompt, and it would read everything again
+                    msgs.append({"role": "user", "content": THINK_ALOUD})
                 reply, native, sent, same_again = "", [], "", False
                 # the token count in fit() is an estimate; the server counts exactly. If it refuses the request as too
                 # long, budget against what it counted and ask again, instead of ending the job
@@ -527,7 +530,7 @@ class Agent:
                         msgs[:] = [m for m in msgs if not _is_pin(m)] + [{"role": "user", "content": self._pin(job)}]
                     try:
                         # the hard moments (stuck, reviewing, tests failing again) get reasoning; plain steps stay fast
-                        hard = bool(job["phase"]) and THINK.get(job["phase"], THINK_ELSE)
+                        hard = bool(job["phase"]) and not aloud and THINK.get(job["phase"], THINK_ELSE)
                         for kind, piece in BACKEND.stream(active, msgs if active == job["model"] else [msgs[0], *msgs[keep - 1:]], max_tokens=8192 if hard else max(4096, min(8192, ctx // 8)), temperature=0.2,
                                                           stop_flag=job["stop"], tools=tools, think=hard,
                                                           purpose="agent"):
@@ -786,6 +789,8 @@ class Agent:
                 if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):
                     told_pytest = True
                     msgs.append({"role": "user", "content": NO_PYTEST})
+                if name == "run" and (report := review_check.report_due(job, Path(job["root"]))):
+                    msgs.append({"role": "user", "content": REPORT_DUE.format(n=sum(t["tool"] == "run" for t in job["trace"]), file=report)})
                 if name == "search":
                     empty = empty + 1 if result.endswith("(no matches)") else 0
                     if empty >= EMPTY_SEARCHES:

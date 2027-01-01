@@ -10,6 +10,8 @@ import code_index
 MOST_FILES = 30
 MOST_PLACES = 12
 AROUND = 2                       # lines shown above and below a named line
+RUNS_BEFORE_REPORT = 6
+_REPORT = re.compile(r"(?i:\b(?:write|create|save|put|in|into|to))\s+(?:an?\s+|the\s+)?[`\"']?([\w./-]+\.(?:md|txt))\b")
 ROUNDS = 3                       # times the model is sent back for files it has not read
 _ASKED = re.compile(r"\b(?:review|audit)\b(?![- ](?:app|tool|site|page|system|form|board|service)\b)", re.I)
 _OF_A_CHANGE = re.compile(r"\b(?:diff|commits?|pull request|PR|merge request|staged|branch)\b")
@@ -83,6 +85,23 @@ def quoted(root: Path, found: list[tuple[str, int]]) -> str:
         near = range(max(1, line - AROUND), min(len(lines), line + AROUND) + 1)
         out.append("\n".join([f"{file}:{line}:", *(f"{'>' if n == line else ' '}{n:5d}  {lines[n - 1][:200]}" for n in near)]))
     return "\n\n".join(out)
+
+
+def report_due(job: dict, root: Path) -> str:
+    """The name of the report once the model has tested RUNS_BEFORE_REPORT times without writing one, "" before that. On 1 January
+    the 35B had proven its findings after half an hour and went on polishing the script that proved them."""
+    if not asked(job["task"]):
+        return ""
+    named = _REPORT.search(job["task"])
+    if named and (root / named[1]).is_file():
+        return ""
+    wrote = [str(t["args"].get("path", "")) for t in job["trace"] if t.get("tool") in ("write_file", "edit_file")]
+    if not named and any(name.lower().endswith(".md") for name in wrote):
+        return ""
+    runs = sum(t.get("tool") == "run" for t in job["trace"])
+    if runs == 0 or runs % RUNS_BEFORE_REPORT:
+        return ""
+    return named[1] if named else "REVIEW.md"
 
 
 def reports(job: dict, root: Path, reply: str) -> str:

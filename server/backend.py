@@ -302,7 +302,7 @@ class Backend:
         # the 35B's template names the effort in its first line: one effort for every step of a job keeps what it has read
         steady = MODELS[key].get("steady_effort") if purpose == "agent" else None
         if not think:
-            if steady:
+            if steady and steady != "off":
                 req_body["chat_template_kwargs"] = {"reasoning_effort": steady}
                 req_body["reasoning_budget_tokens"] = 0
             elif MODELS[key]["kind"] == "lamq":
@@ -325,7 +325,7 @@ class Backend:
         self.last_net, self.cut, self.full = None, False, False
         written, timings, whole = 0, {}, False           # whole: the model said that it was done
         calls: dict[int, dict] = {}
-        opening = "" if steady or MODELS[key].get("always_thinks") else None      # the first words, held back while they may be empty think tags
+        opening = "" if steady not in (None, "off") or MODELS[key].get("always_thinks") else None      # the first words, held back while they may be empty think tags
         try:
             resp = open_local(req, timeout=1800, **({} if stop_flag is None else {"stop": stop_flag}))
         except urllib.error.HTTPError as e:

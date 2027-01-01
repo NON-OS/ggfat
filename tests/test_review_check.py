@@ -78,6 +78,14 @@ class InAJob(ScriptedAgent):
         self.assertEqual(self.told(job), ["lines"])
         self.assertIn("a.py:40: the file ends at line 1", seen[3][-1]["content"])
 
+    def test_it_is_told_to_write_the_report_after_enough_tests(self):
+        write(self.dir, {"a.py": "x = 1\n"})
+        runs = [("run", {"command": f"echo {n}"}) for n in range(review_check.RUNS_BEFORE_REPORT)]
+        _, seen = self.drive([("read_file", {"path": "a.py"}), *runs, ("write_file", {"path": "REVIEW.md", "content": "a.py:1 is wrong\n"}), *runs, "DONE: ok"],
+                             task="Review this code. Write REVIEW.md with your findings.")
+        told = [m["content"] for m in seen[-1] if m["role"] == "user" and "REVIEW.md is not there yet" in m["content"]]
+        self.assertEqual(len(told), 1)
+
     def test_other_tasks_are_left_alone(self):
         write(self.dir, CODE)
         job, _ = self.drive(["DONE: fine"])
