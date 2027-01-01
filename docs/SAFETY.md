@@ -34,7 +34,8 @@ flowchart TB
 - no network. All outbound connections are denied, including DNS lookups and connections to other services on your own Mac. A task started with `net: "tor"` gets exactly one exception, the local Tor port `127.0.0.1:9050`, and its commands see `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` set to that port with the job's own Tor username. There is no setting that allows direct internet access.
 
 - no starting of other apps: `open`, Apple events and launch jobs are denied, because another app would run outside the fence
-- the project's own `.git/hooks` and `.git/config` cannot be written, because git runs what they name later, when you use it. On macOS this also covers a repository the agent makes itself; on Linux only one that was there before the command
+- git starts programs that a repository's settings and hooks name, also when you only ask for its status. Commands cannot write the settings and hooks of your project's own repository. After every tool that writes, GGFAT looks at each repository in the work folder, under any name, and at the files in the project that your git settings name as a hook folder, an included file or a program. What could start a program is moved aside with `.taken-back-` in its name, and the old file is put back. If this check cannot finish, the task stops and names the files to look at
+- not covered by that check: the time while a command is still running, in a repository that the command itself makes; scripts that your own hooks or settings call further on, like a Makefile; and on a Mac a program that leaves its process group and writes after the check. Read the changes before you commit
 
 When a command ends, everything it started in its process group is ended too. The undo history is kept by git inside the same sandbox, with your own git settings switched off.
 
