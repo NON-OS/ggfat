@@ -93,6 +93,12 @@ echo "every expert, one pass   $ms ms"
         self.assertEqual(text.count("not measured"), 5)
         self.assertEqual(len(kept["rows"][speed.NOW]), 2 * len(speed.PROMPTS))
 
+    def test_runs_repeats_every_setup_that_often_in_turn(self):
+        runs = []
+        kept, _ = self.measured(lambda *a, **k: runs.append("helper.gguf" in a[1]) or self.rows(every=20.0), asked=("qwen38fn", "--quick", "--runs", "3"))
+        self.assertEqual(runs, [False, True, True, False, False, True])
+        self.assertEqual([len(rows) for rows in kept["rows"].values()], [3 * len(speed.PROMPTS)] * 2)
+
     def test_quick_ends_with_the_present_setup_again(self):
         for asked, other in ((("--engine", "--quick"), "early 8"), (("qwen38fn", "--quick"), "helper, 60% sure")):
             runs = []

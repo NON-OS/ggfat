@@ -220,6 +220,11 @@ def fastest(results: dict[str, list[dict]]) -> str:
     return best
 
 
+def in_turn(ways: list[str], runs: int) -> list[str]:
+    """Every setup `runs` times, each round in the other direction, so that a chip that gets hotter does not favour one of them."""
+    return [way for n in range(runs) for way in (ways if n % 2 == 0 else reversed(ways))]
+
+
 def slow_start(rows: list[dict]) -> bool:
     """Whether the first round of a setup was clearly slower than its second. Seen twice on one Mac, cause not known."""
     first, second = rows[:len(PROMPTS)], rows[len(PROMPTS):]
@@ -600,6 +605,7 @@ def main() -> None:
     parser.add_argument("models", nargs="*", help="qwen38fn, qwen4u (default: both, if installed)")
     parser.add_argument("--helper", type=Path, help="the helper model to use, when only one model is tested")
     parser.add_argument("--tokens", type=int, default=300)
+    parser.add_argument("--runs", type=int, choices=range(1, 11), metavar="1..10", help="how often each setup runs, in turn")
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--engine", action="store_true")
     parser.add_argument("--gpu", action="store_true")
@@ -698,7 +704,7 @@ def main() -> None:
             switches = {way: s for way, s in switches.items() if way in ways}
         results, whys = {way: [] for way in ways}, {}
         everything[key] = {"helper": str(helper), "commands": ways, "rows": results, "time": whys, **({"switches": switches} if args.engine else {"env": switches} if args.record else {})}
-        order = [*ways, NOW] if args.quick or args.record else [*ways, *reversed(ways)]
+        order = in_turn(list(ways), args.runs) if args.runs else [*ways, NOW] if args.quick or args.record else [*ways, *reversed(ways)]
         for n, way in enumerate(order, 1):
             try:
                 if args.record and n > 1:
