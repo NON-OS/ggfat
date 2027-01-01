@@ -182,8 +182,9 @@ The rules that keep the agent safe, and some rules of the engine, are written do
 | Agent commands can reach nothing on the network, or only the local Tor port | `off_empty`, `tor_singleton`, `non_loopback_never_allowed` |
 | At temperature 0, guessing tokens ahead gives the answer of writing one token at a time, **if** computing several tokens together picks the same token at each place as computing them one by one. Rounding on a GPU can break that, and nothing here shows that it does not | `guessing_keeps_the_answer`, `answer_can_change_without_the_assumption` |
 | The table of experts in memory is right: no expert of the running pass loses its slot, and the two passes of split-phase together use every picked expert exactly once | `fill_good`, `picks_are_there`, `split_is_exactly_once` |
+| Reading a part of the model file in pieces leaves no gap, writes no byte twice and stays inside the file | `no_gap`, `no_overlap`, `inside_the_file` |
 
-A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,307 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. `tests/test_formal_guess.py`, `test_formal_cache.py` and `test_formal_split.py` do the same for the engine, with its own C++ compiled from the source. CI runs them on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
+A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,307 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. `tests/test_formal_guess.py`, `test_formal_cache.py`, `test_formal_split.py` and `test_formal_reads.py` do the same for the engine, with its own C++ compiled from the source. CI runs them on every push, the last one on Linux only, because a Mac reads the file in another way. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
 
 ```bash
 cd formal && lake build && lake exe check
