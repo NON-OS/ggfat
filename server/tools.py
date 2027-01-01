@@ -19,6 +19,7 @@ from context import TRIM_MARK
 import codemap
 import edits
 import git_guard
+import group_signal
 import last_will
 import project_files
 import repo_fetch
@@ -134,8 +135,7 @@ def run_group(command: list[str], folder: Path, env: dict, timeout: float) -> tu
                 except subprocess.TimeoutExpired:
                     code, why = 124, f"timed out after {timeout:g} s and was ended"
         finally:
-            with contextlib.suppress(ProcessLookupError, PermissionError):    # the group is gone, or only its dead are left
-                os.killpg(p.pid, signal.SIGKILL)
+            group_signal.send(p.pid, signal.SIGKILL)
             if watcher:
                 last_will.over(watcher)
     shown, errors = (bytes(b[-KEEP_OUTPUT:]).decode("utf-8", "replace") for b in kept.values())

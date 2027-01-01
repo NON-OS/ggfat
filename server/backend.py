@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import group_signal
 import orphan
 import parking
 import reasons
@@ -172,11 +173,11 @@ class Backend:
         GOVERNOR.stop()
         if self.proc and self.proc.poll() is None:
             self.unloaded = [*self.unloaded[-3:], self.proc]        # an answer that ends now did not fail
-            os.killpg(self.proc.pid, signal.SIGTERM)
+            group_signal.send(self.proc.pid, signal.SIGTERM)
             try:
                 self.proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
-                os.killpg(self.proc.pid, signal.SIGKILL)
+                group_signal.send(self.proc.pid, signal.SIGKILL)
         self.proc, self.model, self.state, self.holds_agent = None, None, "idle", False
 
     def ensure(self, key: str, timeout: float = 600) -> None:

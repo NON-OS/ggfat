@@ -7,12 +7,12 @@ while the machine is under the limit, so an idle model still answers at once.
 With the limit set to COOL there is no number to choose: the part follows the heat that macOS itself reports."""
 from __future__ import annotations
 
-import os
 import signal
 import subprocess
 import threading
 from collections.abc import Callable
 
+import group_signal
 import power
 from config import HOME, log
 
@@ -108,22 +108,22 @@ class Governor:
 
     def _pace(self, process: subprocess.Popen, end: threading.Event) -> None:
         since_read = 0.0
-        try:
-            while not end.wait(self.period * self.share):
-                if process.poll() is not None:       # ended: its number may belong to another program soon
-                    return
-                if self.share < 1.0:
-                    os.killpg(process.pid, signal.SIGSTOP)
-                    try:
+        while not end.wait(self.period * self.share):
+            if process.poll() is not None:       # ended: its number may belong to another program soon
+                return
+            if self.share < 1.0:
+                try:
+                    if heard := group_signal.send(process.pid, signal.SIGSTOP):
                         end.wait(self.period * (1 - self.share))
-                    finally:
-                        os.killpg(process.pid, signal.SIGCONT)
-                since_read += self.period
-                if since_read >= self.read_every:
-                    since_read = 0.0
-                    self.share = self._next()
-        except ProcessLookupError:                   # the model has ended: nothing left to pace
-            self.share = 1.0
+                finally:
+                    group_signal.send(process.pid, signal.SIGCONT)
+                if not heard:                    # it ended just now: nothing left to pace
+                    self.share = 1.0
+                    return
+            since_read += self.period
+            if since_read >= self.read_every:
+                since_read = 0.0
+                self.share = self._next()
 
 
 GOVERNOR = Governor()

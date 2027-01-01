@@ -12,7 +12,6 @@ web tool and the Tor check, and both go through Tor when Tor is on.
 
 from __future__ import annotations
 
-import contextlib
 import os
 import threading
 import time
@@ -42,6 +41,7 @@ import agent         # the agent loop
 import v1            # the OpenAI-compatible /v1 door
 import temporary     # folders a killed GGFAT left
 import orphan        # a model process whose GGFAT is gone
+import group_signal  # signals for a model that may have just ended
 import chat_routes   # /api/chat and /api/council
 import http_api      # the request handler
 from backend import BACKEND
@@ -136,9 +136,7 @@ def main() -> None:
         # and a model may be loading under that lock.
         proc = BACKEND.proc
         if proc and proc.poll() is None:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGTERM)
-                os.killpg(proc.pid, signal.SIGCONT)     # paused to keep the Mac cool, it would never see the first one
+            group_signal.send(proc.pid, signal.SIGTERM, signal.SIGCONT)     # paused to keep the Mac cool, it would never see the first one
         os._exit(0)
 
     signal.signal(signal.SIGTERM, shutdown)

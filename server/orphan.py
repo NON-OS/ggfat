@@ -2,7 +2,6 @@
 kept its gigabytes and its port, and every later question was told to close a program that the user never started."""
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import signal
@@ -12,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+import group_signal
 import safe_write
 from config import HOME, log
 
@@ -80,13 +80,11 @@ def end() -> bool:
         except (OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError):
             return False
         log(f"ending the model process {engine[0]}: the GGFAT that started it is gone")
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(engine[0], signal.SIGTERM)
-            os.killpg(engine[0], signal.SIGCONT)        # one that was paused to keep the computer cool never sees the first
-            until = time.monotonic() + PATIENCE
-            while _lives(engine):
-                if time.monotonic() > until:
-                    os.killpg(engine[0], signal.SIGKILL)
-                    break
-                time.sleep(0.1)
+        group_signal.send(engine[0], signal.SIGTERM, signal.SIGCONT)      # one that was paused to keep the computer cool never sees the first
+        until = time.monotonic() + PATIENCE
+        while _lives(engine):
+            if time.monotonic() > until:
+                group_signal.send(engine[0], signal.SIGKILL)
+                break
+            time.sleep(0.1)
         return True
