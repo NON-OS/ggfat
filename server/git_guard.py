@@ -65,9 +65,10 @@ def _changed(look: Look, before: Look) -> list[Path]:
 def after_a_kill(work: Path, look: Look | None = None) -> str:
     """What to tell the user when GGFAT ended in the middle of a command, so that nothing was checked, else "". What changed
     since may be their own work by now, so it is named and not touched."""
-    if (marks := git_turns.never_ended(work)) is None or not work.is_dir():
+    if (kept := git_turns.never_ended(work)) is None or not work.is_dir():
         return ""
-    look = look or Look(work)
+    clear_stand_ins(work)
+    marks, look = kept["marks"], look or Look(work)
     now = git_turns.marks(look)
     found = [str(file) for file in look.files if marks.get(key := ascii(str(file))) != now[key] and not _allowed(look, file, set())]
     return KILLED.format(what=_readable(found + look.unchecked)) if found or look.unchecked else ""
@@ -79,14 +80,31 @@ def _stand_ins(work: Path) -> list[Path]:
     if not sys.platform.startswith("linux") or git.is_symlink() or not git.is_dir():
         return made
     for name in GIT_PROGRAMS:
-        path, text = git / name, OWN_FOLDER if name == "commondir" else b""
+        path = git / name
         with contextlib.suppress(OSError):
-            if name != "config" and path.is_file() and path.read_bytes() == text:
-                made.append(path)                # left by a GGFAT that was killed
-            elif not os.path.lexists(path):
-                path.mkdir() if name == "hooks" else path.write_bytes(text)
+            if not os.path.lexists(path):
+                path.mkdir() if name == "hooks" else path.write_bytes(_stand_in(name))
                 made.append(path)
     return made
+
+
+def _stand_in(name: str) -> bytes:
+    return OWN_FOLDER if name == "commondir" else b""
+
+
+def _clear(made: list[Path]) -> None:
+    for path in made:
+        with contextlib.suppress(OSError):
+            if path.is_dir():
+                path.rmdir()
+            elif path.read_bytes() == _stand_in(path.name):
+                path.unlink()
+
+
+def clear_stand_ins(work: Path) -> None:
+    """Removes the stand-ins of a GGFAT that was killed."""
+    if kept := git_turns.never_ended(work):
+        _clear([work / ".git" / name for name in kept["made"] if name in GIT_PROGRAMS])
 
 
 def _take_back(work: Path, before: Look, undone: list[str]) -> None:
@@ -113,6 +131,7 @@ def guarded(work: Path, command: bool = True) -> Iterator[list[str]]:
     """Runs a tool's block. The list then holds the files that were put back or moved aside."""
     undone: list[str] = []
     with git_turns.turn(work):
+        clear_stand_ins(work)
         yield from _checked(work, _stand_ins(work) if command else [], undone)
 
 
@@ -123,12 +142,10 @@ def _checked(work: Path, made: list[Path], undone: list[str]) -> Iterator[list[s
             before.files.pop(path, None)
         if told_once := after_a_kill(work, before):
             raise NotChecked(told_once)          # the next task starts from what is there then
-        git_turns.begin(before)
+        git_turns.begin(before, made)
         yield undone
     finally:
-        for path in made:
-            with contextlib.suppress(OSError):
-                path.rmdir() if path.is_dir() else path.unlink()
+        _clear(made)
         try:
             _take_back(work, before, undone)
             if undone:

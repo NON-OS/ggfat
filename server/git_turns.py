@@ -47,21 +47,23 @@ def marks(look: Look) -> dict[str, str]:
     return {ascii(str(file)): hashlib.sha256(repr(look.sign(file)).encode()).hexdigest() for file in look.files}
 
 
-def begin(look: Look) -> None:
+def begin(look: Look, made: list[Path]) -> None:
+    """`made`: files GGFAT itself has put in the project's .git for the time of the command."""
     DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-    safe_write.write(_record(look.work), json.dumps(marks(look)))
+    safe_write.write(_record(look.work), json.dumps({"marks": marks(look), "made": [path.name for path in made]}))
 
 
 def end(work: Path) -> None:
     _record(work).unlink(missing_ok=True)
 
 
-def never_ended(work: Path) -> dict[str, str] | None:
-    """The marks from before a command whose check never came. None when every check ended."""
+def never_ended(work: Path) -> dict | None:
+    """What was written down before a command whose check never came. None when every check ended."""
     try:
         found = json.loads(_record(work).read_text())
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
-        return {}                               # nothing in it can be trusted, so every file counts as new
-    return found if isinstance(found, dict) else {}
+        found = None                            # nothing in it can be trusted, so every file counts as new
+    sound = isinstance(found, dict) and isinstance(found.get("marks"), dict) and isinstance(found.get("made"), list)
+    return found if sound else {"marks": {}, "made": []}

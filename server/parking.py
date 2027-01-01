@@ -54,8 +54,9 @@ def restore(port: int, key: str) -> None:
         file.unlink(missing_ok=True)
 
 
-def clear() -> None:
-    """Deletes every saved conversation. OSError when a file cannot be deleted."""
-    if FOLDER.is_dir():
-        for file in FOLDER.iterdir():
-            file.unlink(missing_ok=True)
+def clear(before: float = float("inf")) -> int:
+    """Deletes every saved conversation, or those from before a moment, and returns how many. OSError when a file cannot be deleted."""
+    old = [file for file in FOLDER.iterdir() if file.lstat().st_mtime < before] if FOLDER.is_dir() else []
+    for file in old:
+        file.unlink(missing_ok=True)
+    return len(old)

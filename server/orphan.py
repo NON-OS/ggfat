@@ -37,10 +37,34 @@ def _lives(who: list) -> bool:
     return bool(who[1]) and _birth(int(who[0])) == who[1]
 
 
+def me() -> list:
+    """This GGFAT, so that a later one can tell whether it is still there."""
+    return [os.getpid(), _birth(os.getpid())]
+
+
+def lives(who: object) -> bool:
+    """Whether the process written down with me() is there. One that nobody can say anything about counts as there."""
+    try:
+        return _lives(who)
+    except (TypeError, ValueError, IndexError, subprocess.SubprocessError):
+        return True
+
+
+def another() -> bool:
+    """Whether the GGFAT that started a model last is a different one and still there."""
+    try:
+        ggfat = json.loads(FILE.read_text())["ggfat"]
+        return ggfat[0] != os.getpid() and lives(ggfat)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return True
+
+
 def note(engine: int) -> None:
     """Remembers the model process that this GGFAT has just started, in a process group of its own."""
     try:
-        safe_write.write(FILE, json.dumps({"engine": [engine, _birth(engine)], "ggfat": [os.getpid(), _birth(os.getpid())]}))
+        safe_write.write(FILE, json.dumps({"engine": [engine, _birth(engine)], "ggfat": me()}))
     except (OSError, subprocess.SubprocessError) as e:
         log(f"the model process could not be written down: {type(e).__name__}")
 

@@ -9,13 +9,13 @@ import queue
 import re
 import shutil
 import tarfile
-import tempfile
 import threading
 import time
 import zlib
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
+import temporary
 from config import log
 
 MAX_DOWNLOAD = 60_000_000
@@ -84,7 +84,7 @@ def unpack(raw: bytes, base: Path, name: str, refuse: Callable[[str, str], str |
     if not _is_whole(raw):
         raise ValueError("the download broke off. Try once more")
     target = base / name
-    staging = Path(tempfile.mkdtemp(prefix=".get-", dir=base))
+    staging = temporary.make(".get-", base)
     files = size = left_out = 0
     try:
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r|gz") as tar:
@@ -116,7 +116,7 @@ def unpack(raw: bytes, base: Path, name: str, refuse: Callable[[str, str], str |
     except (tarfile.TarError, EOFError) as e:
         raise ValueError(f"the download is damaged: {e}") from None
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        temporary.drop(staging)
     return files, size, left_out
 
 

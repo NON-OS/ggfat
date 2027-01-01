@@ -7,9 +7,8 @@ import binascii
 import shutil
 import subprocess
 import sys
-import tempfile
-from pathlib import Path
 
+import temporary
 from config import SANDBOX
 from sandbox import jailed
 from tools import run_env
@@ -32,8 +31,7 @@ def pdf_text(data: str) -> str:
     if not raw.startswith(b"%PDF"):
         raise ValueError("That is not a PDF.")
     SANDBOX.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="pdf-", dir=SANDBOX) as tmp:
-        folder = Path(tmp).resolve()
+    with temporary.lent("pdf-", SANDBOX) as folder:
         (folder / "in.pdf").write_bytes(raw)
         try:
             r = subprocess.run(jailed([program, "-layout", "-enc", "UTF-8", str(folder / "in.pdf"), "-"], "off", folder), cwd=folder,

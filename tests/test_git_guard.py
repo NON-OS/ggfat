@@ -4,7 +4,6 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import throwaway  # noqa: F401  first: it points the server at throwaway folders
@@ -137,13 +136,18 @@ class GitGuard(GitProject):
                 self.assertRegex(path, pattern)
         self.assertNotRegex("/x/.git/objects/ab/cdef", pattern)
 
-    def test_a_stand_in_left_by_a_killed_run_is_removed(self):
+    @unittest.skipUnless(sys.platform.startswith("linux"), "only the Linux jail needs them")
+    def test_a_stand_in_left_by_a_killed_run_is_removed_and_a_file_of_the_user_is_not(self):
         self.repository()
-        with mock.patch.object(git_guard.sys, "platform", "linux"):
-            git_guard._stand_ins(self.dir)
-            self.assertTrue((self.dir / ".git/commondir").exists())
-            self.run_command("true")
-        self.assertFalse((self.dir / ".git/commondir").exists())
+        git = self.dir / ".git"
+        shutil.rmtree(git / "hooks")
+        was = sorted(p.name for p in git.iterdir())
+        made = git_guard._stand_ins(self.dir)
+        git_guard.git_turns.begin(git_guard.Look(self.dir), made)
+        self.assertEqual({"commondir", "config.worktree", "hooks"}, {p.name for p in made})
+        (git / "config.worktree").write_text("[core]\n\teol = lf\n")
+        git_guard.clear_stand_ins(self.dir)
+        self.assertEqual(sorted(p.name for p in git.iterdir()), sorted([*was, "config.worktree"]))
 
 
 if __name__ == "__main__":

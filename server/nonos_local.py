@@ -39,6 +39,7 @@ import context       # fitting a long agent job into the context
 import checkpoints   # undo: a private git history of each work folder
 import agent         # the agent loop
 import v1            # the OpenAI-compatible /v1 door
+import temporary     # folders a killed GGFAT left
 import orphan        # a model process whose GGFAT is gone
 import chat_routes   # /api/chat and /api/council
 import http_api      # the request handler
@@ -91,6 +92,15 @@ def battery_watch() -> None:
             log(f"battery watch: {e}")
 
 
+def after_a_kill() -> None:
+    """Ends the model of a killed GGFAT, which holds the memory, and then deletes what that one left on the disk."""
+    orphan.end()
+    try:
+        temporary.clear()
+    except OSError as e:
+        log(f"what an earlier GGFAT left could not be deleted: {e.strerror}")
+
+
 def main() -> None:
     SANDBOX.mkdir(parents=True, exist_ok=True)
     for private in ("dashboard.log", "backend.log", "checkpoints", "receipts"):
@@ -98,8 +108,8 @@ def main() -> None:
             os.chmod(HOME / private, 0o700 if (HOME / private).is_dir() else 0o600)
     signing.seal_old_receipts()
     threading.Thread(target=battery_watch, daemon=True).start()
-    threading.Thread(target=orphan.end, daemon=True).start()        # a model left by a killed GGFAT holds the memory
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    threading.Thread(target=after_a_kill, daemon=True).start()
     srv.daemon_threads = True
     log(f"GGFAT on http://{HOST}:{PORT}  (models in {HOME}, sandbox {SANDBOX})")
     if FINGERPRINTS:
