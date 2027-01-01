@@ -52,7 +52,7 @@ class Erase(ProjectFolder):
               mock.patch.object(nonos_local, "FINGERPRINTS", None), mock.patch.object(nonos_local, "log"),
               mock.patch.object(nonos_local.signing, "seal_old_receipts"), mock.patch.object(nonos_local.threading, "Thread"),
               mock.patch.object(nonos_local.signal, "signal"),
-              mock.patch.object(nonos_local, "ThreadingHTTPServer") as server):
+              mock.patch.object(nonos_local, "Server") as server):
             server.return_value.serve_forever.side_effect = KeyboardInterrupt
             with self.assertRaises(KeyboardInterrupt):
                 nonos_local.main()
