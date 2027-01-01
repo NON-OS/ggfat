@@ -59,6 +59,10 @@ def places(report: str) -> list[tuple[str, int]]:
     return list(dict.fromkeys((name.removeprefix("./"), int(line)) for name, line in _PLACE.findall(report)))
 
 
+def file_of(root: Path, name: str) -> str:
+    return _file(root, name, [p.relative_to(root).as_posix() for p in code_index._source_paths(root)])
+
+
 def _file(root: Path, name: str, known: list[str]) -> str:
     """The project's file a report means. It may name only the end of the path, when one file fits."""
     fits = [k for k in known if k == name or k.endswith("/" + name)]

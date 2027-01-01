@@ -402,6 +402,8 @@ function watch(id, t0, folder, live = true, follow = true) {
       case "review":
         addCard("changes", x.why === "files" ? `<div class="lbl">${x.count} files not read yet</div>it wanted to hand over, so GGFAT sent it back to them<pre>${esc(x.text)}</pre>`
           : x.why === "lines" ? `<div class="lbl">Checking its findings</div>GGFAT showed it the real code on every line it named`
+          : x.why === "second" ? `<div class="lbl">Second look at ${x.count} findings</div>a fresh reader with only the code and the findings says which ones do not stand`
+          : x.why === "doubted" ? `<div class="lbl">${x.count} findings doubted</div>${x.count ? `it decides which of these to take out<pre>${esc(x.text)}</pre>` : "the second reader would keep them all"}`
           : `<div class="lbl">Self-review</div>rereading everything it wrote against a senior engineer's checklist, then fixing and testing again`);
         action = "reviewing";
         break;

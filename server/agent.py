@@ -24,6 +24,7 @@ import power
 import project_memory
 import repo_fetch
 import review_check
+import second_look
 import skills
 from backend import BACKEND, ContextOverflow, ModelDied
 from checkpoints import Checkpoints
@@ -31,7 +32,7 @@ from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_b
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE,
-                     NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
+                     NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, SAY_AGAIN, SECOND_LOOK, WRITE_AGAIN, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
 import build_cache
@@ -356,7 +357,7 @@ class Agent:
         except (OSError, ValueError):
             return {}
 
-    def _review_gaps(self, job: dict, reply: str) -> str:
+    def _review_gaps(self, job: dict, reply: str, msgs: list) -> str:
         """For a task that asks for a review: what it has not read, then what stands on the lines it names. "" when it may end."""
         if not review_check.asked(job["task"]):
             return ""
@@ -370,7 +371,7 @@ class Agent:
             self.emit(job, "review", why="files", text=rows, count=len(left))
             return NOT_READ.format(files=fence("review", "", rows) + (f"\n... and {more} more files" if more > 0 else ""))
         if job.get("lines_checked"):
-            return ""
+            return "" if job.get("looked_again") else self._second_look(job, root, reply, msgs)
         job["lines_checked"] = True
         job["reviewed"] = job.get("reviewed") or review_check.only_wrote_reports(job)     # the other review is for code it wrote
         rows = review_check.quoted(root, review_check.places(review_check.reports(job, root, reply)))
@@ -378,6 +379,36 @@ class Agent:
             return ""
         self.emit(job, "review", why="lines")
         return NAMED_LINES + fence("review", "", redact(rows)[0])
+
+    def _second_look(self, job: dict, root: Path, reply: str, msgs: list) -> str:
+        """What a fresh reader would take out of the report. It only advises: the model that did the work decides."""
+        job["looked_again"] = True
+        in_files = review_check.reports(job, root, "").strip()
+        ask, rows = second_look.question(job["task"], root, in_files or reply)
+        if not ask:
+            return ""
+        self.emit(job, "review", why="second", count=len(rows))
+        try:
+            answer = self._aside(job, ask, 60 * len(rows) + 200, msgs)
+        except (RuntimeError, OSError) as e:          # advice only: the review ends without it
+            log(f"no second look at the findings: {e}")
+            return ""
+        out = redact(second_look.doubted(answer, rows))[0]
+        self.emit(job, "review", why="doubted", text=out, count=out.count(second_look.REASON))
+        return SECOND_LOOK.format(end=WRITE_AGAIN if in_files else SAY_AGAIN) + fence("review", "", out) if out else ""
+
+    def _aside(self, job: dict, ask: list, answer: int, msgs: list) -> str:
+        """A question next to the job's own conversation. The engine holds both, unless they are too long for it: then it would
+        throw the long one out and read it again, so that one waits on the disk."""
+        spec = MODELS.get(job["model"], {})
+        tight = spec.get("kind") == "llama" and len(json.dumps([msgs, ask])) // 3 + answer > model_ctx(spec)
+        if tight:
+            parking.save(BACKEND_PORT, job["model"])
+        try:
+            return BACKEND.complete(job["model"], ask, max_tokens=answer, temperature=0.2, stop_flag=job["stop"], think=False)
+        finally:
+            if tight:
+                parking.restore(BACKEND_PORT, job["model"])
 
     def _next_step(self, job: dict) -> str:
         """The first step of the plan that is not ticked, in words for the model. One that never ticks is told what it has made:
@@ -492,7 +523,8 @@ class Agent:
                     break
                 if idle >= STALL:
                     idle = 0
-                    told = (self._tests_failed(job, step, cps, result_cap(model_ctx(MODELS.get(job["model"], {}))) // 2, step < cap)
+                    told = ((self._review_gaps(job, "", msgs) or      # its report is written: what it skips by never ending is done here
+                             self._tests_failed(job, step, cps, result_cap(model_ctx(MODELS.get(job["model"], {}))) // 2, step < cap))
                             if wrote_files(job) else "")
                     if not told and stalled:
                         if not wrote_files(job):
@@ -601,7 +633,7 @@ class Agent:
                 if not calls:
                     wrote = wrote_files(job)
                     tested = wrote or job.get("milestone") or self._ran_changes(job, cps, start_commit)
-                    if "DONE:" in reply and step <= max_steps - 4 and (told := self._review_gaps(job, reply)):
+                    if "DONE:" in reply and step <= max_steps - 4 and (told := self._review_gaps(job, reply, msgs)):
                         job["phase"] = "review"
                         msgs.append({"role": "user", "content": told})
                         continue

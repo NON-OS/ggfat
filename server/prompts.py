@@ -187,6 +187,11 @@ NAMED_LINES = ("GGFAT looked up the lines your findings name. This is what reall
                "one: does this code do what your finding says, and can it really happen, or does a check before it stop it? Take out a "
                "finding the code does not show, and correct a line that is wrong, in the report file too if you wrote one. Then reply DONE: "
                "with the whole report, worst first, each with its file:line.\n\n")
+SECOND_LOOK = ("GGFAT gave the code and your findings to a second reader, who has not seen your work. This reader would take out the ones "
+               "below. Go through them: unless a run of yours showed that one does the harm the task asks about, take it out. {end}\n\n")
+WRITE_AGAIN = ("Then write the report file again, whole, in one write_file, with the findings that stay, worst first, in the same form as "
+               "now. After that reply DONE: with how many stay.")
+SAY_AGAIN = "Then reply DONE: with the whole report again, with the findings that stay, worst first."
 PLAN_HELD = ("Your plan is saved and stays in view. You sent it {n} times without changing a file, so the plan tool is off "
              "until you do. Do the first open step now: write the file with write_file or edit_file, one file at a time, "
              "or run what has to be run. If every step is done, reply DONE: with the report: the plan needs no more ticks.")
