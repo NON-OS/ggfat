@@ -19,6 +19,7 @@ from context import TRIM_MARK
 import codemap
 import edits
 import git_guard
+import last_will
 import project_files
 import repo_fetch
 from search import SKIP_DIRS, search
@@ -97,13 +98,14 @@ def run_group(command: list[str], folder: Path, env: dict, timeout: float) -> tu
     """Exit code, output and errors of a command, each cut to its last KEEP_OUTPUT bytes. Nothing it started stays behind.
     One that runs too long, prints without end or is stopped by the user is ended, and what it printed is still returned."""
     stop = _job_local("stop", None)
-    code, why, printed, end, ended = None, "", 0, time.monotonic() + timeout, 0.0
+    code, why, printed, end, ended, watcher = None, "", 0, time.monotonic() + timeout, 0.0, None
     with subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, start_new_session=True) as p, selectors.DefaultSelector() as ready:
         kept = {p.stdout: bytearray(), p.stderr: bytearray()}
         for pipe in kept:
             ready.register(pipe, selectors.EVENT_READ)
         try:
+            watcher = last_will.watch(p.pid) if last_will.NEEDED else None
             while ready.get_map():
                 for key, _ in ready.select(0.2):
                     piece = os.read(key.fd, 65536)
@@ -134,6 +136,8 @@ def run_group(command: list[str], folder: Path, env: dict, timeout: float) -> tu
         finally:
             with contextlib.suppress(ProcessLookupError, PermissionError):    # the group is gone, or only its dead are left
                 os.killpg(p.pid, signal.SIGKILL)
+            if watcher:
+                last_will.over(watcher)
     shown, errors = (bytes(b[-KEEP_OUTPUT:]).decode("utf-8", "replace") for b in kept.values())
     return (p.returncode if code is None else code), shown, errors + (f"\n[{why}]" if why else "")
 
