@@ -22,7 +22,7 @@
 
 Measuring changes no settings and downloads nothing. It unloads the dashboard's model first, unless a task is running.
 Every setup answers the same prompts at temperature 0, in order and then in reverse, and each run waits until the
-machine is cool. J/token is what the whole computer draws, screen included; it needs a Mac that runs on its battery. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
+GPU is as cool as it was before the first one, which needs macmon (`brew install macmon`). J/token is what the whole computer draws, screen included; it needs a Mac that runs on its battery. The table, the raw numbers and the engine's logs are kept in the bench folder next to your models."""
 from __future__ import annotations
 
 import argparse
@@ -59,6 +59,7 @@ if running and Path(running.get("sandbox", "")).name == "workspace":      # the 
 # `ggfat speed` starts this with -I, which leaves the folder of this file out
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent / "server")]
 import chip
+import cool_start
 import engine
 import power
 import run_facts
@@ -124,7 +125,6 @@ HEAT_SECONDS, HOT = 300, 2              # it writes until macOS calls the chip h
 PAGE_CHARS, PAGE_TOKENS = 12_000, 300
 ANSWERS, RESTS_BEFORE, REST_SECONDS = 10, 7, 60      # what `--swings` asks
 LOAD_SECONDS = 900
-COOL_SECONDS = 600
 GAIN = 1.05                   # a setup must be this much faster than the present one to be worth a change
 STEADY = 1.12                 # rounds of the same setup may differ by this much
 LOSS = 0.9                    # and may not make any kind of work slower than this
@@ -245,7 +245,7 @@ def doubt(results: dict[str, list[dict]]) -> str:
         return "the present setup ran only once, so a slow moment of the machine would look like a gain"
     if max(rounds) > STEADY * min(rounds):
         return f"the present setup itself went from {rounds[0]:.1f} to {rounds[-1]:.1f} tok/s: the machine was hot or busy during a run"
-    return ""
+    return cool_start.uneven([r.get("start_C") for rows in results.values() for r in rows])
 
 
 def use(lean: bool = False) -> None:
@@ -312,12 +312,11 @@ def post(body: dict, timeout: int = 600) -> dict:
         return json.load(reply)
 
 
-def cool_down() -> None:
-    start = time.time()
-    while power.thermal_level() and time.time() < start + COOL_SECONDS:
-        if time.time() - start < 1:
-            print(f"    letting the machine cool down, {COOL_SECONDS // 60} minutes at most. Ctrl-C stops and shows what is measured so far", flush=True)
-        time.sleep(5)
+COOL = cool_start.CoolStart()
+
+
+def cool_down() -> float | None:
+    return COOL.wait()
 
 
 @contextlib.contextmanager
@@ -716,7 +715,7 @@ def main() -> None:
             try:
                 if args.record and n > 1:
                     time.sleep(RECORD_REST)
-                cool_down()
+                starts_at = cool_down()
             except KeyboardInterrupt:
                 stopped = True
                 break
@@ -725,10 +724,10 @@ def main() -> None:
             try:
                 log = folder / f"{key}-{n:02d}-{way.replace(' ', '-').replace(',', '')}.log"
                 rows = measure(key, ways[way], extra, args.tokens, log=log, switches=switches.get(way))
-                results[way] += rows
+                results[way] += [{**r, "start_C": starts_at} for r in rows]
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
                 if clocks := [f"{r['chip']['gpu MHz']:.0f}" for r in rows if (r.get("chip") or {}).get("gpu MHz")]:
-                    print(f"      GPU clock {', '.join(clocks)} MHz", flush=True)
+                    print(f"      GPU clock {', '.join(clocks)} MHz" + (f", started at {starts_at:.0f} C" if starts_at else ""), flush=True)
                 if "LLAMA_MOE_EARLY" in (switches.get(way) or {}) and log.exists() and "read early:" not in log.read_text(errors="replace"):
                     raise SystemExit("This engine cannot read ahead yet. Build the new one with engine/build.sh, then run this again.")
                 if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):

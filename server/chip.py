@@ -11,6 +11,7 @@ import statistics
 import subprocess
 import sys
 import threading
+import time
 
 COLUMNS = {"gpu MHz": "gpu_freq_mhz", "gpu busy": "gpu_active_ratio", "cpu MHz": "pcpu_freq_mhz", "chip W": "chip_power", "cpu W": "cpu_power", "gpu W": "gpu_power", "SSD MB/s": "disk_read"}
 SCALE = {"gpu busy": 100, "SSD MB/s": 1e-6}
@@ -69,6 +70,18 @@ class Watch:
             self.process.terminate()
             self.process.wait(5)
             self.process.stdout.close()
+
+
+def gpu_celsius() -> float | None:
+    """How warm the GPU is now. None without macmon."""
+    watch = Watch()
+    try:
+        until = time.monotonic() + 5
+        while watch.process and watch.process.poll() is None and not watch.samples and time.monotonic() < until:
+            time.sleep(0.1)
+        return watch.take().get("gpu C")
+    finally:
+        watch.close()
 
 
 def table(rows: list[dict]) -> str:
