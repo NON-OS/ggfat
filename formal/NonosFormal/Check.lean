@@ -9,7 +9,7 @@ import NonosFormal.Path
 import NonosFormal.Approval
 import NonosFormal.Network
 import NonosFormal.GuessRun
-import NonosFormal.CacheReads
+import NonosFormal.Split
 
 open Lean Elab Command
 
@@ -79,6 +79,8 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Cache.fill_old
 #assert_core_axioms Nonos.Cache.pass_a_reads_right
 #assert_core_axioms Nonos.Cache.all_reads_done
+#assert_core_axioms Nonos.Cache.split_is_exactly_once
+#assert_core_axioms Nonos.Cache.split_sum
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root
@@ -92,3 +94,5 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #print axioms Nonos.Network.tor_allows_iff
 #print axioms Nonos.Network.allowed_is_loopback
 #print axioms Nonos.Guess.guessing_keeps_the_answer
+#print axioms Nonos.Cache.picks_are_there
+#print axioms Nonos.Cache.split_is_exactly_once

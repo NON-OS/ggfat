@@ -8,4 +8,6 @@ import NonosFormal.Cache
 import NonosFormal.CacheRoom
 import NonosFormal.CacheReads
 import NonosFormal.CacheCase
+import NonosFormal.Split
+import NonosFormal.SplitCase
 import NonosFormal.Check

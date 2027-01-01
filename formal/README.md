@@ -6,8 +6,7 @@ that Python tests use to check the models against the real code: the agent's
 safety policy in `server/sandbox.py` (`path_allowed`, `seatbelt_profile`) and
 `server/safety.py` (`needs_approval`, `is_tainting`), and two parts of the
 engine, the loop that checks guessed tokens (`common/sampling.cpp` of
-llama.cpp) and the tables of the expert cache (`moe_cache_lru` in
-`src/llama-moe-cache.cpp`).
+llama.cpp) and the expert cache (`src/llama-moe-cache.cpp`).
 
 The engine as a whole is not verified. Models of the parts named here are.
 
@@ -31,7 +30,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -132,13 +131,17 @@ for every rule of choice, so for the stock rule and the NØNOS rule.
 - `a_slot_is_free`: when a pass picks no more experts than there are slots,
   there is always a slot to give away.
 
-Reads that are still running (`NonosFormal/CacheReads.lean`). These theorems
-are about the plan only and are NOT yet compared with the code that starts the
-reads and waits for them, so they do not count for the engine.
+Split work (`NonosFormal/CacheReads.lean`, `Split.lean`). While the missing
+experts of a layer are read from the SSD, pass A computes with the cached ones.
+Pass B computes the rest when the reads are done, and the two are added.
 
 - `pass_a_reads_right`: while the reads of a pass finish in any order, every
   expert that was cached before it is whole in its slot.
 - `all_reads_done`: when all have finished, every expert in the table is.
+- `split_is_exactly_once`: every picked expert has a slot in one of the two
+  passes and none in the other, and it is the slot the table gives it.
+- `split_sum`: so the two passes add up to the result of one pass, for numbers
+  where adding zero changes nothing.
 
 ## What is modeled and what is trusted
 
@@ -200,6 +203,16 @@ below. These are the gaps, stated plainly.
    good for speed is not modeled. That its lists hold every slot exactly once
    is tested after each pass, not proved. The experts left to the processor
    are tested, not modeled.
+10. The test of split work compiles the cache code word for word, except for
+    its constructor, which needs a loaded model. The reads are the real ones,
+    from a small file. The GPU is made up: it does its work in order and as
+    late as it may, and checks every byte it uses. So this tests the order of
+    the engine's own steps. Whether Metal, CUDA or Vulkan keep the order they
+    promise is trusted, and so is the GPU code that does the computing. That
+    two passes give the same bits as one on a real GPU is not tested here.
+11. The read-ahead for long prompts (`moe_prompt_reader`) is not covered.
+    Stopping an answer between the two passes is not covered by this test. The
+    Lean model has no stops.
 
 ## Where the code goes beyond the brief
 
@@ -219,12 +232,13 @@ in three places. The theorems hold either way.
 - `NonosFormal/Guess.lean`, `GuessRun.lean`: one pass over guesses, and
   whole answers. `GuessCase.lean` runs the model on test cases.
 - `NonosFormal/Cache.lean`, `CacheRoom.lean`, `CacheReads.lean`: the expert
-  cache. `CacheCase.lean` runs the model on test cases.
+  cache. `Split.lean`: the two passes. `CacheCase.lean` and `SplitCase.lean`
+  run the models on test cases.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
 - `real/`: small programs that run the engine's real functions on the same
   cases.
 - `../tests/test_formal_diff.py`, `test_formal_guess.py`,
-  `test_formal_cache.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp and the
+  `test_formal_cache.py`, `test_formal_split.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp and the
   patch, `lean_model.py` runs the model.
