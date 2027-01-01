@@ -1,8 +1,29 @@
 diff --git a/common/common.h b/common/common.h
-index e5f4fb2af..385aa68fc 100644
+index e5f4fb2af..000f893b1 100644
 --- a/common/common.h
 +++ b/common/common.h
-@@ -425,7 +425,12 @@ struct common_params_speculative {
+@@ -20,6 +20,7 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <cstdio>
++#include <cstdlib>
+ 
+ #if defined(_WIN32) && !defined(_WIN32_WINNT)
+ #define _WIN32_WINNT 0x0A00
+@@ -391,6 +392,12 @@ struct common_params_speculative_ngram_cache {
+     std::string lookup_cache_dynamic; // path of dynamic ngram cache file for lookup decoding
+ };
+ 
++// NØNOS: LLAMA_SPEC_COPY=1 makes ngram-simple go on copying after a change, see common_ngram_copy
++static inline bool common_ngram_copy_enabled() {
++    const char * v = std::getenv("LLAMA_SPEC_COPY");
++    return v != nullptr && std::string_view(v) != "0";
++}
++
+ struct common_params_speculative {
+     std::vector<enum common_speculative_type> types = { COMMON_SPECULATIVE_TYPE_NONE };
+ 
+@@ -425,7 +432,13 @@ struct common_params_speculative {
                     t == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR;
          });
  
@@ -10,14 +31,150 @@ index e5f4fb2af..385aa68fc 100644
 +        // NØNOS: short copies are taken back the same way as guesses. Without this, one wrong token in a copy means going
 +        // back to a checkpoint and computing the right ones again
 +        const bool copies = std::find(types.begin(), types.end(), COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE) != types.end();
-+        const uint32_t n_copy = copies && ngram_simple.size_m <= 16 ? ngram_simple.size_m : 0u;
++        // With LLAMA_SPEC_COPY=1 long ones too: Qwen's models keep the inputs of the last tokens for it and not a state per token
++        const uint32_t n_copy = copies && (ngram_simple.size_m <= 16 || common_ngram_copy_enabled()) ? ngram_simple.size_m : 0u;
 +
 +        return needs_rs_seq ? std::max((uint32_t) std::max(draft.n_max, 0), n_copy) : 0u;
      }
  };
  
+diff --git a/common/ngram-map.cpp b/common/ngram-map.cpp
+index d1cb4519f..86c6ee05e 100644
+--- a/common/ngram-map.cpp
++++ b/common/ngram-map.cpp
+@@ -112,6 +112,94 @@ llama_tokens common_ngram_simple_draft(
+ }
+ 
+ 
++llama_tokens common_ngram_copy::draft(
++        const common_ngram_simple_config & config,
++        const llama_tokens & tokens, llama_token sampled) {
++    const size_t n   = tokens.size() + 1;
++    const size_t max = std::max<size_t>(1, config.size_mgram);
++    const auto at = [&](size_t i) { return i < tokens.size() ? tokens[i] : sampled; };
++    const auto same = [&](size_t a, size_t b, size_t count) { // the tokens before a and before b
++        for (size_t k = 1; k <= count; ++k) {
++            if (at(a - k) != at(b - k)) {
++                return false;
++            }
++        }
++        return true;
++    };
++
++    if (n <= end) {
++        reset(); // another history
++    }
++
++    if (src > 0 && lost == 0) {
++        const size_t from = end;
++        while (end < n && at(src) == at(end)) {
++            src++;
++            end++;
++        }
++        gave += end - from;
++        if (gave >= FIRST) {
++            need = NEAR_MATCH;
++        }
++        if (end < n) {
++            lost = end;
++            if (gave < USEFUL) {
++                need = std::min(2 * need, MOST);
++            }
++        } else if (sent > 0 && end - from > sent) { // all of the pass, and the token after it
++            len *= 2;
++        }
++    }
++
++    if (lost > 0) {
++        len = FIRST;
++        size_t found = 0;
++        if (n - lost <= AFTER) {
++            const size_t hi = std::min(lost - 1, src + AFTER);
++            const size_t lo = std::max(need, src > BEFORE ? src - BEFORE : 0);
++            for (size_t p = lo; p <= hi; ++p) {
++                const auto away = [&](size_t q) { return q > src ? q - src : src - q; };
++                if ((found == 0 || away(p) < away(found)) && same(p, n, need)) {
++                    found = p;
++                }
++            }
++        } else {
++            src = lost = 0;
++        }
++        if (found > 0) {
++            src  = found;
++            lost = gave = 0;
++        }
++    }
++
++    if (src == 0 || lost > 0) { // the last place with the same tokens before it
++        const size_t key = std::max<size_t>(need, config.size_ngram);
++        for (size_t p = n - 1; p >= key; --p) {
++            if (same(p, n, key)) {
++                src  = p;
++                lost = gave = 0;
++                len  = FIRST;
++                break;
++            }
++        }
++    }
++
++    sent = 0;
++    if (src == 0 || lost > 0) {
++        return {};
++    }
++
++    end = n;
++    len = std::min(len, max);
++    llama_tokens result;
++    for (size_t i = src; i < n && result.size() < len; ++i) {
++        result.push_back(at(i));
++    }
++    sent = result.size();
++    return result;
++}
++
++
+ // n-gram map
+ //
+ 
+diff --git a/common/ngram-map.h b/common/ngram-map.h
+index 97608ef17..f795d226d 100644
+--- a/common/ngram-map.h
++++ b/common/ngram-map.h
+@@ -32,6 +32,31 @@ llama_tokens common_ngram_simple_draft(
+         const llama_tokens & tokens, llama_token sampled);
+ 
+ 
++// NØNOS: copies text of the history and goes on where the last copy was. An edited file is its old text with a few changes, and
++// after each change common_ngram_simple_draft waits for size_ngram equal tokens. This one knows where it was and needs NEAR_MATCH.
++// A copy starts short and doubles while all of it is right, so that a change costs few wrong tokens. And every copy that was of no use
++// doubles the equal tokens the next one needs: text that only looks like the old one is slower with copies. Used with LLAMA_SPEC_COPY=1
++struct common_ngram_copy {
++    static constexpr size_t FIRST      = 12;  // tokens of the first copy, and after a change
++    static constexpr size_t NEAR_MATCH = 4;   // equal tokens that find the place again after a change
++    static constexpr size_t BEFORE     = 32;  // how far from the change it looks, in tokens of the old text
++    static constexpr size_t AFTER      = 100; // and for how many written tokens
++    static constexpr size_t USEFUL     = 6;   // right tokens, over all its passes, that make a copy worth its time
++    static constexpr size_t MOST       = 64;  // the most equal tokens it ever asks for
++
++    size_t src  = 0;     // the next token to copy, 0: no copy under way
++    size_t end  = 0;     // the history was equal to the old text up to here
++    size_t lost = 0;     // where the two went apart, 0: they are equal
++    size_t len  = FIRST;
++    size_t sent = 0;     // tokens of the last pass
++    size_t gave = 0;     // right tokens since this copy began
++    size_t need = NEAR_MATCH; // equal tokens the next copy needs near by, and everywhere when that is more than size_ngram
++
++    void reset() { *this = common_ngram_copy(); }
++
++    llama_tokens draft(const common_ngram_simple_config & config, const llama_tokens & tokens, llama_token sampled);
++};
++
+ // n-gram map
+ //
+ 
 diff --git a/common/speculative.cpp b/common/speculative.cpp
-index db54aef53..f0e015c1a 100644
+index db54aef53..651064e05 100644
 --- a/common/speculative.cpp
 +++ b/common/speculative.cpp
 @@ -420,7 +420,8 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
@@ -101,7 +258,44 @@ index db54aef53..f0e015c1a 100644
                      drafting[seq_id] = false;
                      n_drafting--;
                      continue;
-@@ -3606,6 +3617,13 @@ void common_speculative_draft(common_speculative * spec) {
+@@ -2461,6 +2472,8 @@ struct common_speculative_impl_ngram_simple : public common_speculative_impl {
+     // shared across all sequences
+     common_ngram_simple_config config;
+ 
++    std::vector<common_ngram_copy> copies; // NØNOS: one per sequence with LLAMA_SPEC_COPY=1, else empty
++
+     common_speculative_impl_ngram_simple(
+             const common_params_speculative & params, uint32_t n_seq,
+             common_ngram_simple_config config)
+@@ -2471,10 +2484,15 @@ struct common_speculative_impl_ngram_simple : public common_speculative_impl {
+         SPC_TRC("%s", "adding speculative implementation 'ngram-simple'\n");
+         SPC_TRC("- size_n=%d, size_m=%d, min_hits=%d\n",
+                 this->params.size_n, this->params.size_m, this->params.min_hits);
++        if (common_ngram_copy_enabled()) {
++            copies.resize(n_seq);
++        }
+     }
+ 
+-    void begin(llama_seq_id /*seq_id*/, const llama_tokens & /*prompt*/) override {
+-        // noop
++    void begin(llama_seq_id seq_id, const llama_tokens & /*prompt*/) override {
++        if (!copies.empty()) {
++            copies[seq_id].reset();
++        }
+     }
+ 
+     bool process(const common_batch & /*batch*/) override {
+@@ -2491,7 +2509,8 @@ struct common_speculative_impl_ngram_simple : public common_speculative_impl {
+                 continue;
+             }
+ 
+-            *dp.result = common_ngram_simple_draft(config, *dp.prompt, dp.id_last);
++            *dp.result = copies.empty() ? common_ngram_simple_draft(config, *dp.prompt, dp.id_last)
++                                        : copies[seq_id].draft(config, *dp.prompt, dp.id_last);
+         }
+     }
+ 
+@@ -3606,6 +3625,13 @@ void common_speculative_draft(common_speculative * spec) {
              if (dp.drafting && !result.empty()) {
                  dp.drafting = false;
  
