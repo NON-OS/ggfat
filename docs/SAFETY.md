@@ -100,6 +100,7 @@ Redirects are followed one hop at a time, and each hop must pass the address rul
 
 - Binds to `127.0.0.1` only.
 - Refuses any request whose `Host` is not `127.0.0.1` or `localhost` (stops DNS rebinding) and any request carrying an `Origin` from elsewhere (stops other sites posting to it).
+- On Linux, refuses programs of other users of the same computer. Tested with a second user on 1 January 2027. **On a Mac it does not**: there, everyone who is logged in to the same Mac can open the dashboard, read the chats and start tasks. The port of the model, 8801, is open to other users on both systems.
 - Serves its page with a Content Security Policy that only allows its own scripts and connections.
 - Loads nothing from a CDN. No fonts, no analytics, no external scripts.
 
