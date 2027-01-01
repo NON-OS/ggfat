@@ -330,9 +330,12 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
         def start(command, **more):
             started.update(more["env"])
             raise OSError("enough")
-        with mock.patch.object(backend, "reads_big", return_value=False), mock.patch.object(speed.subprocess, "Popen", start), self.assertRaises(OSError):
-            speed.measure("qwen38fn", ["engine", "--moe-cache-mib", "1"], {}, 1, log=self.home / "log", switches={"LLAMA_METAL_SPIN_US": "9"})
+        with mock.patch.object(backend, "reads_big", return_value=False), mock.patch.object(speed.subprocess, "Popen", start), self.assertRaises(OSError), \
+                mock.patch.object(speed.run_facts, "facts", lambda command, environment: {"command": command, "spin": environment["LLAMA_METAL_SPIN_US"]}):
+            speed.measure("qwen38fn", ["engine", "--moe-cache-mib", "1"], {}, 1, log=self.home / "01-now.log", switches={"LLAMA_METAL_SPIN_US": "9"})
         self.assertEqual((started["GGML_METAL_NO_RESIDENCY"], started["LLAMA_METAL_SPIN_US"]), ("1", "9"))
+        kept = json.loads((self.home / "01-now.facts.json").read_text())      # what it was measured with stays next to its log
+        self.assertEqual(kept, {"command": ["engine", "--moe-cache-mib", "1"], "spin": "9"})
 
     def test_a_switch_is_used_when_it_is_faster_and_never_when_it_writes_something_else(self):
         def rows(tok_s, sha):

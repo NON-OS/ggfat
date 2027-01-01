@@ -59,6 +59,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import chip
 import engine
 import power
+import run_facts
 import tuned
 from backend import BACKEND
 from config import HOME, MODELS
@@ -309,11 +310,13 @@ def cool_down() -> None:
 
 @contextlib.contextmanager
 def started(key: str, command: list[str], log: Path, switches: dict[str, str] | None = None):
-    """The engine, loaded and warm, for as long as the block runs. RuntimeError with its last words when it does not start."""
+    """The engine, loaded and warm, for as long as the block runs. RuntimeError with its last words when it does not start.
+    What it ran with is kept next to its log."""
+    environment = {**BACKEND.environment(key), "LLAMA_GPU_TIMING": "1", **(switches or {})}
+    log.with_suffix(".facts.json").write_text(json.dumps(run_facts.facts(command, environment), indent=1))
     with log.open("w") as out:
         streams = "--moe-cache-mib" in command
-        server = subprocess.Popen([*command, "-lv", "4"] if streams else command, stdout=out, stderr=out,
-                                  env={**BACKEND.environment(key), "LLAMA_GPU_TIMING": "1", **(switches or {})})
+        server = subprocess.Popen([*command, "-lv", "4"] if streams else command, stdout=out, stderr=out, env=environment)
         try:
             until = time.time() + LOAD_SECONDS
             while True:
@@ -541,7 +544,7 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path
             energy = meter.stop(t["predicted_n"]) or {}
             charger = bool((power.read() or {}).get("on_ac"))
             wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
-            rows.append({"prompt": name, "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
+            rows.append({"prompt": name, "asked": {**ask, "max_tokens": tokens}, "prompt_tokens": t.get("prompt_n"), "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
                          "accepted": right, "per_pass": wrote / max(1, wrote - right), "heat_before": heat,
                          "watts": energy.get("watts"), "charger": charger,
                          "j_per_token": None if charger else energy.get("j_per_token"),       # on the charger the reading jumps about
