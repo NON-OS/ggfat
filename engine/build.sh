@@ -103,9 +103,11 @@ mkdir -p "$OUT"
 [[ ! -f $OUT/llama-server ]] || cp "$OUT/llama-server" "$OUT/llama-server.previous"
 cp build/bin/llama-server "$OUT/llama-server.new"
 mv -f "$OUT/llama-server.new" "$OUT/llama-server"      # a model that is running keeps the file it started from
-if [[ $OS == Darwin ]]; then      # for `ggfat speed --gpu`
-  clang++ -std=c++17 -O2 "$HERE/skip_bench.cpp" -I ggml/include $(find build -name 'libggml*.a') \
-    -framework Foundation -framework Metal -framework MetalKit -framework Accelerate -o "$OUT/skip_bench"
+if [[ $OS == Darwin ]]; then      # skip_bench is for `ggfat speed --gpu`, rows_bench for LLAMA_METAL_ROWS
+  for tool in skip_bench rows_bench; do
+    clang++ -std=c++17 -O2 "$HERE/$tool.cpp" -I ggml/include $(find build -name 'libggml*.a') \
+      -framework Foundation -framework Metal -framework MetalKit -framework Accelerate -o "$OUT/$tool"
+  done
 fi
 as_published      # leave the clone clean; the patch lives in this repo
 echo "built $OUT/llama-server"
