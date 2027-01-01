@@ -5,7 +5,8 @@ functions, proves properties of those functions, and builds an executable
 that Python tests use to check the models against the real code: the agent's
 safety policy in `server/sandbox.py` (`path_allowed`, `seatbelt_profile`) and
 `server/safety.py` (`needs_approval`, `is_tainting`), what is kept of a project
-in `server/project_memory.py`, and two parts of the engine, the loop that checks guessed tokens (`common/sampling.cpp` of
+in `server/project_memory.py`, how a repository is unpacked (`server/repo_fetch.py`), how a
+long conversation is trimmed (`server/context.py`), the saved log of a job (`server/jobstore.py`), and two parts of the engine, the loop that checks guessed tokens (`common/sampling.cpp` of
 llama.cpp) and the expert cache (`src/llama-moe-cache.cpp`).
 
 The engine as a whole is not verified. Models of the parts named here are.
@@ -30,7 +31,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_agent test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_stops test_formal_saved -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_agent test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_stops test_formal_saved test_formal_repo test_formal_fit test_formal_job -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -187,6 +188,29 @@ state of the engine is kept beside a description of how it was made.
 - `nothing_stale`: every file the model knows is as it read it, or the task is
   told what it is now.
 
+Downloads (`NonosFormal/Repo.lean`). The names in an archive are whatever its
+author wrote.
+
+- `writes_inside`: a file of an archive lands below the folder of its
+  repository, with no `..` left in the path, or is left out.
+- `written_is_allowed`: what is written passed the rule for the agent's own
+  files, so the path theorems above hold for it, and it is no git hook and no
+  git setting.
+
+Trimming (`NonosFormal/Fit.lean`, `FitKeeps.lean`, `FitNewest.lean`). When a
+conversation gets too long for the model, old text is cut or taken out.
+
+- `start_stays`: the rules, what is known of the project and the task stay as
+  they are.
+- `user_stays`: so does everything the user wrote in between.
+- `newest_stays`: the newest result is there, whole or cut to its head and
+  tail, if at most four other messages follow it.
+
+Saved jobs (`NonosFormal/Job.lean`). Pieces of a reply are joined when saved.
+
+- `same_log`: the saved log has the same letters and events in the same order.
+  `not_longer`: it is at most as long.
+
 ## What is modeled and what is trusted
 
 The proofs are about the Lean functions. They say something about the
@@ -291,7 +315,6 @@ below. These are the gaps, stated plainly.
     looks the same to it, and so does another later part of a model in several
     files. The conversations kept while two models take turns (`parking.py`)
     have no description at all and are not covered.
-
 15. Stops are tested and not proved (`test_formal_stops.py`). The engine's whole
     cache, its read-ahead and its early reads, `sched_copy_experts`,
     `set_reading` and `new_moe_cache` run word for word, with a slow disk, and
@@ -301,6 +324,22 @@ below. These are the gaps, stated plainly.
     scheduler and the GPU. Such a test finds only what its random runs come
     across. Not covered: a stop inside a Metal command, a pass that fails
     instead of being stopped, and two models that read at the same time.
+16. The test of downloads gives the real `unpack` archives with hostile names
+    and compares where each file lands, and that nothing else appears around the
+    work folder. Lean gets the path that Python's realpath found. Which folder name a
+    link gives is tested with `get`, not modeled. Links inside an archive and the
+    limits on size and number are tested in `test_repo_fetch.py` only. A link that
+    another program makes in the work folder during the download is not covered.
+17. The test of trimming compares the real `fit` with the model, message by
+    message. Lengths are counted as the code does, 3.2 characters to a token:
+    that this is enough for a model's own tokens is trusted. No theorem says that
+    the result fits: rules and a task that are too long by themselves stay. That a
+    result never stands without its call is tested, not proved.
+18. Only the log of a job is modeled. That every field comes back, that a
+    program killed at any line of a save leaves the old job or the new one, and
+    that no job is saved without the mark for something from outside that its log
+    shows, is tested. Not saved are a message of the user that waits for the next
+    step, and the reason for the mark. Power cuts are not covered.
 
 ## Where the code goes beyond the brief
 
@@ -326,6 +365,8 @@ in three places. The theorems hold either way.
 - `NonosFormal/Budget.lean`, `Slots.lean`: the memory of the cache.
   `BudgetCase.lean` runs them.
 - `NonosFormal/Saved.lean`: a saved reading. `SavedCase.lean` runs it.
+- `NonosFormal/Repo.lean`, `Fit.lean`, `FitKeeps.lean`, `FitNewest.lean`,
+  `Job.lean`: downloads, trimming and saved jobs. `AgentCase.lean` runs them.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
@@ -333,6 +374,7 @@ in three places. The theorems hold either way.
   cases.
 - `../tests/test_formal_diff.py`, `test_formal_agent.py`, `test_formal_guess.py`,
   `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`,
-  `test_formal_budget.py`, `test_formal_stops.py`, `test_formal_saved.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
+  `test_formal_budget.py`, `test_formal_stops.py`, `test_formal_saved.py`,
+  `test_formal_repo.py`, `test_formal_fit.py`, `test_formal_job.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
   and the patch, `moe_cache_code.py` its expert cache, `lean_model.py` runs the
   model.

@@ -15,6 +15,7 @@ import project_folder  # first: it points the server at throwaway folders
 import agent
 import jobstore
 from lean_model import verdicts
+from safety import FROM_THE_WEB
 
 OWN = {"plan", "note", "skill"}         # the loop answers these itself: they touch no file and no network
 NAMES = [name for t in agent.TOOLS if (name := t["function"]["name"]) not in OWN]
@@ -69,14 +70,21 @@ class AgentLoop(project_folder.ProjectFolder):
                             happened.append(("asked", n))
                             job["approvals"][e["id"]] = calls[n][1]
                     job["cond"].notify_all()
+        def save(job):
+            """A job can be read back from any of its savings. One that shows something from outside has to carry the mark."""
+            outside = [e for e in job["events"] if e["kind"] == "result" and e["text"].startswith("result") and
+                       (e["name"] in FROM_THE_WEB or FLAGGED in e["text"])]
+            self.unmarked += bool(outside) and not job["tainted"]
+        self.unmarked = 0
         clicks = threading.Thread(target=user, daemon=True)
         clicks.start()
         quiet = {"run_tool": tool, "SIGNER": None, "model_ctx": lambda _: 200_000}
         with mock.patch.multiple(agent, **quiet), mock.patch.object(agent.BACKEND, "stream", model), mock.patch.object(agent.BACKEND, "last_net", None, create=True), \
                 mock.patch.object(agent.agent_checks, "run_tool", own_check), \
-                mock.patch.object(agent.power, "cool_pause", lambda *a: 0):
+                mock.patch.object(agent.power, "cool_pause", lambda *a: 0), mock.patch.multiple(jobstore, save=save, should_save=lambda *a: True):
             agent.AGENT._run(job, max_steps=60)
         clicks.join(timeout=5)
+        self.assertEqual(self.unmarked, 0, "a job was saved without its mark")
         self.assertEqual([e["text"] for e in job["events"] if e["kind"] == "error"], [])
         return happened
 

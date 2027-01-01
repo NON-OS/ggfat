@@ -28,6 +28,7 @@
     D align piece part ranges    requests to the disk, see NonosFormal/ReadsCase.lean
     M ..., B ...                 memory of the expert cache, see NonosFormal/BudgetCase.lean
     K ..., U ...                 a saved reading, see NonosFormal/SavedCase.lean
+    F ..., W ..., J ...          conversation, archive and log of a job, see NonosFormal/AgentCase.lean
 -/
 import NonosFormal.Path
 import NonosFormal.Approval
@@ -38,6 +39,7 @@ import NonosFormal.SplitCase
 import NonosFormal.ReadsCase
 import NonosFormal.BudgetCase
 import NonosFormal.SavedCase
+import NonosFormal.AgentCase
 
 open Nonos
 
@@ -162,6 +164,13 @@ def evalLine (line : String) : Option String :=
   | ["B", size, split, splits, align, used, zero, groups] => BudgetCase.evalSlots size split splits align used zero groups
   | "K" :: now :: saves => SavedCase.evalSaves now saves
   | ["U", known, now] => SavedCase.evalNews known now
+  | ["F", limit, line, keep, msgs] => AgentCase.evalFit limit line keep msgs
+  | ["W", home, prot, fold, base, name, member, resolved] => do
+    let P : Path.Policy := { home := absPath (← unhex home), protectedRel := relPaths (← unhex prot), fold := foldWith (← unhex fold) }
+    let resolved ← unhex resolved
+    pure (AgentCase.evalFate P (absPath (← unhex base)) (absPath (← unhex name)) (← unhex member)
+      (if resolved = "" then none else some (absPath resolved)))
+  | ["J", events] => AgentCase.evalLog unhex events
   | _ => none
 
 def stripEol (s : String) : String :=
@@ -232,7 +241,12 @@ def selfCases : List (String × String × String) :=
     ("slots for two groups", "B 1000 1 1 8 2 0 2/8/100/0/10/-;2/8/300/0/50/-", "16,13"),
     ("a saved reading for this setup", "K 1 1.5/1.5/1.5", "5"),
     ("an old description beside a new state", "K 1 1.5/1.5/1.5 1.6/1.5/1.6", "refused"),
-    ("one file changed and one deleted", "U a:1,b:2,c:3 a:1,b:4", "b:4,c:-") ]
+    ("one file changed and one deleted", "U a:1,b:2,c:3 a:1,b:4", "b:4,c:-"),
+    ("the old result is cut, the newest is not", "F 590 90 1 o:100:100:100,c:20:20:20,r:900:100:50,c:20:20:20,r:900:100:50", "0:0,1:0,2:1,3:0,4:0"),
+    ("a file of a repository", s!"W {hex "/h"} {prot} - {hex "/h/p"} {hex "tool"} {hex "t-1/src/a.py"} -", "/h/p/tool/src/a.py"),
+    ("a file that wants out", s!"W {hex "/h"} {prot} - {hex "/h/p"} {hex "tool"} {hex "t-1/../../a.py"} -", "left out"),
+    ("a git hook", s!"W {hex "/h"} {prot} - {hex "/h/p"} {hex "tool"} {hex "t/.Git/hooks/x"} -", "left out"),
+    ("pieces of a reply", s!"J 0:{hex "ab"},0:{hex "c"},1:{hex "d"},7,1:{hex "e"}", "0:abc,1:d,7,1:e") ]
 
 def main (args : List String) : IO UInt32 := do
   match args with

@@ -17,4 +17,9 @@ import NonosFormal.Slots
 import NonosFormal.BudgetCase
 import NonosFormal.Saved
 import NonosFormal.SavedCase
+import NonosFormal.Repo
+import NonosFormal.Job
+import NonosFormal.FitKeeps
+import NonosFormal.FitNewest
+import NonosFormal.AgentCase
 import NonosFormal.Check

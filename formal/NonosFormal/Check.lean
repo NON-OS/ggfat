@@ -14,6 +14,10 @@ import NonosFormal.Reads
 import NonosFormal.Budget
 import NonosFormal.Slots
 import NonosFormal.Saved
+import NonosFormal.Repo
+import NonosFormal.Job
+import NonosFormal.FitKeeps
+import NonosFormal.FitNewest
 
 open Lean Elab Command
 
@@ -107,6 +111,16 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Saved.used_on_the_same
 #assert_core_axioms Nonos.Saved.order_matters
 #assert_core_axioms Nonos.Saved.nothing_stale
+-- Fit
+#assert_core_axioms Nonos.Fit.start_stays
+#assert_core_axioms Nonos.Fit.user_stays
+#assert_core_axioms Nonos.Fit.newest_stays
+-- Repo
+#assert_core_axioms Nonos.Repo.writes_inside
+#assert_core_axioms Nonos.Repo.written_is_allowed
+-- Job
+#assert_core_axioms Nonos.Job.same_log
+#assert_core_axioms Nonos.Job.not_longer
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root
@@ -125,3 +139,5 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #print axioms Nonos.Reads.no_gap
 #print axioms Nonos.Budget.never_over
 #print axioms Nonos.Saved.used_fits
+#print axioms Nonos.Fit.newest_stays
+#print axioms Nonos.Repo.writes_inside
