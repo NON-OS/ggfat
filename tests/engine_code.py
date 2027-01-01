@@ -49,6 +49,15 @@ def function(path: Path, first_line: str) -> str:
     return found[0]
 
 
+def passage(path: Path, start: str, end: str) -> str:
+    """A part of a longer function, word for word, from `start` up to and with the first `end` after it. `start` must be there once."""
+    text = path.read_text()
+    if text.count(start) != 1 or end not in text[text.index(start):]:
+        raise AssertionError(f"{path.name} has no single '{start.strip()}' any more: the proof has to follow the code")
+    at = text.index(start)
+    return text[at:text.index(end, at) + len(end)]
+
+
 def compile_program(source: Path, main: str, files: list, out: Path, flags=()) -> Path:
     """formal/real/<main> and the engine's <files>, compiled side by side and linked."""
     cxx = os.environ.get("CXX", "c++")

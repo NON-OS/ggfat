@@ -12,4 +12,7 @@ import NonosFormal.Split
 import NonosFormal.SplitCase
 import NonosFormal.Reads
 import NonosFormal.ReadsCase
+import NonosFormal.Budget
+import NonosFormal.Slots
+import NonosFormal.BudgetCase
 import NonosFormal.Check

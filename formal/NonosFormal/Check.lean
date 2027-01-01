@@ -11,6 +11,8 @@ import NonosFormal.Network
 import NonosFormal.GuessRun
 import NonosFormal.Split
 import NonosFormal.Reads
+import NonosFormal.Budget
+import NonosFormal.Slots
 
 open Lean Elab Command
 
@@ -88,6 +90,15 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Reads.no_overlap
 #assert_core_axioms Nonos.Reads.inside_the_file
 #assert_core_axioms Nonos.Reads.blocks_cover
+-- Budget, Slots
+#assert_core_axioms Nonos.Budget.never_over
+#assert_core_axioms Nonos.Budget.nothing_on_top
+#assert_core_axioms Nonos.Budget.comes_back
+#assert_core_axioms Nonos.Budget.cache_stays
+#assert_core_axioms Nonos.Budget.long_prompt_has_room
+#assert_core_axioms Nonos.Slots.slots_fit
+#assert_core_axioms Nonos.Slots.groups_fit
+#assert_core_axioms Nonos.Slots.devices_fit
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root
@@ -104,3 +115,4 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #print axioms Nonos.Cache.picks_are_there
 #print axioms Nonos.Cache.split_is_exactly_once
 #print axioms Nonos.Reads.no_gap
+#print axioms Nonos.Budget.never_over

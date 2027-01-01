@@ -30,7 +30,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split test_formal_reads -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -155,6 +155,23 @@ of range and piece:
   hold the whole piece and are less than two blocks longer than it. So the
   last request may reach past the end of the file, where the disk gives less.
 
+Memory (`NonosFormal/Budget.lean`, `Slots.lean`). A long prompt is read in big
+chunks, which need much working memory. The expert cache shrinks for it and
+comes back. `W n` is the working memory for chunks of `n` tokens, and the
+theorems hold for any `W`.
+
+- `never_over`: whatever is asked in whatever order, and in the middle of a
+  change too, no more is held than the whole cache with the usual working
+  memory, or the small cache with the big one. Never both big ones.
+- `nothing_on_top`: if the cache lends at least what the big chunks need more,
+  a long prompt takes no memory on top. Whether it lends enough is measured.
+- `comes_back`: after any history, a call of at most 32 tokens (and at most
+  twice the usual chunk) or a stopped one leaves the whole cache.
+  `cache_stays`: a call that needs the memory as it is makes no new cache.
+- `long_prompt_has_room`: a long prompt runs with the big working memory.
+- `slots_fit`, `groups_fit`, `devices_fit`: the slots of a group of layers fit
+  in its share, and all shares together in the budget of the cache.
+
 ## What is modeled and what is trusted
 
 The proofs are about the Lean functions. They say something about the
@@ -234,6 +251,18 @@ below. These are the gaps, stated plainly.
     Not covered: reads on a Mac, which take another path, a disk that returns an
     error, and the thread and the hand-over (`take`) of the read-ahead.
 
+13. The test of memory runs the engine's switch before a pass, `set_reading`,
+    `new_moe_cache` and the sizing of the cache word for word. The cache and
+    the scheduler around them only count bytes. What big chunks really need on a
+    computer, and that a graphics driver gives memory back at once, is trusted.
+    So is that a buffer is as big as the sum the engine expects. The engine
+    shares out the budget with `double`, the model with whole numbers.
+    The memory of the read-ahead, up to 3 weights as GGFAT starts it, comes on
+    top and is not in the model. Nor is a cache that cannot be made because
+    there is no memory. `reserve_gb`, what the server leaves for everything
+    else, is a measured number, and a computer with less than that still gets a
+    cache of 1 GB.
+
 ## Where the code goes beyond the brief
 
 The model follows the code as it landed, which is stricter than the brief
@@ -255,13 +284,15 @@ in three places. The theorems hold either way.
   cache. `Split.lean`: the two passes. `CacheCase.lean` and `SplitCase.lean`
   run the models on test cases.
 - `NonosFormal/Reads.lean`: the pieces of a read. `ReadsCase.lean` runs it.
+- `NonosFormal/Budget.lean`, `Slots.lean`: the memory of the cache.
+  `BudgetCase.lean` runs them.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
 - `real/`: small programs that run the engine's real functions on the same
   cases.
 - `../tests/test_formal_diff.py`, `test_formal_guess.py`,
-  `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`: the
-  differential tests. `engine_code.py` takes the engine's code out of llama.cpp
+  `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`,
+  `test_formal_budget.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
   and the patch, `moe_cache_code.py` its expert cache, `lean_model.py` runs the
   model.

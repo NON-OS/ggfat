@@ -10,17 +10,17 @@ VERSION = "".join(f"#define GGML_{n}\n" for n in ('VERSION "test"', 'COMMIT "tes
 AFTER = ["int32_t llama_moe_cache::route_protect() {", "float llama_moe_cache::route_need() {", "bool llama_moe_fast_upload("]
 
 
-def cache_code(source: Path) -> str:
-    """The file up to the end of struct impl, word for word but without the constructor, which needs a loaded model."""
+def cache_code(source: Path, instead: str = "    impl() {}\n") -> str:
+    """The file up to the end of struct impl, word for word, with `instead` for the constructor, which needs a loaded model."""
     path = source / "src" / "llama-moe-cache.cpp"
     text = path.read_text()
     text = text[:text.index(impl := engine_code.function(path, "struct llama_moe_cache::impl {")) + len(impl)]
-    text, n = re.subn(r"^    impl\(const llama_model & model.*?^    }\n", "    impl() {}\n", text, flags=re.M | re.S)
+    text, n = re.subn(r"^    impl\(const llama_model & model.*?^    }\n", lambda _: instead, text, flags=re.M | re.S)
     if n != 1:
         raise AssertionError("the constructor of the cache was not found")
     return '#define private public\n#include "llama-moe-cache.h"\n' + text + "#undef private\n" + "".join(engine_code.function(path, h) for h in AFTER)
 
 
-def write(source: Path, into: Path):
-    (into / "moe_cache_impl.inc").write_text(cache_code(source))
+def write(source: Path, into: Path, **instead):
+    (into / "moe_cache_impl.inc").write_text(cache_code(source, **instead))
     (into / "ggml-version.h").write_text(VERSION)
