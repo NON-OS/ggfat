@@ -18,6 +18,7 @@ import NonosFormal.Repo
 import NonosFormal.Job
 import NonosFormal.FitKeeps
 import NonosFormal.FitNewest
+import NonosFormal.Limits
 
 open Lean Elab Command
 
@@ -121,6 +122,10 @@ open Nonos.Path Nonos.Approval Nonos.Network
 -- Job
 #assert_core_axioms Nonos.Job.same_log
 #assert_core_axioms Nonos.Job.not_longer
+-- Limits
+#assert_core_axioms Nonos.Limits.never_faster
+#assert_core_axioms Nonos.Limits.passes_limit
+#assert_core_axioms Nonos.Limits.guesses_limit
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root
@@ -141,3 +146,4 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #print axioms Nonos.Saved.used_fits
 #print axioms Nonos.Fit.newest_stays
 #print axioms Nonos.Repo.writes_inside
+#print axioms Nonos.Limits.guesses_limit

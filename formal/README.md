@@ -31,7 +31,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_agent test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_stops test_formal_saved test_formal_repo test_formal_fit test_formal_job -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_agent test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_stops test_formal_saved test_formal_repo test_formal_fit test_formal_job test_formal_limits -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -211,6 +211,16 @@ Saved jobs (`NonosFormal/Job.lean`). Pieces of a reply are joined when saved.
 - `same_log`: the saved log has the same letters and events in the same order.
   `not_longer`: it is at most as long.
 
+Limits (`NonosFormal/Limits.lean`). A pass has to bring every weight it uses
+out of the memory, so it takes at least those bytes divided by the speed of the
+memory.
+
+- `never_faster`: no answer is written faster than its bytes allow.
+  `passes_limit`: the same from the weights a pass uses and the tokens that came
+  out of each pass.
+- `guesses_limit`: with at most `n` guesses a pass, the limit is `n + 1` times
+  that of writing one token a pass.
+
 ## What is modeled and what is trusted
 
 The proofs are about the Lean functions. They say something about the
@@ -340,6 +350,15 @@ below. These are the gaps, stated plainly.
     that no job is saved without the mark for something from outside that its log
     shows, is tested. Not saved are a message of the user that waits for the next
     step, and the reason for the mark. Power cuts are not covered.
+19. The test of limits holds the answers recorded in `bench/`, the speeds of the
+    README's list, the speeds setup shows for each chip and the arithmetic of
+    `ggfat fit` against the model. Trusted are the speed of a chip's memory as its
+    maker gives it, and that a pass really moves the weights counted in
+    `tests/model_sizes.py`: a chip that keeps a part of them in a cache of its own
+    could pass the limit. The limit is far away: the fastest record reaches a
+    third of it. So this finds a number that cannot be true, and not one that is a
+    little too good. Speeds of reading a prompt, and those in running text, are not
+    compared.
 
 ## Where the code goes beyond the brief
 
@@ -367,6 +386,8 @@ in three places. The theorems hold either way.
 - `NonosFormal/Saved.lean`: a saved reading. `SavedCase.lean` runs it.
 - `NonosFormal/Repo.lean`, `Fit.lean`, `FitKeeps.lean`, `FitNewest.lean`,
   `Job.lean`: downloads, trimming and saved jobs. `AgentCase.lean` runs them.
+- `NonosFormal/Limits.lean`: the highest speed. `../tests/model_sizes.py` reads
+  the sizes of the published models into `model_sizes.json`.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
@@ -375,6 +396,7 @@ in three places. The theorems hold either way.
 - `../tests/test_formal_diff.py`, `test_formal_agent.py`, `test_formal_guess.py`,
   `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`,
   `test_formal_budget.py`, `test_formal_stops.py`, `test_formal_saved.py`,
-  `test_formal_repo.py`, `test_formal_fit.py`, `test_formal_job.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
+  `test_formal_repo.py`, `test_formal_fit.py`, `test_formal_job.py`,
+  `test_formal_limits.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
   and the patch, `moe_cache_code.py` its expert cache, `lean_model.py` runs the
   model.

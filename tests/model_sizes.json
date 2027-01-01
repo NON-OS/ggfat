@@ -1,0 +1,107 @@
+{
+ "qwen4u": {
+  "file": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
+  "file_bytes": [
+   12709689632,
+   11520258240
+  ],
+  "pass_bytes": 2255333888
+ },
+ "qwen4u-iq4xs": {
+  "file": "Qwen4-35B-A3B-Uncensored-AD-IQ4_XS-00001-of-00002.gguf",
+  "file_bytes": [
+   22629933344,
+   12800286912
+  ],
+  "pass_bytes": 3122663936
+ },
+ "qwen4u-q4km": {
+  "file": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf",
+  "file_bytes": [
+   24496398624,
+   14080315584
+  ],
+  "pass_bytes": 3180990976
+ },
+ "qwen4u-q5km": {
+  "file": "Qwen4-35B-A3B-Uncensored-AD-Q5_K_M-00001-of-00002.gguf",
+  "file_bytes": [
+   28292243744,
+   15360344256
+  ],
+  "pass_bytes": 3299611136
+ },
+ "qwen4u-q6k": {
+  "file": "Qwen4-35B-A3B-Uncensored-AD-Q6_K-00001-of-00002.gguf",
+  "file_bytes": [
+   32381690144,
+   21760487616
+  ],
+  "pass_bytes": 3427406336
+ },
+ "qwen4u-q8": {
+  "file": "Qwen4-35B-A3B-Uncensored-Q8_0-00001-of-00002.gguf",
+  "file_bytes": [
+   38232744224,
+   21760487616
+  ],
+  "pass_bytes": 3610251776
+ },
+ "deepseek": {
+  "file": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q6_K.gguf",
+  "file_bytes": [
+   7558903648
+  ],
+  "pass_bytes": 6513936384
+ },
+ "deepseek-q4km": {
+  "file": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf",
+  "file_bytes": [
+   5780092768
+  ],
+  "pass_bytes": 5046011904
+ },
+ "deepseek4b": {
+  "file": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q4_K_M.gguf",
+  "file_bytes": [
+   2783449152
+  ],
+  "pass_bytes": 2697836544
+ },
+ "lfm8b": {
+  "file": "Huihui-LFM2.5-8B-A1B-abliterated.Q4_K_M.gguf",
+  "file_bytes": [
+   5155565376
+  ],
+  "pass_bytes": 1067415296
+ },
+ "qwen38fn": {
+  "file": "IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00001-of-00002.gguf",
+  "file_bytes": [
+   39665015072,
+   28800138432
+  ],
+  "pass_bytes": 4553779200
+ },
+ "qwen38q2": {
+  "file": "Q2_0/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-Q2_0-00001-of-00002.gguf",
+  "file_bytes": [
+   38021379872,
+   28800138432
+  ],
+  "pass_bytes": 4426892800
+ },
+ "deepseek41": {
+  "file": "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-Engram-Q3_K-00001-of-00007.gguf",
+  "file_bytes": [
+   5779232,
+   455086304,
+   84482513692,
+   37857465952,
+   37282531776,
+   36755743168,
+   26039645760
+  ],
+  "pass_bytes": 7709165568
+ }
+}

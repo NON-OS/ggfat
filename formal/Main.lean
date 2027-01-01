@@ -29,6 +29,7 @@
     M ..., B ...                 memory of the expert cache, see NonosFormal/BudgetCase.lean
     K ..., U ...                 a saved reading, see NonosFormal/SavedCase.lean
     F ..., W ..., J ...          conversation, archive and log of a job, see NonosFormal/AgentCase.lean
+    L speed bytes tokens         the highest speed, in thousandths of a token a second, see NonosFormal/Limits.lean
 -/
 import NonosFormal.Path
 import NonosFormal.Approval
@@ -40,6 +41,7 @@ import NonosFormal.ReadsCase
 import NonosFormal.BudgetCase
 import NonosFormal.SavedCase
 import NonosFormal.AgentCase
+import NonosFormal.Limits
 
 open Nonos
 
@@ -170,6 +172,7 @@ def evalLine (line : String) : Option String :=
     let resolved ← unhex resolved
     pure (AgentCase.evalFate P (absPath (← unhex base)) (absPath (← unhex name)) (← unhex member)
       (if resolved = "" then none else some (absPath resolved)))
+  | ["L", speed, bytes, tokens] => Limits.eval speed bytes tokens
   | ["J", events] => AgentCase.evalLog unhex events
   | _ => none
 
@@ -246,7 +249,8 @@ def selfCases : List (String × String × String) :=
     ("a file of a repository", s!"W {hex "/h"} {prot} - {hex "/h/p"} {hex "tool"} {hex "t-1/src/a.py"} -", "/h/p/tool/src/a.py"),
     ("a file that wants out", s!"W {hex "/h"} {prot} - {hex "/h/p"} {hex "tool"} {hex "t-1/../../a.py"} -", "left out"),
     ("a git hook", s!"W {hex "/h"} {prot} - {hex "/h/p"} {hex "tool"} {hex "t/.Git/hooks/x"} -", "left out"),
-    ("pieces of a reply", s!"J 0:{hex "ab"},0:{hex "c"},1:{hex "d"},7,1:{hex "e"}", "0:abc,1:d,7,1:e") ]
+    ("pieces of a reply", s!"J 0:{hex "ab"},0:{hex "c"},1:{hex "d"},7,1:{hex "e"}", "0:abc,1:d,7,1:e"),
+    ("7.7 GB for a token at 153 GB a second", "L 153000000000 7700000000 1", "19870") ]
 
 def main (args : List String) : IO UInt32 := do
   match args with
