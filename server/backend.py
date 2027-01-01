@@ -17,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 import parking
+import reasons
 import speeds
 import tuned
 from governor import GOVERNOR
@@ -33,6 +34,8 @@ CLOSED_TO_WEB_PAGES = {"LLAMA_ARG_CORS_ORIGINS": "localhost", "LLAMA_ARG_ENDPOIN
 
 THOUGHT_ENOUGH = "\n\nThat is enough thinking. I act on it now.\n"
 NO_THOUGHT, EMPTY_THOUGHT = "<think></think>", re.compile(r"^\s*<think>\s*</think>\s*")
+
+LAST_WORDS = 20_000            # bytes of its log that are searched for why a model did not start
 
 
 class ModelDied(RuntimeError):
@@ -106,7 +109,7 @@ class Backend:
         if m["kind"] == "llama":
             ggufs = [str(path / m["file"])] if m.get("file") else sorted(glob.glob(str(path / "*.gguf")))
             if not ggufs or not Path(ggufs[0]).exists():
-                raise FileNotFoundError(f"no .gguf in {path}")
+                raise FileNotFoundError(f"{key} is not on this computer: there is no .gguf file in {path}. Run scripts/setup.sh to get it")
             # split models: shard 1 opens the rest; extra flags (lazy SSD reads) come from models.json
             args = [a.replace("{model}", str(path)) for a in m.get("args", ["-c", "32768"])]
             if "-c" not in args:
@@ -209,6 +212,7 @@ class Backend:
                 raise RuntimeError(self.error)
             self.state, self.model, self.error = "loading", key, ""
             logf = os.fdopen(os.open(HOME / "backend.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
+            began = os.fstat(logf.fileno()).st_size
             try:
                 self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
                                              start_new_session=True, cwd=str(HOME), env=self.environment(key))
@@ -221,7 +225,11 @@ class Backend:
             t0 = time.time()
             while time.time() - t0 < timeout:
                 if self.proc.poll() is not None:
-                    self.state, self.error = "error", f"{key} exited with {self.proc.returncode}; see backend.log"
+                    with open(HOME / "backend.log", "rb") as file:
+                        file.seek(max(began, file.seek(0, os.SEEK_END) - LAST_WORDS))
+                        said = file.read().decode("utf-8", "replace")
+                    self.state, self.error = "error", reasons.start_failed(key, self.proc.returncode, said)
+                    log(self.error)
                     raise RuntimeError(self.error)
                 if self.alive() and self.proc.poll() is None:
                     if MODELS[key].get("engine") == "nonos":

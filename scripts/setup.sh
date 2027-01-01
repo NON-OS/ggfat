@@ -108,7 +108,8 @@ gm=("$REPO/scripts/get-models.sh")
 [ $tor = 1 ] && gm+=(--tor)
 [ $dry = 1 ] && gm+=(--dry-run)
 say "Download"
-"${gm[@]}" "${id_list[@]}" | sed 's/^/    /'
+"${gm[@]}" "${id_list[@]}" | sed 's/^/    /' \
+  || die "the download stopped. Check the internet connection and run this again: it goes on from where it stopped"
 
 # --- verify and register -----------------------------------------------------
 if [ $dry = 1 ]; then

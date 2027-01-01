@@ -12,6 +12,7 @@ from pathlib import Path
 
 import project_plan
 import project_store
+import reasons
 from agent import AGENT
 from config import log
 from sandbox import fresh_folder, project_folder
@@ -132,7 +133,7 @@ class Projects:
             self._work(project, stop)
         except Exception as e:                       # shown on the board: a project never ends without a reason
             log(f"project {project['id']}: {e}")
-            project.update(status="stopped" if stop.is_set() else "failed", why=str(e)[:300])
+            project.update(status="stopped" if stop.is_set() else "failed", why=reasons.why(e)[:300])
         finally:
             try:
                 project_store.save(project)

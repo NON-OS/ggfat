@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -147,7 +148,8 @@ class Tor:
         or then stands still. `over` ends the download early, for when another route was faster."""
         via_tor = True if tor_only() else (self.enabled if via_tor is None else via_tor)
         if via_tor and not self.running():
-            raise RuntimeError("Tor is on but not running (brew services start tor); refusing to go direct")
+            start = "sudo systemctl start tor" if sys.platform.startswith("linux") else "brew services start tor"
+            raise RuntimeError(f"Tor is on but not running ({start}); refusing to go direct")
         for _hop in range(6):
             url = plain_host(url)
             why = url_host_refusal(url)

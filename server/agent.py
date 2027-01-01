@@ -35,6 +35,7 @@ from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFO
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
 import jobstore
+import reasons
 from safety import FROM_THE_WEB, MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, inside_sandbox, jail_description, project_folder
 from signing import SIGNER, model_record, sign_receipt
@@ -819,7 +820,7 @@ class Agent:
             except Exception as e:
                 log(f"diff failed: {e}")
         except Exception as e:
-            self.emit(job, "error", text=str(e))
+            self.emit(job, "error", text=reasons.why(e))
         finally:
             finals = [e["text"] for e in job["events"] if e["kind"] == "final"]
             if finals and not job["tainted"] and job["trace"]:

@@ -17,6 +17,7 @@ from safety import FetchRefused
 from signing import SIGNER, sign_later
 from tools import strip_html
 import passages
+import reasons
 import speeds
 from tor import TOR
 import x_posts
@@ -177,7 +178,7 @@ class ChatRoutes:
             stop.set()
         except Exception as e:
             with contextlib.suppress(OSError):
-                self._sse({"kind": "error", "text": str(e)})
+                self._sse({"kind": "error", "text": reasons.why(e)})
 
     def _council(self, body: dict) -> None:
         """Fast model drafts, strong model reviews and writes the answer."""
@@ -222,4 +223,4 @@ class ChatRoutes:
             pass
         except Exception as e:
             with contextlib.suppress(OSError):
-                self._sse({"kind": "error", "text": str(e)})
+                self._sse({"kind": "error", "text": reasons.why(e)})

@@ -15,6 +15,7 @@ import erase
 import file_text
 import governor
 import power
+import reasons
 import speeds
 from chats import chat_vault
 from config import DEFAULT_MODEL, HOME, MODELS, SANDBOX, WEB, receipt, TOR_ONLY_FILE, tor_only
@@ -260,7 +261,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                     TOR.check()
                 return self._json(TOR.status())
         except Exception as e:
-            return self._json({"error": str(e)}, 500)
+            return self._json({"error": reasons.why(e)}, 500)
         self.send_error(404)
 
     def _project(self, action: str, body: dict) -> None:
