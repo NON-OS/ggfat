@@ -77,6 +77,14 @@ class Stops(unittest.TestCase):
         for what in ("stopped", "long prompts", "read ahead", "read early"):
             self.assertGreater(seen[what], 20, seen)
 
+    def test_memory_does_not_grow_with_every_long_prompt(self):
+        early = {**AHEAD, "LLAMA_MOE_EARLY": "8"}
+        seen, printed = self.runs(self.address, [early], (1, 2, 3), 300, 0)
+        self.assertGreater(seen["long prompts"], 100)
+        for lines in printed:
+            held = [int(held) for tokens, _, held in lines if tokens == "1"]        # with the whole cache, one token after the other
+            self.assertLess(max(held[-10:]), 1.3 * max(held[10:20]), "the memory of early reads stays when their cache goes")
+
 
 if __name__ == "__main__":
     unittest.main()
