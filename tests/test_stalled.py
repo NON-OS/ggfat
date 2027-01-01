@@ -46,6 +46,14 @@ class Stalled(ScriptedAgent):
         self.assertTrue(any("I ran `" in str(m["content"]) for m in seen[-1] if m["role"] == "user"))
         self.assertEqual(project.verdict(job)[0], "failed")
 
+    def test_the_same_note_again_is_told_how_to_end(self):
+        # on 1 January the 35B had written its report, and then saved the note that it was finished again and again
+        note = ("note", {"text": "REPORT.md is written. Task complete."})
+        job, seen = self.drive([("write_file", {"path": "REPORT.md", "content": "all good\n"}), *[note] * 9, "DONE: ok", "DONE: ok"])
+        self.assertIn("reply DONE:", seen[3][-1]["content"] + seen[3][-2]["content"])
+        self.assertEqual(len(job["notes"]), 1)
+        self.assertTrue(any(e["kind"] == "stalled" for e in job["events"]))
+
     def test_the_same_plan_again_switches_the_plan_tool_off_until_a_file_changes(self):
         # on 28 December a job designed a B-tree and then sent its plan 17 times instead of writing the code
         job, seen = self.drive([PLAN, PLAN, PLAN, self.files(self.GOOD)[0], "DONE: x", "DONE: x"])

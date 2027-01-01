@@ -31,7 +31,7 @@ from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_b
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE,
-                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
+                     NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
 import build_cache
@@ -665,11 +665,13 @@ class Agent:
                                + (self._next_step(job) if wrote_files(job) else ""))
                     else:
                         note = str(args.get("text", "")).strip()
-                        if note:
+                        known = note[:500] in job["notes"]
+                        idle += known
+                        if note and not known:
                             job["notes"].append(note[:500])
                             job["notes"] = job["notes"][-40:]
                         self.emit(job, "note", text=note[:500])
-                        ack = "Noted. It stays in view for the rest of the task."
+                        ack = NOTE_AGAIN if known else "Noted. It stays in view for the rest of the task."
                     job["trace"].append({"step": step, "tool": name, "args": args, "decision": "no approval needed",
                                          "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                          "tainted": job["tainted"], "output_sha256": ""})
