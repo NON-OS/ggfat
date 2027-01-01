@@ -285,6 +285,7 @@ echo "every expert, one pass   $ms ms"
         self.assertIn("only once", speed.doubt({speed.NOW: slow, "early 8": fast}))
         self.assertIn("from 10.3 to 20.9", speed.doubt({speed.NOW: slow + fast, "early 8": fast}))
         self.assertEqual(speed.doubt({speed.NOW: fast + self.rows(every=20.0)}), "")
+        self.assertIn("the charger", speed.doubt({speed.NOW: [{**r, "charger": False} for r in fast], "early 8": [{**r, "charger": True} for r in fast]}))
         write(self.home, {"bench/draft-1/results.json": json.dumps({"qwen38fn": {"rows": {speed.NOW: slow, "early 8": fast}, "switches": speed.SWITCHES}})})
         with mock.patch.object(speed, "HOME", self.home), mock.patch.object(tuned, "keep") as keep, mock.patch("builtins.print") as said:
             speed.use()

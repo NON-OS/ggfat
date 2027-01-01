@@ -239,13 +239,15 @@ def slow_start(rows: list[dict]) -> bool:
 
 def doubt(results: dict[str, list[dict]]) -> str:
     """Why these numbers cannot decide anything. A hot or busy machine halves the speed of whatever runs at that moment."""
+    if why := cool_start.uneven([r for rows in results.values() for r in rows]):
+        return why
     rows = results.get(NOW, [])
     rounds = [statistics.mean(r["tok_s"] for r in rows[i:i + len(PROMPTS)]) for i in range(0, len(rows), len(PROMPTS))]
     if len(rounds) < 2:
         return "the present setup ran only once, so a slow moment of the machine would look like a gain"
     if max(rounds) > STEADY * min(rounds):
         return f"the present setup itself went from {rounds[0]:.1f} to {rounds[-1]:.1f} tok/s: the machine was hot or busy during a run"
-    return cool_start.uneven([r.get("start_C") for rows in results.values() for r in rows])
+    return ""
 
 
 def use(lean: bool = False) -> None:
@@ -560,11 +562,12 @@ def measure(key: str, command: list[str], extra: dict, tokens: int, *, log: Path
             answer = post({**ask, "max_tokens": tokens, "messages": [{"role": "user", "content": prompt}]})
             t = answer["timings"]
             energy = meter.stop(t["predicted_n"]) or {}
-            charger = bool((power.read() or {}).get("on_ac"))
+            battery = power.read()
+            charger = bool((battery or {}).get("on_ac"))
             wrote, right = t["predicted_n"], t.get("draft_n_accepted") or 0
             rows.append({"prompt": name, "asked": {**ask, "max_tokens": tokens}, "prompt_tokens": t.get("prompt_n"), "tok_s": t["predicted_per_second"], "tokens": wrote, "drafted": t.get("draft_n") or 0,
                          "accepted": right, "per_pass": wrote / max(1, wrote - right), "heat_before": heat,
-                         "watts": energy.get("watts"), "charger": charger,
+                         "watts": energy.get("watts"), "charger": charger, "saver": power.profile(battery, power.low_power_mode()) == "saver",
                          "j_per_token": None if charger else energy.get("j_per_token"),       # on the charger the reading jumps about
                          "sha": hashlib.sha256(answer["choices"][0]["message"]["content"].encode()).hexdigest()[:16],
                          "heat_after": power.thermal_level(), "chip": watch.take(), "answer": answer["choices"][0]["message"]["content"]})

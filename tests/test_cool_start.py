@@ -44,14 +44,20 @@ class CoolStart(unittest.TestCase):
     def test_a_later_start_does_not_take_a_level_that_is_too_warm(self):
         (_, first), (waited, heat) = self.starts(lambda s: 52.0, lambda s: 75.0)
         self.assertEqual((first, waited, heat), (52.0, 600, 75.0))
-        self.assertIn("52 and 75 C", cool_start.uneven([first, heat]))
+        self.assertIn("52 and 75 C", cool_start.uneven([{"start_C": first}, {"start_C": heat}]))
 
     def test_without_a_thermometer_the_level_of_macos_decides(self):
         self.assertEqual(self.starts(lambda s: None, level=lambda s: int(s < 30)), [(30, None)])
-        self.assertEqual(cool_start.uneven([None, None]), "")
+        self.assertEqual(cool_start.uneven([{"start_C": None}, {}]), "")
 
     def test_starts_that_are_close_can_be_compared(self):
-        self.assertEqual(cool_start.uneven([53.0, None, 57.0]), "")
+        self.assertEqual(cool_start.uneven([{"start_C": heat, "charger": True, "saver": False} for heat in (53.0, None, 57.0)]), "")
+
+    def test_answers_with_and_without_the_charger_are_not_compared(self):
+        # the 180B on 1 January: 16.3 tok/s at 750 MHz on battery and 34.1 at 1,430 MHz after the charger went in
+        rows = [{"charger": False, "saver": True}, {"charger": True, "saver": False}]
+        self.assertIn("the charger was in for some", cool_start.uneven(rows))
+        self.assertIn("saved power during some", cool_start.uneven([{**row, "charger": False} for row in rows]))
 
 
 if __name__ == "__main__":

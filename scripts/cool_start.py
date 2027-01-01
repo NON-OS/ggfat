@@ -51,9 +51,15 @@ class CoolStart:
         return self.bar is None and bool(before) and before[-1] - heat < 1
 
 
-def uneven(starts: list[float | None]) -> str:
-    """Why setups that started this warm cannot be compared, or nothing."""
-    known = [heat for heat in starts if heat is not None]
+def uneven(rows: list[dict]) -> str:
+    """Why answers that were measured in another state of the machine cannot be compared, or nothing. Said after the last one: the
+    charger can go in at any time, and on 1 January it doubled the clock in the middle of a table."""
+    states = {"plugged" if r.get("charger") else "on battery" for r in rows if "charger" in r}
+    if len(states) > 1:
+        return "the charger was in for some answers and not for others, and macOS gives the chip less power on battery"
+    if len({r["saver"] for r in rows if "saver" in r}) > 1:
+        return "macOS saved power during some answers and not during others"
+    known = [r["start_C"] for r in rows if r.get("start_C") is not None]
     if known and max(known) - min(known) > FAR:
         return f"the setups started between {min(known):.0f} and {max(known):.0f} C, and a warm chip is slower"
     return ""
