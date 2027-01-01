@@ -88,6 +88,11 @@ class NoCircles(unittest.TestCase):
         self.assertFalse(any(self.thinks))
         self.assertEqual(sum(m["content"] == agent.THINK_ALOUD for m in msgs), 1)
 
+    def test_a_model_asked_for_its_reasons_may_also_finish(self):
+        # on 1 January the 35B noted "the one call: report DONE" and sent its plan, 27 times: a call was all it had been offered
+        self.assertIn("DONE:", agent.THINK_ALOUD)
+        self.assertIn("This once", agent.THINK_ALOUD)
+
     def test_a_file_that_goes_back_and_forth_makes_it_think(self):
         self.drive([("write_file", {"path": "a.txt", "content": text}) for text in ("one", "two", "one")])
         self.assertEqual(self.thinks[:4], [False, False, False, agent.THINK["stuck"]])
