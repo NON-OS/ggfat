@@ -3,6 +3,7 @@ The tests with a real package need GGFAT_BENCH_SOURCES, the folder the archives 
 import hashlib
 import io
 import os
+import shutil
 import sys
 import tarfile
 import unittest
@@ -69,6 +70,15 @@ class RealPackages(ProjectFolder):
         self.assertEqual(self.check("review_package", {"REVIEW.md": review}), "")
         self.assertIn("found 2 of 6", self.check("review_package", {"REVIEW.md": review.replace("_headers", "_util").replace("_writers", "_util")}))
         self.assertIn("at most", self.check("review_package", {"REVIEW.md": "".join(f"h11/_writers.py:{n} bad\n" for n in range(1, 40))}))
+
+    def test_an_upgrade_passes_when_old_tokens_still_work(self):
+        task = bench_agent.TASKS / "upgrade_package"
+        bench_sources.start(task, self.dir)
+        shutil.rmtree(self.dir / "vendor")
+        (self.dir / "vendor_new").rename(self.dir / "vendor")
+        self.assertTrue(bench_agent.check(task, self.dir))           # the old code with the new library
+        shutil.copytree(Path(__file__).parent / "fixtures" / "package_answers" / task.name, self.dir, dirs_exist_ok=True)
+        self.assertEqual(bench_agent.check(task, self.dir), "")
 
     def test_untouched_packages_do_not_pass(self):
         for task in sorted(bench_agent.TASKS.glob("*/source.json")):
