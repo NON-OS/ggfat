@@ -13,6 +13,7 @@
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
     ggfat speed --where qwen4u  the same for the 35B
+    ggfat speed --where --prompt the same while the 180B reads the long prompt of --prompt in its biggest chunks
     ggfat speed --swings        the 180B answers one question ten times: how even its speed is, and what the chip did
     ggfat speed --hot           the 180B as a day of work finds it: a warm computer and a page of text to read first, with ways to spend less power
     ggfat speed --use           run with the fastest setup of the last measurement from now on
@@ -504,18 +505,25 @@ def prompts(key: str, folder: Path) -> list[dict]:
     return rows
 
 
-def where(key: str, helper: Path | None, folder: Path) -> str:
-    """The operations the GPU spent most time on while the model wrote one edit. The 180B leans toward experts in memory; a model
-    that is whole in memory has nothing to lean toward and runs as it does now, but on our engine, the only one that can tell."""
+def where(key: str, helper: Path | None, folder: Path, reading: bool = False) -> str:
+    """The operations the GPU spent most time on while the model wrote one edit, or read the long prompt of --prompt. The 180B leans
+    toward experts in memory; a model that is whole in memory has nothing to lean toward and runs as it does now, but on our engine,
+    the only one that can tell."""
     streamed = key in STREAMED
     command = setups(key, helper)[f"helper, {max(AHEAD)} ahead" if helper and streamed else NOW]
     if not streamed:
         command = [engine.engine_binary({"engine": "nonos"}), *command[1:]]
+    lean = {tuned.LEAN: "0.25"} if streamed else {}
+    ask = {"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 120,
+           "messages": [{"role": "user", "content": PROMPTS["edit"]}]}
+    if reading:
+        _, chunk, cache = READING[-1]
+        command, ask = engine.in_big_chunks(command, chunk), as_chat(key, long_question(), 1)
+        lean = engine.big_reads(SMALL, cache * 1024)        # a prompt never leans, and one token keeps writing out of the shares
     log = folder / f"{key}-where.log"
     cool_down()
-    with started(key, command, log, {**tuned.switches(key), **({tuned.LEAN: "0.25"} if streamed else {}), "LLAMA_METAL_PROFILE": "1"}):
-        post({"temperature": 0, "cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}, "max_tokens": 120,
-              "messages": [{"role": "user", "content": PROMPTS["edit"]}]})
+    with started(key, command, log, {**tuned.switches(key), **lean, "LLAMA_METAL_PROFILE": "1"}):
+        post(ask, 3600)
     found = re.findall(r"nonos_prof: (.*)", log.read_text(errors="replace"))
     return "\n".join(found) or "This engine cannot tell: build it again (engine/build.sh)."
 
@@ -620,6 +628,8 @@ def main() -> None:
         pass
     elif (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot) and args.models not in ([], *([k] for k in STREAMED)):
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
+    if args.where and args.prompt and args.models == ["qwen4u"]:
+        parser.error("--where --prompt is about the experts the 180B streams")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot or args.models):
         parser.error("--context compares the 35B with itself, on its own")
     keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
@@ -643,7 +653,7 @@ def main() -> None:
         return print(f"\n{text}\n\nKept in {folder}")
     if args.where:
         print(f"\n{MODELS[keys[0]]['label']}: where the GPU spends its time, slower than normal on purpose", flush=True)
-        text = where(keys[0], args.helper or find_helper(keys[0]), folder)
+        text = where(keys[0], args.helper or find_helper(keys[0]), folder, reading=args.prompt)
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     if args.hot:

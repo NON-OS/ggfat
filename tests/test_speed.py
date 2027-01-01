@@ -193,7 +193,7 @@ echo "every expert, one pass   $ms ms"
             log.write_text(says.pop(0))
             self.assertEqual(switches["LLAMA_METAL_PROFILE"], "1")
             yield
-        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", lambda ask: {}), mock.patch.object(speed, "cool_down", lambda: None), \
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", lambda ask, timeout: {}), mock.patch.object(speed, "cool_down", lambda: None), \
                 mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)):
             says = ["x\nnonos_prof: 40.0% MUL_MAT_ID\n", ""]
             for want in ("40.0% MUL_MAT_ID", "build it again"):
@@ -207,10 +207,26 @@ echo "every expert, one pass   $ms ms"
             seen.append((command[0], "helper.gguf" in command, tuned.LEAN in switches))
             log.write_text("nonos_prof: 40.0% MUL_MAT_ID\n")
             yield
-        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", lambda ask: {}), mock.patch.object(speed, "cool_down", lambda: None), \
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", lambda ask, timeout: {}), mock.patch.object(speed, "cool_down", lambda: None), \
                 mock.patch.object(speed.BACKEND, "command", lambda key: list(NOW)), mock.patch.object(speed.engine, "engine_binary", lambda spec: "ours"):
             self.assertIn("40.0%", speed.where("qwen4u", Path("helper.gguf"), self.home))
         self.assertEqual(seen, [("ours", False, False)])
+
+    def test_where_reads_the_long_prompt_in_big_chunks_and_writes_next_to_nothing(self):
+        seen, asked = [], []
+
+        @contextlib.contextmanager
+        def started(key, command, log, switches):
+            seen.append((command, switches))
+            log.write_text("nonos_prof: 40.0% FLASH_ATTN_EXT\n")
+            yield
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "post", lambda ask, timeout: asked.append(ask)), \
+                mock.patch.object(speed, "cool_down", lambda: None), mock.patch.object(speed.BACKEND, "command", lambda key: ["engine", "-b", "1024", *NOW[1:]]):
+            self.assertIn("FLASH_ATTN_EXT", speed.where("qwen38fn", Path("helper.gguf"), self.home, reading=True))
+        (command, switches), = seen
+        self.assertEqual([command[command.index(f) + 1] for f in ("-b", "-ub", "--spec-draft-n-ubatch")], ["8192", "8192", "1024"])
+        self.assertEqual((switches[speed.engine.READ], switches["LLAMA_METAL_PROFILE"], tuned.LEAN in switches), ("1024,3072", "1", False))
+        self.assertEqual((asked[0]["max_tokens"], asked[0]["messages"][0]["content"]), (1, speed.long_question()))
 
     def test_record_leans_and_use_keeps_that_only_when_asked(self):
         runs = []
