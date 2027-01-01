@@ -5,8 +5,15 @@ import re
 import subprocess
 import sys
 import tempfile
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:                         # Python 3.10 has none of its own
+    try:
+        import tomli as tomllib
+    except ModuleNotFoundError:
+        from pip._vendor import tomli as tomllib
 
 USES = {"money": set(), "stock": {"money"}, "billing": {"money"}, "shop": {"money", "stock", "billing"}}
 ROOT = Path.cwd()
