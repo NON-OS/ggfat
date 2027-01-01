@@ -26,7 +26,8 @@ def asked(task: str) -> bool:
 def saw(job: dict, shown: str) -> None:
     """Keeps which lines of each file the model was shown, one file or several in a row."""
     heads = list(_SHOWN.finditer(shown))
-    for head, after in zip(heads, [*(h.start() for h in heads[1:]), len(shown)], strict=True):
+    ends = [head.start() for head in heads[1:]] + [len(shown)]
+    for head, after in zip(heads, ends, strict=False):          # no head at all when the read failed
         job.setdefault("lines_read", {}).setdefault(head[1], set()).update(map(int, _NUMBER.findall(shown, head.end(), after)))
 
 

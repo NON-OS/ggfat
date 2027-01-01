@@ -56,6 +56,10 @@ class InAJob(ScriptedAgent):
         self.assertEqual(self.told(job), [])
         self.assertIn("gone.py:", seen[1][-1]["content"])
 
+    def test_a_failed_read_does_not_end_the_job(self):
+        job, _ = self.drive([("read_file", {"path": "gone.py"}), "DONE: fine"])
+        self.assertEqual([e["text"] for e in job["events"] if e["kind"] == "error"], [])
+
     def test_files_that_do_not_fit_are_named(self):
         write(self.dir, {"big.py": "x = 1\n" * 1500, "more.py": "y = 1\n" * 1500})
         _, seen = self.drive([("read_files", {"paths": ["big.py", "more.py"]}), "DONE: fine"], task="Review this code")
