@@ -35,6 +35,14 @@ class Look:
         text, mode = self.files.get(file, (None, 0))
         return text, mode & 0o111, self.leads.get(file)
 
+    def repositories(self) -> set[Path] | None:
+        """Every .git folder, what git keeps in one for submodules and worktrees, and every .git file that leads to one. None when
+        a part of the folder could not be looked at."""
+        if self.unchecked or self.closed:
+            return None
+        found = {place for place in self.places if ".git" in map(fold, place.parts)}
+        return {path for path in found | self.leads.keys() if path.is_relative_to(self.work)}
+
     def _entries(self, folder: str | Path) -> list[os.DirEntry]:
         try:
             try:

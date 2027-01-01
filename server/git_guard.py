@@ -19,6 +19,7 @@ from git_files import ASIDE, NOT_PLAIN, put_back
 from git_names import harmless, inside, settings
 from git_state import Look
 from linux_sandbox import GIT_PROGRAMS
+from sandbox import _LOCAL
 
 OWN_FOLDER = b".\n"              # a commondir that says what git does without one
 ROUNDS = 5                       # one file taken back can leave another that led to it. A program still running could go on for ever
@@ -107,7 +108,7 @@ def clear_stand_ins(work: Path) -> None:
         _clear([work / ".git" / name for name in kept["made"] if name in GIT_PROGRAMS])
 
 
-def _take_back(work: Path, before: Look, undone: list[str]) -> None:
+def _take_back(work: Path, before: Look, undone: list[str]) -> Look:
     left: list[str] = []
     for _ in range(ROUNDS):
         look = Look(work, frozenset(before.closed))
@@ -124,6 +125,14 @@ def _take_back(work: Path, before: Look, undone: list[str]) -> None:
         left += map(str, changed)
     if left := [what for what in [*left, *look.unchecked] if what not in before.unchecked]:
         raise NotChecked(STOPPED.format(what=_readable(left)))
+    return look
+
+
+def _hold(before: Look) -> None:
+    """Names the repositories that the macOS sandbox holds during the command: all but those this task made, which are only looked
+    at afterwards so that it can go on working in them. The project's own is always held, as on Linux."""
+    there, made = before.repositories(), getattr(_LOCAL, "made", set())
+    _LOCAL.held = None if there is None else {path for path in there if path not in made or path == before.work / ".git"}
 
 
 @contextlib.contextmanager
@@ -143,11 +152,13 @@ def _checked(work: Path, made: list[Path], undone: list[str]) -> Iterator[list[s
         if told_once := after_a_kill(work, before):
             raise NotChecked(told_once)          # the next task starts from what is there then
         git_turns.begin(before, made)
+        _hold(before)
         yield undone
     finally:
         _clear(made)
         try:
-            _take_back(work, before, undone)
+            after = _take_back(work, before, undone)
+            _LOCAL.made = getattr(_LOCAL, "made", set()) | ((after.repositories() or set()) - (before.repositories() or set()))
             if undone:
                 log(f"git files taken back in {work}: {_readable(undone)}")     # a tool that failed says nothing of it
         except Exception as e:

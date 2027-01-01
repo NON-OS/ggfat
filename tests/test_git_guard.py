@@ -139,7 +139,8 @@ class GitGuard(GitProject):
         self.repository(inner)
         self.git("config", "filter.big.clean", "big clean %f", at=inner)
         self.assertNotIn("GGFAT took back", self.run_command("echo two > inner/a.txt; mv inner moved"))
-        self.assertIn("big clean", (self.dir / "moved/.git/config").read_text())
+        at = "inner" if sys.platform == "darwin" else "moved"           # the sandbox of a Mac holds it in its place
+        self.assertIn("big clean", (self.dir / at / ".git/config").read_text())
 
     def test_the_mac_profile_names_git_files_in_any_letter_case(self):
         self.repository()

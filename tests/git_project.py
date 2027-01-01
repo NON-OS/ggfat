@@ -14,7 +14,7 @@ class GitProject(ProjectFolder):
     def setUp(self):
         super().setUp()
         sandbox._LOCAL.root = self.dir
-        self.addCleanup(lambda: sandbox._LOCAL.__dict__.pop("root", None))
+        self.addCleanup(lambda: [sandbox._LOCAL.__dict__.pop(k, None) for k in ("root", "held", "made")])
 
     def git(self, *words, at=None):
         return subprocess.run([*WHO.split(), *words], cwd=at or self.dir, env=ENV, capture_output=True, text=True, check=True).stdout

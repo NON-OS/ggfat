@@ -838,7 +838,7 @@ class Agent:
             self.emit(job, "done")
             if cache := getattr(_LOCAL, "cache", None):
                 build_cache.drop(cache)
-            for k in ("root", "net", "jid", "seen", "stop", "cache"):
+            for k in ("root", "net", "jid", "seen", "stop", "cache", "held", "made"):
                 _LOCAL.__dict__.pop(k, None)
 
 

@@ -11,6 +11,8 @@ from pathlib import Path
 from config import FORBIDDEN_PATHS, HOME, SANDBOX
 from file_names import fold
 from linux_sandbox import GIT_PROGRAMS, bwrap_argv
+from mac_git_rules import quoted
+import mac_git_rules
 import made_folders
 import naming
 from tor import _tor_endpoint
@@ -126,24 +128,20 @@ def seatbelt_profile(net: str = "off", folder: Path | None = None, history: Path
     folders, and no network. net="tor" opens exactly one hole: the local
     Tor SOCKS port. There is never direct outbound access. `history` is the undo history, for GGFAT's own git
     only: agent commands can neither read nor write it."""
-    def q(p) -> str:
-        return '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
     if net not in NET_MODES:
         raise ValueError(f"net must be one of {NET_MODES}")
     tmp = [Path("/private/tmp"), Path("/private/var/folders"), Path("/dev")]
     work = Path(os.path.realpath(folder or root()))
-    writable = " ".join(f"(subpath {q(p)})" for p in [work, *tmp, *([Path(os.path.realpath(history))] if history else [])])
-    private = " ".join(f"(subpath {q(p.resolve() if p.exists() else p)})" for p in FORBIDDEN_PATHS)
-    any_case = "|".join("".join(f"[{c}{c.upper()}]" for c in name) for name in ("hooks", "config", "commondir", "info/attributes", "objects/info/alternates"))      # a Mac opens .git/Hooks as hooks
+    writable = " ".join(f"(subpath {quoted(p)})" for p in [work, *tmp, *([Path(os.path.realpath(history))] if history else [])])
+    private = " ".join(f"(subpath {quoted(p.resolve() if p.exists() else p)})" for p in FORBIDDEN_PATHS)
     prof = ("(version 1)\n(allow default)\n"
             f"(deny file-write* (require-not (require-any {writable})))\n"
             f"(deny file-read* {private})\n"
             "(deny lsopen)\n(deny appleevent-send)\n(deny job-creation)\n"      # another app would start outside
-            f"(deny file-write* (require-all (subpath {q(work)}) (regex #\"/\\.[gG][iI][tT]/(.*/)?({any_case})\")))\n"
-            f"(deny file-write-unlink (require-all (subpath {q(work)}) (regex #\"/\\.[gG][iI][tT]$\")))\n"
+            f"{mac_git_rules.rules(work, getattr(_LOCAL, 'held', None))}"
             "(deny network-outbound)\n")
     if (work / ".git").is_file():           # of a worktree or submodule: it says where the repository is
-        prof += f"(deny file-write* (literal {q(work / '.git')}))\n"
+        prof += f"(deny file-write* (literal {quoted(work / '.git')}))\n"
     if net == "tor":
         host, port = _tor_endpoint()
         if host not in ("127.0.0.1", "localhost"):
@@ -151,7 +149,7 @@ def seatbelt_profile(net: str = "off", folder: Path | None = None, history: Path
         prof += f'(allow network-outbound (remote ip "localhost:{port}"))\n'
     if history:
         real = Path(os.path.realpath(history))
-        prof += f"(allow file-read-metadata (literal {q(real.parent)}))\n(allow file-read* file-write* (subpath {q(real)}))\n"
+        prof += f"(allow file-read-metadata (literal {quoted(real.parent)}))\n(allow file-read* file-write* (subpath {quoted(real)}))\n"
     return prof
 
 

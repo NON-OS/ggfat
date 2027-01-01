@@ -26,9 +26,11 @@ class GuardStops(ScriptedAgent):
         command = f"git init -q; printf '{settings}' > .git/config; touch ready; sleep 60"
         server = str(Path(git_guard.__file__).parent)
         with subprocess.Popen([sys.executable, "-c", code, server, str(self.dir), command]) as process:
-            while not (self.dir / "ready").exists():
+            late = time.monotonic() + 30
+            while not (self.dir / "ready").exists() and time.monotonic() < late:
                 time.sleep(0.05)
             process.kill()
+        self.assertEqual((self.dir / ".git/config").read_text(), settings, "the command could not make a repository")
         rec = {"id": "0" * 12, "task": "x", "root": str(self.dir), "model": "m", "net": "off", "events": []}
         shown = nl.AGENT._from_disk(rec)["events"][0]["text"]
         self.assertIn(".git/config", shown)

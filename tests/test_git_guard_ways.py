@@ -148,7 +148,9 @@ class WaysAround(GitProject):
         bad = f"mkdir s; cd s; {WHO} init -q; cp .git/config ../good; {self.settings('.git/config')} cp .git/config ../bad; "
         first = threading.Thread(target=self.as_task, args=(bad + "sleep 2",))
         first.start()
+        late = time.monotonic() + 30
         while not (self.dir / "bad").exists():
+            self.assertLess(time.monotonic(), late, "the first task made no repository")
             time.sleep(0.05)
         self.as_task("sleep 2.5; cp bad s/.git/config")
         first.join()
