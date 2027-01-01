@@ -224,7 +224,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 if model not in MODELS:
                     return self._json({"error": f"unknown model {model}" if model else
                                        "no model is installed yet: open MACHINE to pick one"}, 400)
-                jid = AGENT.start(body["task"], model, auto=bool(body.get("auto")),
+                jid = AGENT.start(str(body.get("task", "")), model, again=body.get("again") is True, auto=bool(body.get("auto")),
                                   max_steps=int(body.get("max_steps", 60)), folder=body.get("folder", "").strip(),
                                   net=net, follow=str(body.get("follow", "")), brain=str(body.get("brain", "")))
                 return self._json({"id": jid, "folder": str(AGENT.jobs[jid]["root"])})

@@ -117,6 +117,18 @@ function offerFollowUp(id, folder, on = true) {
   $("button", followBar).onclick = () => { offerFollowUp(id, folder, !on); $("#agentIn").focus(); };
 }
 
+// A task that was cut off goes on from what GGFAT recorded of it: same task, same folder, same internet setting
+function offerAgain(id, folder) {
+  const card = addCard("note", `<div class="lbl">Not finished</div>The files are as it left them. <button type="button" class="ghost">Carry on with this task</button>`);
+  $("button", card).onclick = async () => {
+    const r = await api("/api/agent/start", { follow: id, again: true, model: $("#aModel").value, auto: $("#aAuto").checked, brain: $("#aDeep").checked ? "qwen38fn" : "" });
+    if (r.error) return void addCard("error", esc(r.error));
+    $("button", card).remove();
+    followBar.hidden = true;
+    watch(r.id, performance.now(), r.folder || folder);
+  };
+}
+
 let events = null;                       // the open event stream: only one session is on screen
 let ticker = 0;
 function leave() {
@@ -224,6 +236,7 @@ function watch(id, t0, folder, live = true, follow = true) {
   $("#agentUndo").hidden = true;
   let cooling = null, rests = 0, rested = 0;
   let card = null, thought = null, said = "", step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
+  let cut = false;                     // it ended before it was done, by an error or by the user
   let ending = ["✓", "finished"];      // what the tab and the bar say once the task is over
   const bar = $("#agentBar");
   bar.hidden = false;
@@ -424,10 +437,12 @@ function watch(id, t0, folder, live = true, follow = true) {
       case "error":
         if (card && !thought && $(".what", card)?.textContent === "thinking…") card.remove();     // that step never came
         addCard("error", `<div class="lbl">It stopped with an error</div>${esc(x.text || "no reason was recorded")}`);
+        cut = true;
         ending = ["✕", `failed: ${x.text || "no reason was recorded"}`.slice(0, 160)];
         break;
       case "stopped":
         addCard("error", "stopped by you");
+        cut = true;
         ending = ["■", "stopped"];
         break;
       case "done":
@@ -443,6 +458,7 @@ function watch(id, t0, folder, live = true, follow = true) {
         action = ending[1];
         title(ending[0]);
         if (!projectRunning()) offerFollowUp(id, folder, follow);
+        if (cut && !projectRunning()) offerAgain(id, folder);
         paint(false);
         break;
     }

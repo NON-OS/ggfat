@@ -15,6 +15,7 @@ import agent_checks
 import circles
 import cut_write
 import gate
+import handover
 import leftovers
 import memory_store
 import naming
@@ -56,9 +57,9 @@ PIN_START = PIN.split(" (", 1)[0]
 PIN_EVERY = 8                   # replies after which the plan and notes are shown again
 LONG_EDIT = 400                 # characters. Writing 2,545 of them twice took the 180B over three minutes
 THINK_ELSE = 1500               # and in the others: the review and tests that fail again
-STALL = 5                       # repeated calls without a file change before GGFAT steps in
 CRASHES = 2                     # times in a row the model is started again after it ended in the middle of a reply
 CRASH_REST = 5                  # seconds before that: what took its memory may need a moment to let go
+STALL = 5                       # repeated calls without a file change before GGFAT steps in
 
 
 def _is_pin(m: dict) -> bool:
@@ -96,14 +97,6 @@ def read_arguments(text: str) -> tuple[dict, str]:
     return (args, "") if isinstance(args, dict) else ({}, "it is not an object")
 
 
-def followup(task: str, prior: dict | None) -> str:
-    """A follow-up task carries the earlier task and its report, so "now add a --pretty flag" makes sense."""
-    if not prior:
-        return task
-    return (f"This continues earlier work in this same folder.\nEarlier task: {prior['task']}\n"
-            f"Your report then:\n{prior['final'][:3000]}\n\nNew task: {task}\n"
-            "Start by mapping the folder to see where things stand, then do the new task in the existing project. "
-            "Keep its layout and style, and keep every existing test passing.")
 
 class Agent:
     def __init__(self) -> None:
@@ -174,9 +167,10 @@ class Agent:
         return {"running": self.summary(running) if running else None, "last": self.summary(last) if last else None}
 
     def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 60, folder: str = "",
-              net: str = "off", follow: str = "", brain: str = "", work: Path | None = None, milestone: bool = False) -> str:
+              net: str = "off", follow: str = "", brain: str = "", work: Path | None = None, milestone: bool = False, again: bool = False) -> str:
         """Starts a job and returns its id. `work` is a folder already checked by the caller, in place of `folder`.
-        A `milestone` of a project is always tested at the end, whatever tools it used."""
+        A `milestone` of a project is always tested at the end, whatever tools it used. `again` carries on with the task of
+        `follow`, which was cut off, in its folder and with its internet setting."""
         if work is None and SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
             SANDBOX.mkdir(parents=True, exist_ok=True)
             job = self.new_job(task, model, auto, SANDBOX, net)
@@ -194,6 +188,10 @@ class Agent:
         if prev and (not prev["done"] or prev["root"] == SANDBOX
                      or (folder and project_folder(folder) != prev["root"]) or (work and work != prev["root"])):
             prev = None                   # a follow-up continues a finished job's project, nothing else
+        if again:
+            if not prev:
+                raise ValueError("this task cannot be carried on: it is still running, or it was deleted")
+            task, net = prev["task"], prev["net"]
         if prev:
             work, fresh = prev["root"], False
         elif work:
@@ -205,10 +203,13 @@ class Agent:
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
             del self.jobs[jid]   # out of memory after an hour; get() reads it back from disk if you open it again
         job = self.new_job(task, model, auto, work, net)
-        job["fresh"], job["milestone"], job["title"] = fresh, milestone, naming.title(task)
+        # a task that is carried on may find everything done, and its work is tested all the same
+        job["fresh"], job["milestone"], job["title"] = fresh, milestone or again, naming.title(task)
         job["brain"] = brain if brain and brain in MODELS and brain != model else ""
         if prev:
-            job["prior"] = self.summary(prev)
+            job["prior"] = {**self.summary(prev), "again": again}
+            job["prior"]["facts"] = handover.facts(prev["events"], steps=again or not job["prior"]["final"])
+            job["plan"] = list(prev["plan"]) if again else []
             if prev["tainted"]:                         # its report is in the new task, so the caution carries on
                 job["tainted"], job["taint_reason"] = True, f"continues a task that {prev['taint_reason']}"
             else:
@@ -440,7 +441,7 @@ class Agent:
             ctx = model_ctx(MODELS.get(job["model"], {}))
             budget_ctx = ctx   # lowered when the server counts more tokens than fit() estimated
             msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"], skills=skills.catalog())},
-                    {"role": "user", "content": followup(job["task"], job.get("prior"))
+                    {"role": "user", "content": handover.followup(job["task"], job.get("prior"))
                      + agent_checks.briefing(job, ctx, self.emit)}]
             job["gates"], job["verified"] = 0, "not run"
             nudges = 0
