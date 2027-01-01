@@ -24,7 +24,7 @@ import project_memory
 import repo_fetch
 import review_check
 import skills
-from backend import BACKEND, ContextOverflow
+from backend import BACKEND, ContextOverflow, ModelDied
 from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
@@ -57,6 +57,8 @@ PIN_EVERY = 8                   # replies after which the plan and notes are sho
 LONG_EDIT = 400                 # characters. Writing 2,545 of them twice took the 180B over three minutes
 THINK_ELSE = 1500               # and in the others: the review and tests that fail again
 STALL = 5                       # repeated calls without a file change before GGFAT steps in
+CRASHES = 2                     # times in a row the model is started again after it ended in the middle of a reply
+CRASH_REST = 5                  # seconds before that: what took its memory may need a moment to let go
 
 
 def _is_pin(m: dict) -> bool:
@@ -551,12 +553,21 @@ class Agent:
                         budget_ctx = shrink_budget(budget_ctx, ContextOverflow("context full"), ctx)
                         log(f"agent {job['id']}: no room to answer in the context; trimming to {budget_ctx}")
                         self.emit(job, "trim", tokens=0, context=ctx)
+                    except ModelDied as died:
+                        job["crashes"] = job.get("crashes", 0) + 1
+                        if job["crashes"] > CRASHES or attempt == 3 or job["stop"].is_set():
+                            raise
+                        reply, native, sent = "", [], ""      # nothing of a half reply was carried out
+                        log(f"agent {job['id']}: {died}")
+                        self.emit(job, "restarted", text=str(died))
+                        job["stop"].wait(CRASH_REST)
                     except ContextOverflow as over:
                         if attempt == 3 or reply or native:
                             raise
                         budget_ctx = shrink_budget(budget_ctx, over, ctx)
                         log(f"agent {job['id']}: {over.n_prompt} tokens over a {over.n_ctx} context; trimming to {budget_ctx}")
                         self.emit(job, "trim", tokens=over.n_prompt, context=over.n_ctx)
+                job["crashes"] = 0
                 if BACKEND.last_net:
                     job["nets"].append(BACKEND.last_net)
                 job["phase"] = None

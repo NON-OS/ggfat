@@ -401,6 +401,9 @@ function watch(id, t0, folder, live = true, follow = true) {
       case "stalled":
         addCard("changes", `<div class="lbl">Going in circles</div>it repeated itself without changing a file, so GGFAT stepped in`);
         break;
+      case "restarted":
+        addCard("changes", `<div class="lbl">Model started again</div>${esc(x.text)}. The task goes on from this step`);
+        break;
       case "cool":                       // one line for the whole task, moved along: a hot day has dozens of rests
         rests += 1;
         rested += x.seconds;

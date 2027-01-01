@@ -20,7 +20,7 @@ import parking
 import speeds
 import tuned
 from governor import GOVERNOR
-from engine import KEEPS_LITTLE, big_reads, engine_binary, in_big_chunks, moe_cache_mib, read_chunk, reads_big, warm_up
+from engine import KEEPS_LITTLE, big_reads, engine_binary, in_big_chunks, moe_cache_mib, on_processor, read_chunk, reads_big, warm_up, without_draft_heads
 from loopback import open_local
 from sysinfo import footprint_gb, memory, model_server_on, other_model_servers
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
@@ -33,6 +33,10 @@ CLOSED_TO_WEB_PAGES = {"LLAMA_ARG_CORS_ORIGINS": "localhost", "LLAMA_ARG_ENDPOIN
 
 THOUGHT_ENOUGH = "\n\nThat is enough thinking. I act on it now.\n"
 NO_THOUGHT, EMPTY_THOUGHT = "<think></think>", re.compile(r"^\s*<think>\s*</think>\s*")
+
+
+class ModelDied(RuntimeError):
+    """The model process ended or broke in the middle of an answer. The next request starts it again."""
 
 
 class ContextOverflow(RuntimeError):
@@ -109,6 +113,8 @@ class Backend:
                 args = [*args, "-c", "32768"]
             if (measured := tuned.drafting(key)) is not None:      # fastest on this computer, see `ggfat speed`
                 args = [*tuned.without_drafting(args), *measured]
+            elif on_processor(engine_binary(m)):
+                args = without_draft_heads(args)
             if reads_big(m):
                 args = in_big_chunks(args, read_chunk(args))
             if m.get("moe_cache"):
@@ -265,9 +271,11 @@ class Backend:
         self.answering += 1
         try:
             yield from self._stream(*args, **kwargs)
-        except (OSError, http.client.HTTPException):
+        except (OSError, http.client.HTTPException) as e:
             if stop is None or not stop.is_set():       # else the caller hung up, see open_local
-                raise
+                if isinstance(e, urllib.error.HTTPError) or not self._ended():
+                    raise
+                raise self._died() from e
         finally:
             self.answering -= 1
 
@@ -399,7 +407,7 @@ class Backend:
         if not whole and not (stop_flag is not None and stop_flag.is_set()):
             if proc is not None and proc in self.unloaded:
                 raise RuntimeError("the model was unloaded before the answer was complete. The next question loads it again")
-            raise RuntimeError("the model was stopped before the answer was complete")      # crashed, unloaded or switched
+            raise self._died()
         self.full = self.cut and 0 < written < max_tokens
         speeds.note(key, timings)
         dt = time.time() - t0
@@ -409,6 +417,17 @@ class Backend:
             self.last_tok_s = n / dt
         if calls:
             yield "tool_calls", [calls[i] for i in sorted(calls)]
+
+    def _ended(self) -> bool:
+        """Whether the model process is gone. Its connection can close a moment before it is."""
+        try:
+            return self.proc is None or self.proc.wait(timeout=2) is not None
+        except subprocess.TimeoutExpired:
+            return False
+
+    def _died(self) -> ModelDied:
+        code = f", exit code {self.proc.returncode}" if self._ended() and self.proc else ""
+        return ModelDied(f"the model stopped before the answer was complete{code}. The reason is at the end of {HOME / 'backend.log'}")
 
     def _failed(self, err) -> None:
         """The model process answered with an error mid-stream, usually out of GPU memory
@@ -420,7 +439,7 @@ class Backend:
         self.state, self.error = "error", f"the model failed: {msg}"
         log(self.error)
         threading.Thread(target=self.stop, daemon=True).start()
-        raise RuntimeError(f"{self.error}. Close other heavy apps; the next question restarts the model.")
+        raise ModelDied(f"{self.error}. Close other heavy apps; the next question restarts the model.")
 
     def count_tokens(self, key: str, messages: list[dict], tools: list | None = None) -> int | None:
         """The exact prompt length of a chat request: the engine renders its chat template with the tools, then

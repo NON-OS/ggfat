@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from config import HOME
 from loopback import open_local
+from tuned import without_drafting
 
 
 def engine_binary(m: dict) -> str:
@@ -48,6 +50,8 @@ LONG_READ_CHUNK = 4096                   # with a longer context: the table of w
 NEEDS_CACHE = 9 * 1024                   # MiB the cache must have to lend that room. On a 24 GB Mac it has 10 GB
 LONG_NEEDS_CACHE = 8 * 1024              # what those smaller chunks take
 LONGEST = 32768                          # the longest context read in the bigger chunks
+DRAFT_HEADS = "draft-mtp"
+_no_gpu: dict[str, bool] = {}
 _can: dict[tuple[str, float], bool] = {}
 
 
@@ -86,6 +90,26 @@ def in_big_chunks(args: list[str], chunk: int = READ_CHUNK) -> list[str]:
 def big_reads(usual: int, cache: int = READ_CACHE) -> dict[str, str]:
     """The switches that go with in_big_chunks. `usual` is the chunk everything else is read in."""
     return {READ: f"{usual},{cache}", "LLAMA_MOE_PROMPT_AHEAD": "3"}
+
+
+def on_processor(binary: str) -> bool:
+    """Whether this engine has no GPU to run on. A Mac always has one."""
+    if not sys.platform.startswith("linux"):
+        return False
+    path = shutil.which(binary)
+    if path and path not in _no_gpu:
+        _no_gpu[path] = gpu_free_gb(Path(path)) == 0
+    return _no_gpu.get(path or "", False)
+
+
+def without_draft_heads(args: list[str]) -> list[str]:
+    """The arguments without a model's own draft heads. On the processor the engine ends at the first prompt with them: on 1 January 2027
+    its set_rows got a row that does not exist. The other ways to draft stay."""
+    kinds = args[args.index("--spec-type") + 1].split(",") if "--spec-type" in args else []
+    if DRAFT_HEADS not in kinds:
+        return args
+    others = ",".join(kind for kind in kinds if kind != DRAFT_HEADS)
+    return [*without_drafting(args), *(["--spec-type", others] if others else [])]
 
 
 def gpu_free_gb(binary: Path) -> float:
