@@ -32,7 +32,7 @@ from sandbox import jailed
 from tools import run_env
 
 TASKS = ROOT / "bench" / "agent_tasks"
-TASK_LIMIT_SECONDS = 45 * 60
+TASK_LIMIT_MINUTES = 45
 CHECK_LIMIT_SECONDS = 60
 POLL_SECONDS = 1
 
@@ -59,7 +59,7 @@ def calls_made(trace: list[dict]) -> dict:
     return {"tools": dict(Counter(tool for tool, _ in calls).most_common()), "repeated": len(calls) - len(set(calls))}
 
 
-def run(task: Path, model: str, brain: str) -> dict:
+def run(task: Path, model: str, brain: str, minutes: int = TASK_LIMIT_MINUTES) -> dict:
     """One task from a clean copy: whether it is really done, what the agent claimed, and what it took."""
     project = Path(tempfile.mkdtemp(prefix=f"bench-{task.name}-", dir=SANDBOX)).resolve()
     if (task / "start").is_dir():
@@ -68,7 +68,7 @@ def run(task: Path, model: str, brain: str) -> dict:
     jid = AGENT.start((task / "task.md").read_text().strip(), model, auto=True, work=project, brain=brain)
     job = AGENT.get(jid)
     while not job["done"]:
-        if time.time() - began > TASK_LIMIT_SECONDS:
+        if time.time() - began > minutes * 60:
             job["stop"].set()
         time.sleep(POLL_SECONDS)
     seconds = round(time.time() - began)
@@ -89,6 +89,7 @@ def main() -> None:
     ap.add_argument("--brain", default="", choices=["", *MODELS], help="model for the hard moments")
     ap.add_argument("--task", action="append", choices=names, help="only this one; can be given more than once")
     ap.add_argument("--runs", type=int, default=1, help="times each task is done: one run says little about a model")
+    ap.add_argument("--minutes", type=int, default=TASK_LIMIT_MINUTES, help="when a task is stopped; a slow computer needs more")
     ap.add_argument("--steady", default="", help="one thinking effort for every step, as the model's template calls it, to compare "
                     "with switching: the 35B then does not read all again after a step with thinking")
     a = ap.parse_args()
@@ -99,7 +100,7 @@ def main() -> None:
     out = ROOT / "bench" / f"agent-{a.model}-{time.strftime('%Y%m%d-%H%M')}.json"      # written after every task, so a stop loses one
     try:
         for name in [n for n in a.task or names for _ in range(a.runs)]:
-            row = run(TASKS / name, a.model, a.brain)
+            row = run(TASKS / name, a.model, a.brain, a.minutes)
             rows.append(row)
             print(f"{name:12} {'DONE' if row['done'] else 'FAILED'}  {row['steps']} steps  {row['seconds']} s  {row['repeated']} repeated calls  "
                   f"agent says: {row['agent_says']}  {row['check']}", flush=True)
