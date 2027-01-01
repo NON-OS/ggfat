@@ -45,8 +45,8 @@ HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks
 PLAN_REPEATS = 2                # the same plan sent again this often switches the plan tool off until a file changes
 EMPTY_SEARCHES = 4              # searches in a row that find nothing before GGFAT suggests another way
 DONE_STEP = re.compile(r"^\s*(?:[-*]\s*)?\[[xX]\]")
-LOOKING = frozenset({"search", "find_symbol", "outline", "read_file", "tree", "list_dir"})      # tools that only look
-SEARCHING = LOOKING - {"read_file"}     # in an empty folder these have nothing to look at
+LOOKING = frozenset({"search", "find_symbol", "outline", "read_file", "read_files", "tree", "list_dir"})      # tools that only look
+SEARCHING = LOOKING - {"read_file", "read_files"}     # in an empty folder these have nothing to look at
 SAME_LOOKS = 2                  # old looks repeated this often switch that tool off
 LOOKS_BACK = 2                  # new results from other tools that switch it on again, the first time
 THINK = {"stuck": 700}          # tokens it may think in this kind of hard moment. Thinking ran at 5 tok/s on a hot MacBook Air
@@ -755,11 +755,11 @@ class Agent:
                                      "tainted": job["tainted"], "output": result[:4000],
                                      "output_sha256": receipt.sha256_text(result) if receipt else ""})
                 self.emit(job, "result", name=name, text=result[:4000])
-                label = {"read_file": "path", "write_file": "path", "edit_file": "path", "tree": "path", "list_dir": "path",
+                label = {"read_file": "path", "read_files": "paths", "write_file": "path", "edit_file": "path", "tree": "path", "list_dir": "path",
                          "search": "pattern", "run": "command", "web_fetch": "url", "get_repo": "url"}.get(name, "")
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
                 shown = cut_result(name, result, result_cap(ctx))
-                if name == "read_file":
+                if name in ("read_file", "read_files"):
                     review_check.saw(job, shown)
                 msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, shown)})
                 if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):

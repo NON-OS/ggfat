@@ -50,6 +50,17 @@ class InAJob(ScriptedAgent):
         _, seen = self.drive([("read_file", {"path": "a.py", "end": 1}), "DONE: fine", "DONE: fine"], task="Review this code")
         self.assertIn("a.py (3 lines, from line 3 on)", seen[2][-1]["content"])
 
+    def test_several_files_read_in_one_step_are_all_read(self):
+        write(self.dir, CODE)
+        job, seen = self.drive([("read_files", {"paths": ["a.py", "sub/b.py", "gone.py"]}), "DONE: fine"], task="Review this code")
+        self.assertEqual(self.told(job), [])
+        self.assertIn("gone.py:", seen[1][-1]["content"])
+
+    def test_files_that_do_not_fit_are_named(self):
+        write(self.dir, {"big.py": "x = 1\n" * 1500, "more.py": "y = 1\n" * 1500})
+        _, seen = self.drive([("read_files", {"paths": ["big.py", "more.py"]}), "DONE: fine"], task="Review this code")
+        self.assertIn("read them next: more.py", seen[1][-1]["content"])
+
     def test_it_may_end_when_it_will_not_read_more(self):
         write(self.dir, CODE)
         job, _ = self.drive(["DONE: fine"] * 9, task="Review this code")

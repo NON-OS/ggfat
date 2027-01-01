@@ -25,13 +25,13 @@ from sandbox import SHELL, _LOCAL, inside_sandbox, jailed, path_allowed, root, w
 from tor import TOR, tor_proxy_for
 import x_posts
 
+READ_FILES_CHARS = 19_000        # a little under what one result may hold
+
 
 def strip_html(html: str) -> str:
     html = re.sub(r"(?is)<(script|style|noscript|svg).*?</\1>", " ", html)
     text = re.sub(r"(?s)<[^>]+>", " ", html)
     return re.sub(r"\s+", " ", unescape(text)).strip()
-
-
 
 
 def tree(base: Path, depth: int = 3, limit: int = 400) -> str:
@@ -143,6 +143,22 @@ def _save(real: Path | str, path: Path, before: str | None, after: str) -> None:
     project_files.write_text(real, path, after)
 
 
+def read_files(paths: list) -> str:
+    """Whole files one after the other, as read_file shows them, as many as fit. It says which ones are left."""
+    shown, room, left = [], READ_FILES_CHARS, []
+    for path in dict.fromkeys(map(str, paths)):
+        try:
+            text = run_tool("read_file", {"path": path})
+        except (OSError, ValueError) as e:
+            text = f"{path}: {e}"
+        if len(text) > room and shown:
+            left.append(path)
+            continue
+        shown.append(text)
+        room -= len(text)
+    return "\n\n".join(shown) + (f"\n\n[did not fit, read them next: {', '.join(left)}]" if left else "")
+
+
 def run_tool(name: str, args: dict) -> str:
     base = root()
     real = Path(os.path.realpath(base))
@@ -161,6 +177,10 @@ def run_tool(name: str, args: dict) -> str:
         body = "\n".join(f"{n:5d}  {lines[n - 1]}" for n in range(a, b + 1))
         more = f"\n[lines {b + 1}-{len(lines)} not shown; read again with start/end]" if b < len(lines) else ""
         return f"{path.relative_to(os.path.realpath(base))}  ({len(lines)} lines)\n{body}{more}"
+    if name == "read_files":
+        if not isinstance(paths := args.get("paths"), list) or not paths:
+            raise ValueError('read_files takes a list: {"paths": ["a.py", "b.py"]}')
+        return read_files(paths)
     if name in ("write_file", "edit_file") and TRIM_MARK.search(str(args.get("content", "")) + str(args.get("new", ""))):
         raise ValueError("this text holds a note that something was trimmed to fit your context, not the real lines. "
                          "read_file the file, then write the real text")

@@ -14,7 +14,7 @@ ROUNDS = 3                       # times the model is sent back for files it has
 _ASKED = re.compile(r"\b(?:review|audit)\b(?![- ](?:app|tool|site|page|system|form|board|service)\b)", re.I)
 _OF_A_CHANGE = re.compile(r"\b(?:diff|commits?|pull request|PR|merge request|staged|branch)\b")
 _TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|benches|examples|fixtures|mocks?)(?:/|$)|(?:^|/)test_|[._-](?:test|spec)\.", re.I)
-_SHOWN = re.compile(r"^(.+?)  \((\d+) lines\)$", re.M)
+_SHOWN = re.compile(r"^(?! *\d+  )(.+?)  \(\d+ lines\)$", re.M)
 _NUMBER = re.compile(r"^ *(\d+)  ", re.M)
 _PLACE = re.compile(r"(?<![\w/.:-])((?:\.?[\w@+-][\w.@+-]*/)*[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,9}):L?(\d+)")
 
@@ -24,9 +24,10 @@ def asked(task: str) -> bool:
 
 
 def saw(job: dict, shown: str) -> None:
-    """Keeps which lines of a file the model was shown."""
-    if head := _SHOWN.match(shown):
-        job.setdefault("lines_read", {}).setdefault(head[1], set()).update(map(int, _NUMBER.findall(shown)))
+    """Keeps which lines of each file the model was shown, one file or several in a row."""
+    heads = list(_SHOWN.finditer(shown))
+    for head, after in zip(heads, [*(h.start() for h in heads[1:]), len(shown)], strict=True):
+        job.setdefault("lines_read", {}).setdefault(head[1], set()).update(map(int, _NUMBER.findall(shown, head.end(), after)))
 
 
 def not_read(job: dict, root: Path) -> list[str]:

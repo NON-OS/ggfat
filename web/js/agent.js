@@ -10,6 +10,7 @@ import { enterSends } from "./tabs.js";
 export const ACT = {
   tree: (a) => ["MAP", a.path && a.path !== "." ? a.path : "project"],
   search: (a) => ["SEARCH", a.pattern],
+  read_files: (a) => ["READ", (a.paths || []).map((p) => short(p)).join(", ")],
   read_file: (a) => ["READ", `${short(a.path)}${a.start ? `  lines ${a.start}-${a.end || ""}` : ""}`],
   edit_file: (a) => ["EDIT", short(a.path)],
   write_file: (a) => ["CREATE", `${short(a.path)}  ${(a.content || "").split("\n").length} lines`],

@@ -110,6 +110,8 @@ TOOLS = [
           "read_file only the lines you need.", {"path": _S}, ["path"]),
     _tool("read_file", "Read numbered lines of a file. Read only what you need.",
           {"path": _S, "start": _I, "end": _I}, ["path"]),
+    _tool("read_files", "Read several files whole, in one step. Use it instead of one read_file after another when you need more than one "
+          "file. For big files use read_file with start and end.", {"paths": {"type": "array", "items": _S}}, ["paths"]),
     _tool("edit_file", "Replace exact existing text in a file. Copy old text exactly from read_file without line numbers, "
           "with enough lines to be unique and no more: the lines that change and one around them. The normal way to change code.",
           {"path": _S, "old": _S, "new": _S, "all": {"type": "boolean"}}, ["path", "old", "new"]),
@@ -173,7 +175,7 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. The file
 
 LEFTOVERS = ("\n\nGGFAT read the lines you added and found these. Fix each one, or say in your report why it has to stay:\n")
 NOT_READ = ("Not done yet: a review covers the code, and you have not read these files to the end. Read the ones the task is about now, "
-            "largest first, and follow what you find there to the code that calls it. Then bring your findings up to date. Reply DONE: "
+            "several at once with read_files, and follow what you find there to the code that calls it. Then bring your findings up to date. Reply DONE: "
             "when you have read what matters, and name in the report what you left out.\n\n{files}")
 NAMED_LINES = ("GGFAT looked up the lines your findings name. This is what really stands there (`>` is the named line). Go through them one by "
                "one: does this code do what your finding says, and can it really happen, or does a check before it stop it? Take out a "
