@@ -14,6 +14,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -98,6 +99,7 @@ class Vault:
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)
         self.aead = AESGCM(key)
+        self._one = threading.RLock()            # looking at the chat on disk and replacing it is one step, also for two windows
 
     def _path(self, cid: str) -> Path:
         if not ID_RE.match(cid):
@@ -124,25 +126,28 @@ class Vault:
         or another one, so two windows never overwrite each other."""
         cid = cid or secrets.token_hex(8)
         path = self._path(cid)
-        old = self.get(cid) if path.exists() else {}
-        if seen is not None and old.get("updated") != seen:
-            raise Changed(gone=not old)
-        first = next((m["content"] for m in messages if m.get("role") == "user"), "")
-        chat = {"id": cid, "title": (title or old.get("title") or _title(first))[:80],
-                "created": old.get("created", time.time()), "updated": time.time() if when is None else when,
-                "messages": [{k: m[k] for k in ("role", "content", "model") if k in m} for m in messages]}
-        safe_write.write(path, self._seal(cid, chat))
+        with self._one:
+            old = self.get(cid) if path.exists() else {}
+            if seen is not None and old.get("updated") != seen:
+                raise Changed(gone=not old)
+            first = next((m["content"] for m in messages if m.get("role") == "user"), "")
+            chat = {"id": cid, "title": (title or old.get("title") or _title(first))[:80],
+                    "created": old.get("created", time.time()), "updated": time.time() if when is None else when,
+                    "messages": [{k: m[k] for k in ("role", "content", "model") if k in m} for m in messages]}
+            safe_write.write(path, self._seal(cid, chat))
         return {k: chat[k] for k in ("id", "title", "updated")}
 
     def get(self, cid: str) -> dict:
         return self._open(cid, self._path(cid).read_bytes())
 
     def rename(self, cid: str, title: str) -> None:
-        chat = self.get(cid)
-        self.save(chat["messages"], cid, title.strip() or chat["title"], when=chat["updated"])
+        with self._one:
+            chat = self.get(cid)
+            self.save(chat["messages"], cid, title.strip() or chat["title"], when=chat["updated"])
 
     def delete(self, cid: str) -> None:
-        self._path(cid).unlink(missing_ok=True)
+        with self._one:
+            self._path(cid).unlink(missing_ok=True)
 
     def list(self) -> list[dict]:
         out = []

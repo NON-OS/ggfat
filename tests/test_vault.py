@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -42,6 +43,23 @@ class VaultTest(unittest.TestCase):
         with self.assertRaises(vault.Changed) as deleted:       # an answer that ends late does not bring it back
             self.v.save(q, first["id"], seen=second["updated"])
         self.assertTrue(deleted.exception.gone)
+
+    def test_of_two_windows_that_save_at_the_same_moment_one_is_told(self):
+        def save(text):
+            start.wait()
+            try:
+                self.v.save([{"role": "user", "content": text * 20000}], chat["id"], seen=chat["updated"])
+                told.append("saved")
+            except vault.Changed:
+                told.append("changed")
+        for _ in range(60):
+            chat, told, start = self.v.save([{"role": "user", "content": "a"}]), [], threading.Barrier(2)
+            windows = [threading.Thread(target=save, args=(text,)) for text in "bc"]
+            for window in windows:
+                window.start()
+            for window in windows:
+                window.join()
+            self.assertEqual(sorted(told), ["changed", "saved"])
 
     def test_files_are_encrypted_and_private(self):
         meta = self.v.save([{"role": "user", "content": "my secret plan"}])
