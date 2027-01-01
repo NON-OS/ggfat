@@ -2,6 +2,7 @@
 import http.client
 import http.server
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -193,6 +194,19 @@ class Pages(unittest.TestCase):
         self.assertEqual(self.get("/api/project/current", Origin=own).status, 200)
         for other in ("http://localhost:3000", "http://127.0.0.1:1", "https://127.0.0.1", "null"):
             self.assertEqual(self.get("/api/project/current", Origin=other).status, 403, other)
+
+    def test_a_request_that_makes_no_sense_gets_an_answer(self):
+        def asked(text):
+            with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
+                sock.sendall(text.replace("HOST", f"Host: 127.0.0.1:{self.port}").encode())
+                answer = b""
+                while part := sock.recv(4096):
+                    answer += part
+                return answer.decode().split(" ")[1]
+        for length in ("99999999999999", "-5", "many"):
+            with self.subTest(length):
+                self.assertEqual(asked(f"POST /api/unload HTTP/1.0\r\nHOST\r\nContent-Length: {length}\r\n\r\n{{}}"), "400")
+        self.assertEqual(asked("GET /a\0b HTTP/1.0\r\nHOST\r\n\r\n"), "404")
 
     def test_no_page_can_frame_it(self):
         for path in ("/", "/api/project/current"):

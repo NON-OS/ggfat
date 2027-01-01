@@ -25,6 +25,8 @@ from signing import SIGNER
 from tor import TOR
 from v1 import V1Routes, v1_models
 
+MOST_BYTES = 256 * 2**20       # of one request: a PDF or a long chat fits, and nobody can fill the memory
+
 
 def set_tor_only(on: bool) -> None:
     if on:
@@ -67,6 +69,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
 
     def _body(self) -> dict:
         n = int(self.headers.get("content-length") or 0)
+        if not 0 <= n <= MOST_BYTES:
+            raise ValueError("too long")
         return json.loads(self.rfile.read(n) or b"{}") if n else {}
 
     def _sse_start(self) -> None:
@@ -83,6 +87,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         if not self._local_only():
             return
         path = self.path.split("?")[0]
+        if "\0" in path:                      # no file has such a name, and asking for one is an error
+            return self.send_error(404)
         if path in ("/v1/models", "/v1/models/"):
             return self._json(v1_models())
         if path == "/api/status":
@@ -159,6 +165,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         try:
             body = self._body()
         except ValueError:
+            self.close_connection = True
             return self._json({"error": "bad json"}, 400)
         if path in ("/v1/chat/completions", "/v1/completions", "/v1/embeddings"):
             return self._v1_proxy(path, body)
