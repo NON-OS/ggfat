@@ -96,7 +96,7 @@ jobs:
       - name: Differential test, Lean model against the engine's C++
         shell: bash      # with pipefail, so that a failed test fails the step
         run: |
-          tests="test_formal_guess test_formal_cache test_formal_split test_formal_budget"
+          tests="test_formal_guess test_formal_cache test_formal_split test_formal_budget test_formal_stops"
           if [ "$RUNNER_OS" = Linux ]; then tests="$tests test_formal_reads"; fi      # a Mac reads in another way
           PYTHONPATH=tests python -m unittest $tests -v 2>&1 | tee "$RUNNER_TEMP/engine.log"
           ! grep -q skipped "$RUNNER_TEMP/engine.log"      # a skipped test proves nothing
