@@ -1,0 +1,38 @@
+[
+ {
+  "url": "https://files.pythonhosted.org/packages/f5/38/3af3d3633a34a3316095b39c8e8fb4853a28a536e55d347bd8d8e9a14b03/h11-0.14.0.tar.gz",
+  "sha256": "8f19fbbe99e72420ff35c00b27a34cb9937e902a8b810e2c88300c6f0a3b699d",
+  "keep": {
+   "h11": "h11",
+   "README.rst": "README.rst",
+   "LICENSE.txt": "LICENSE.txt"
+  },
+  "change": [
+   [
+    "h11/_headers.py",
+    "            if len(lengths) != 1:\n                raise LocalProtocolError(\"conflicting Content-Length headers\")\n            value = lengths.pop()",
+    "            value = lengths.pop()"
+   ],
+   [
+    "h11/_connection.py",
+    "    # Step 2: check for Transfer-Encoding (T-E beats C-L):\n    transfer_encodings = get_comma_header(event.headers, b\"transfer-encoding\")\n    if transfer_encodings:\n        assert transfer_encodings == [b\"chunked\"]\n        return (\"chunked\", ())\n\n    # Step 3: check for Content-Length\n    content_lengths = get_comma_header(event.headers, b\"content-length\")\n    if content_lengths:\n        return (\"content-length\", (int(content_lengths[0]),))\n",
+    "    # Step 2: check for Content-Length\n    content_lengths = get_comma_header(event.headers, b\"content-length\")\n    if content_lengths:\n        return (\"content-length\", (int(content_lengths[0]),))\n\n    # Step 3: check for Transfer-Encoding\n    transfer_encodings = get_comma_header(event.headers, b\"transfer-encoding\")\n    if transfer_encodings:\n        assert transfer_encodings == [b\"chunked\"]\n        return (\"chunked\", ())\n"
+   ],
+   [
+    "h11/_connection.py",
+    "                if len(self._receive_buffer) > self._max_incomplete_event_size:\n                    # 431 is \"Request header fields too large\" which is pretty\n                    # much the only situation where we can get here\n                    raise RemoteProtocolError(\n                        \"Receive buffer too long\", error_status_hint=431\n                    )\n",
+    ""
+   ],
+   [
+    "h11/_receivebuffer.py",
+    "        search_start_index = max(0, self._next_line_search - 1)\n        partial_idx = self._data.find(b\"\\r\\n\", search_start_index)",
+    "        partial_idx = self._data.find(b\"\\r\\n\", self._next_line_search)"
+   ],
+   [
+    "h11/_writers.py",
+    "        # if we encoded 0-length data in the naive way, it would look like an\n        # end-of-message.\n        if not data:\n            return\n",
+    ""
+   ]
+  ]
+ }
+]

@@ -1,0 +1,4 @@
+[{"url": "https://registry.npmjs.org/semver/-/semver-7.6.3.tgz",
+  "sha256": "376d2ca2c941fc5a37e9ac3ec65302e5e421e2cc1ee3dee57a854d2bd9bee125",
+  "keep": {"classes": "original/classes", "functions": "original/functions", "internal": "original/internal", "ranges": "original/ranges",
+           "index.js": "original/index.js", "README.md": "original/README.md", "LICENSE": "original/LICENSE"}}]

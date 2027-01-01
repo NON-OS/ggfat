@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -28,6 +27,7 @@ from backend import BACKEND
 from config import MODELS, SANDBOX
 import jobstore
 import sysinfo
+import bench_sources
 from sandbox import jailed
 from tools import run_env
 
@@ -62,8 +62,7 @@ def calls_made(trace: list[dict]) -> dict:
 def run(task: Path, model: str, brain: str, minutes: int = TASK_LIMIT_MINUTES) -> dict:
     """One task from a clean copy: whether it is really done, what the agent claimed, and what it took."""
     project = Path(tempfile.mkdtemp(prefix=f"bench-{task.name}-", dir=SANDBOX)).resolve()
-    if (task / "start").is_dir():
-        shutil.copytree(task / "start", project, dirs_exist_ok=True)
+    bench_sources.start(task, project)
     began = time.time()
     jid = AGENT.start((task / "task.md").read_text().strip(), model, auto=True, work=project, brain=brain)
     job = AGENT.get(jid)
