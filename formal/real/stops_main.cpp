@@ -19,7 +19,10 @@ extern "C" ssize_t pread(int fd, void * to, size_t n, off_t off) {
     return syscall(SYS_pread64, fd, to, n, off);
 }
 #endif
-#if defined(__SANITIZE_ADDRESS__)
+#ifndef __has_feature
+#define __has_feature(name) 0                       // GCC says it with the macro, Clang with the feature
+#endif
+#if defined(__SANITIZE_ADDRESS__) || __has_feature(address_sanitizer)
 extern "C" size_t __sanitizer_get_current_allocated_bytes();
 static size_t in_use() { return __sanitizer_get_current_allocated_bytes(); }
 #else
