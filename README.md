@@ -173,7 +173,7 @@ Model files: only `.safetensors`, `.gguf` and raw tables that are memory-mapped,
 
 ### Proved in Lean 4
 
-The rules that keep the agent safe, and one rule of the engine, are written down and proved in [formal/](formal/), in plain Lean 4 with no `sorry` and an axiom audit in the build:
+The rules that keep the agent safe, and some rules of the engine, are written down and proved in [formal/](formal/), in plain Lean 4 with no `sorry` and an axiom audit in the build:
 
 | Rule | Theorems |
 |---|---|
@@ -181,8 +181,9 @@ The rules that keep the agent safe, and one rule of the engine, are written down
 | Once a task has read untrusted content, every command and edit needs your approval, whatever the auto setting | `taint_monotone`, `after_taint_mutating_needs_approval`, `manual_mode_needs_approval` |
 | Agent commands can reach nothing on the network, or only the local Tor port | `off_empty`, `tor_singleton`, `non_loopback_never_allowed` |
 | At temperature 0, guessing tokens ahead gives the answer of writing one token at a time, **if** computing several tokens together picks the same token at each place as computing them one by one. Rounding on a GPU can break that, and nothing here shows that it does not | `guessing_keeps_the_answer`, `answer_can_change_without_the_assumption` |
+| The table of experts in memory is right: no expert of the running pass loses its slot, and the two passes of split-phase together use every picked expert exactly once | `fill_good`, `picks_are_there`, `split_is_exactly_once` |
 
-A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,307 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. `tests/test_formal_guess.py` does the same for guessing, with llama.cpp's own sampling code compiled from its source and 4,500 cases. CI runs them on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
+A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,307 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. `tests/test_formal_guess.py`, `test_formal_cache.py` and `test_formal_split.py` do the same for the engine, with its own C++ compiled from the source. CI runs them on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
 
 ```bash
 cd formal && lake build && lake exe check
