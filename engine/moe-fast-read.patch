@@ -218,6 +218,82 @@ index 88def1505..8bcaf9cdc 100644
  void ggml_backend_sched_set_eval_callback(ggml_backend_sched_t sched, ggml_backend_sched_eval_callback callback, void * user_data) {
      GGML_ASSERT(sched);
      sched->callback_eval = callback;
+diff --git a/ggml/src/ggml-cpu/amx/mmq.cpp b/ggml/src/ggml-cpu/amx/mmq.cpp
+index 9f3a744b5..f867a0e31 100644
+--- a/ggml/src/ggml-cpu/amx/mmq.cpp
++++ b/ggml/src/ggml-cpu/amx/mmq.cpp
+@@ -1334,9 +1334,9 @@ struct tinygemm_kernel_avx<float, ggml_fp16_t, float, BLOCK_M, BLOCK_N, BLOCK_K>
+ 
+ #define LAUNCH_TINYGEMM_KERNEL_AVX(MB_SIZE, NB_SIZE)                                \
+     tinygemm_kernel_avx<float, type, float, MB_SIZE, NB_SIZE, blck_size>::apply(    \
+-        K, (const float *)src1->data + src1_offset + mb_start * K,                  \
+-        (const type *)src0->data + src0_offset + nb_start * K,                      \
+-        (float *)dst->data + dst_offset + mb_start * ldc + nb_start, ldc)
++        K, (const float *)((const char *)src1->data + src1_offset) + mb_start * K,  \
++        (const type *)((const char *)src0->data + src0_offset) + nb_start * K,      \
++        (float *)((char *)dst->data + dst_offset) + mb_start * ldc + nb_start, ldc)
+ 
+ 
+ // re-organize in the format {NB, KB, TILE_SIZE}:
+@@ -1987,7 +1987,7 @@ struct tinygemm_kernel_vnni<block_q8_K, block_iq4_xs, float, BLOCK_M, BLOCK_N, B
+     tinygemm_kernel_vnni<vec_dot_type, type, float, 1, NB_SIZE, blck_size>::apply(             \
+         KB, wdata_batch,                                                                       \
+         (const char *)src0->data + src0_offset + PACKED_INDEX(nb * kTilesN, 0, KB, TILE_SIZE), \
+-        (float *) dst->data + dst_offset + nb_start, ldc)
++        (float *) ((char *) dst->data + dst_offset) + nb_start, ldc)
+ 
+ template <typename TA, typename TB, typename TC, int BLOCK_K,
+           typename std::enable_if<!is_type_qkk<TB>::value, int>::type = 0>
+@@ -2307,6 +2307,13 @@ inline int64_t ggml_batch_offset(const ggml_tensor * t, int64_t batch_idx, int64
+     return i3 * t->nb[3] + i2 * t->nb[2];
+ }
+ 
++// src0 can have fewer batches than the output, most often one for all of them
++inline int64_t ggml_batch_offset_src0(const ggml_tensor * src0, int64_t batch_idx, int64_t ne2) {
++    const int64_t i2 = (batch_idx % ne2) % src0->ne[2];
++    const int64_t i3 = (batch_idx / ne2) % src0->ne[3];
++    return i3 * src0->nb[3] + i2 * src0->nb[2];
++}
++
+ size_t ggml_backend_amx_desired_wsize(const struct ggml_tensor * dst) {
+     struct ggml_tensor * src0 = dst->src[0];
+ 
+@@ -2371,7 +2378,7 @@ void ggml_backend_amx_mul_mat(const ggml_compute_params * params, struct ggml_te
+                     int mb = remaining / NB;
+                     int nb = remaining % NB;
+ 
+-                    int64_t src0_offset = ggml_batch_offset(src0, batch_idx, ne2);
++                    int64_t src0_offset = ggml_batch_offset_src0(src0, batch_idx, ne2);
+                     int64_t src1_offset = ggml_batch_offset(src1, batch_idx, ne2);
+                     int64_t dst_offset  = ggml_batch_offset(dst,  batch_idx, ne2);
+ 
+@@ -2447,7 +2454,7 @@ void ggml_backend_amx_mul_mat(const ggml_compute_params * params, struct ggml_te
+                     int batch_idx = i / NB;
+                     int nb = i % NB;
+ 
+-                    int64_t src0_offset = ggml_batch_offset(src0, batch_idx, ne2);
++                    int64_t src0_offset = ggml_batch_offset_src0(src0, batch_idx, ne2);
+                     int64_t dst_offset  = ggml_batch_offset(dst,  batch_idx, ne2);
+                     const char * wdata_batch = (const char *)wdata + batch_idx * row_size_A;
+ 
+@@ -2489,7 +2496,7 @@ void ggml_backend_amx_mul_mat(const ggml_compute_params * params, struct ggml_te
+                 int mb = remaining / NB;
+                 int nb = remaining % NB;
+ 
+-                int64_t src0_offset = ggml_batch_offset(src0, batch_idx, ne2);
++                int64_t src0_offset = ggml_batch_offset_src0(src0, batch_idx, ne2);
+                 int64_t dst_offset  = ggml_batch_offset(dst,  batch_idx, ne2);
+                 const char * wdata_batch = (const char *)wdata + batch_idx * M * row_size_A;
+ 
+@@ -2502,7 +2509,7 @@ void ggml_backend_amx_mul_mat(const ggml_compute_params * params, struct ggml_te
+                     mb_size, nb_size, KB,
+                     wdata_batch + mb_start * row_size_A,
+                     (const char *)src0->data + src0_offset + PACKED_INDEX(nb * 2, 0, KB, TILE_SIZE),
+-                    (float *) dst->data + dst_offset + mb_start * N + nb_start, ldc);
++                    (float *) ((char *) dst->data + dst_offset) + mb_start * N + nb_start, ldc);
+             }
+         });
+     });
 diff --git a/ggml/src/ggml-metal/ggml-metal-context.m b/ggml/src/ggml-metal/ggml-metal-context.m
 index b35067724..2484851b1 100644
 --- a/ggml/src/ggml-metal/ggml-metal-context.m
