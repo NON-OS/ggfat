@@ -30,7 +30,8 @@ def lending_code(source: Path) -> dict:
     code, head = source / "src" / "llama-context.cpp", source / "src" / "llama-context.h"
     return {"state": engine_code.passage(head, "    struct {\n        uint32_t chunk = 0; // 0: off", "} reading;"),
             "start": engine_code.passage(code, "        if (cparams.moe_cache_size > 0) {\n            moe_cache = std::make_unique", "\n        }\n\n        sched_reserve();"),
-            "switch": engine_code.passage(code, "    if (reading.chunk > 0) {\n        // the last chunks", "\n    }\n"),
+            "switch": engine_code.passage(code, "    if (cparams.moe_cache_size > 0 && !moe_cache) {", "\n    }\n")
+            + engine_code.passage(code, "    if (reading.chunk > 0) {\n        // the last chunks", "\n    }\n"),
             "stopped": engine_code.passage(code, "            if (status == GGML_STATUS_ABORTED && moe_cache) {", "\n            }\n"),
             "change": "".join(engine_code.function(code, f) for f in ("void llama_context::set_reading(bool on) {", "void llama_context::new_moe_cache(bool on) {"))}
 
@@ -80,6 +81,21 @@ class Budget(unittest.TestCase):
         got = self.compare(self.lending, real, lean)
         self.assertTrue(all(int(g.split(",")[-1]) <= limit for g, limit in zip(got, limits, strict=True)))
         self.assertGreater(sum(bool(re.search(r"\b1:\d+:", g)) for g in got), 200)
+
+    def after(self, calls):
+        """What is left after each call: a cache of 10 GiB, of which a long prompt leaves 3, with 1 byte to work in and 2 for big chunks."""
+        out = subprocess.run([str(self.lending)], input=f"1024,3072 8192 {10240 * MIB} 1 2 {calls}\n", capture_output=True, text=True, timeout=60, check=True)
+        return [re.sub(r":\d+$", "", state) for state in out.stdout.split(",")[:-1]]
+
+    def test_after_a_cache_that_did_not_fit_the_next_call_has_one(self):
+        whole, lent = f"0:{10240 * MIB}:1", f"1:{3072 * MIB}:2"
+        for calls, want in (("5000?,300", ["ended", whole]), ("5000?,5000", ["ended", lent]), ("5000?,1", ["ended", whole]),
+                            ("5000,1?,300", [lent, "ended", whole]), ("5000,1?,5000", [lent, "ended", lent]), ("300?,300", [whole, whole])):
+            self.assertEqual(self.after(calls), want, calls)
+
+    def test_a_long_prompt_without_memory_for_big_chunks_is_read_in_the_usual_ones(self):
+        whole = f"0:{10240 * MIB}:1"
+        self.assertEqual(self.after("5000%,5000%,300,1,5000"), [whole] * 5)
 
     def test_the_slots_fit_in_the_budget(self):
         real, lean = [], []

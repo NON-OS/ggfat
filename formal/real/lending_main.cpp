@@ -4,7 +4,8 @@
 // count the bytes they hold.
 //
 // One case per line: LLAMA_MOE_READ or -, -ub, bytes of the cache, working memory of the usual and of the big chunks, calls.
-// A call is its number of tokens, with ! when it is stopped. After each call it prints on:cache:work:caches made so far, at the end the peak.
+// A call is its number of tokens, with ! when it is stopped, ? when there is no memory for a new cache and % when there is none
+// for the bigger working memory. After each call it prints on:cache:work:caches made so far, at the end the peak.
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -15,22 +16,38 @@
 #include <vector>
 
 #define LLAMA_LOG_INFO(...)
+#define LLAMA_LOG_WARN(...)
 enum ggml_status { GGML_STATUS_SUCCESS, GGML_STATUS_ABORTED };
 static int64_t ggml_time_us() { return 0; }
 
-static size_t held = 0, peak = 0, made = 0;
+static size_t held = 0, peak = 0, made = 0, most_work = SIZE_MAX;
+static bool cache_fits = true;
 static void take(size_t n) { peak = std::max(peak, held += n); }
 
 struct llama_moe_cache {
     size_t size;
-    template <typename M, typename V> llama_moe_cache(const M &, bool, const V &, const V &, size_t size, float) : size(size) { take(size); made++; }
+    template <typename M, typename V> llama_moe_cache(const M &, bool, const V &, const V &, size_t size, float) : size(size) {
+        if (!cache_fits) {
+            throw std::bad_alloc();
+        }
+        take(size);
+        made++;
+    }
     ~llama_moe_cache() { held -= size; }
 };
 struct scheduler {
     size_t size = 0;
     ~scheduler() { held -= size; }
     // like the real one it keeps its memory and only grows
-    void reserve(size_t n) { if (n > size) { take(n - size); size = n; } }
+    void reserve(size_t n) {
+        if (n > most_work) {
+            throw std::runtime_error("failed to allocate compute pp buffers");
+        }
+        if (n > size) {
+            take(n - size);
+            size = n;
+        }
+    }
 };
 struct graph { void reset() {} };
 
@@ -83,7 +100,18 @@ int main() {
         ctx.start();
         std::stringstream all(calls);
         while (std::getline(all, call, ',')) {
-            ctx.decode(std::stoul(call), call.back() == '!' ? GGML_STATUS_ABORTED : GGML_STATUS_SUCCESS);
+            cache_fits = call.back() != '?';
+            most_work = call.back() == '%' ? ctx.work_usual : SIZE_MAX;
+            try {
+                ctx.decode(std::stoul(call), call.back() == '!' ? GGML_STATUS_ABORTED : GGML_STATUS_SUCCESS);
+            } catch (const std::exception &) {      // the server catches it too, ends the answer and goes on with this context
+                std::cout << "ended,";
+                continue;
+            }
+            if (!ctx.moe_cache || !ctx.sched) {
+                std::cout << "NOTHING TO COMPUTE WITH,";
+                continue;
+            }
             std::cout << ctx.reading.on << ":" << ctx.moe_cache->size << ":" << ctx.sched->size << ":" << made << ",";
             if (held != ctx.moe_cache->size + ctx.sched->size) {
                 std::cout << "LOST COUNT,";

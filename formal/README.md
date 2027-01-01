@@ -259,9 +259,11 @@ below. These are the gaps, stated plainly.
     shares out the budget with `double`, the model with whole numbers.
     The memory of the read-ahead, up to 3 weights as GGFAT starts it, comes on
     top and is not in the model. Nor is a cache that cannot be made because
-    there is no memory. `reserve_gb`, what the server leaves for everything
-    else, is a measured number, and a computer with less than that still gets a
-    cache of 1 GB.
+    there is no memory: the test shows that the next call makes one, and that a
+    long prompt is then read in the usual chunks, but not how a graphics driver
+    reports that its memory is full. `reserve_gb`, what the server leaves for
+    everything else, is a measured number, and a computer with less than that
+    still gets a cache of 1 GB.
 
 ## Where the code goes beyond the brief
 

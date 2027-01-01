@@ -723,7 +723,7 @@ index 000000000..bbff2803a
 +    pthread_mutex_unlock(&g_nonos_runs_lock);
 +}
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 8de28ed38..42b48449a 100644
+index 8de28ed38..9f50b19b1 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -595,6 +595,18 @@ llama_context::llama_context(
@@ -745,13 +745,23 @@ index 8de28ed38..42b48449a 100644
          }
  
          sched_reserve();
-@@ -766,6 +778,36 @@ void llama_context::sched_new(const sched_params & params) {
+@@ -766,6 +778,46 @@ void llama_context::sched_new(const sched_params & params) {
      sched_params_cur = params;
  }
  
 +void llama_context::set_reading(bool on) {
-+    if (reading.on != on) {
++    if (reading.on == on) {
++        return;
++    }
++    try {
 +        new_moe_cache(on);
++    } catch (const std::exception & e) {
++        if (!on) {
++            throw;
++        }
++        LLAMA_LOG_WARN("%s: nonos_read: no memory for the big chunks (%s), long prompts are read in the usual ones from now on\n", __func__, e.what());
++        new_moe_cache(false);
++        reading.chunk = 0;
 +    }
 +}
 +
@@ -782,7 +792,7 @@ index 8de28ed38..42b48449a 100644
  void llama_context::sched_reserve() {
      if (!sched_need_reserve) {
          return;
-@@ -992,7 +1034,7 @@ uint32_t llama_context::n_batch() const {
+@@ -992,7 +1044,7 @@ uint32_t llama_context::n_batch() const {
  }
  
  uint32_t llama_context::n_ubatch() const {
@@ -791,7 +801,7 @@ index 8de28ed38..42b48449a 100644
  }
  
  uint32_t llama_context::n_seq_max() const {
-@@ -1407,6 +1449,11 @@ void llama_context::set_abort_callback(bool (*abort_callback)(void * data), void
+@@ -1407,6 +1459,11 @@ void llama_context::set_abort_callback(bool (*abort_callback)(void * data), void
      }
  }
  
@@ -803,7 +813,7 @@ index 8de28ed38..42b48449a 100644
  void llama_context::set_embeddings(bool value) {
      LLAMA_LOG_DEBUG("%s: value = %d\n", __func__, value);
  
-@@ -1877,7 +1924,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+@@ -1877,7 +1934,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
  
      const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
      if (status != GGML_STATUS_SUCCESS) {
@@ -814,10 +824,14 @@ index 8de28ed38..42b48449a 100644
          ret = status;
          return nullptr;
      }
-@@ -2238,6 +2287,15 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+@@ -2238,6 +2297,19 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
  
      GGML_ASSERT(n_tokens_all <= cparams.n_batch);
  
++    if (cparams.moe_cache_size > 0 && !moe_cache) {
++        new_moe_cache(false); // there was no memory for the last one, and nothing can be computed without
++    }
++
 +    if (reading.chunk > 0) {
 +        // the last chunks of a long prompt are short: it stays in reading mode until the model writes
 +        if (n_tokens_all > 2*reading.chunk) {
@@ -830,7 +844,7 @@ index 8de28ed38..42b48449a 100644
      if (llm_graph_pools_spans(cparams) && balloc->get_n_spans() > LLAMA_MAX_POOL_SPANS) {
          LLAMA_LOG_ERROR("%s: too many spans to pool, n_spans = %u > %d\n", __func__, balloc->get_n_spans(), LLAMA_MAX_POOL_SPANS);
          return -1;
-@@ -2414,6 +2472,10 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+@@ -2414,6 +2486,10 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                  memory->seq_rm(s, pos_min[s], -1);
              }
  
@@ -841,7 +855,7 @@ index 8de28ed38..42b48449a 100644
              switch (status) {
                  case GGML_STATUS_ABORTED:      return  2;
                  case GGML_STATUS_ALLOC_FAILED: return -2;
-@@ -3166,8 +3228,9 @@ ggml_status llama_context::graph_compute(
+@@ -3166,8 +3242,9 @@ ggml_status llama_context::graph_compute(
  
      copy_experts.reset();
  
@@ -852,7 +866,7 @@ index 8de28ed38..42b48449a 100644
          LLAMA_LOG_ERROR("%s: ggml_backend_sched_graph_compute_async failed with error %d\n", __func__, status);
      }
  
-@@ -3231,6 +3294,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3231,6 +3308,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          st.ids = ids;
      }
  
@@ -863,7 +877,7 @@ index 8de28ed38..42b48449a 100644
      // group consecutive experts and copy them together
      for (int64_t first = 0; first < n_expert; ) {
          if (!st.used[first]) {
-@@ -3251,7 +3318,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3251,7 +3332,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
                  continue;
              }
              if (next < e) {
@@ -872,7 +886,7 @@ index 8de28ed38..42b48449a 100644
              }
              e   += n;
              next = e;
-@@ -3262,12 +3329,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3262,12 +3343,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          const size_t padding = last < n_expert - 1 ? std::min<size_t>(expert_size, 512) : 0;
          const size_t size    = (last + 1 - next)*expert_size + padding;
          if (size > 0) {
@@ -897,7 +911,7 @@ index 8de28ed38..42b48449a 100644
      return true;
  }
  
-@@ -4695,6 +4773,10 @@ int32_t llama_n_threads_batch(llama_context * ctx) {
+@@ -4695,6 +4787,10 @@ int32_t llama_n_threads_batch(llama_context * ctx) {
      return ctx->n_threads_batch();
  }
  
