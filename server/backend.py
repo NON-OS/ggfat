@@ -16,6 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import orphan
 import parking
 import reasons
 import speeds
@@ -191,6 +192,7 @@ class Backend:
             if self.holds_agent and self.state == "ready" and self.proc and self.proc.poll() is None:
                 parking.save(BACKEND_PORT, self.model)
             self._stop_locked()
+            orphan.end()
             other = other_model_servers(BACKEND_PORT)
             if other:
                 self.state, self.error = "error", (
@@ -221,6 +223,7 @@ class Backend:
                 raise
             finally:
                 logf.close()                        # the model has its own copy
+            orphan.note(self.proc.pid)
             log(f"loading {key} (pid {self.proc.pid})")
             t0 = time.time()
             while time.time() - t0 < timeout:

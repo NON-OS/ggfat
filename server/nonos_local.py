@@ -39,6 +39,7 @@ import context       # fitting a long agent job into the context
 import checkpoints   # undo: a private git history of each work folder
 import agent         # the agent loop
 import v1            # the OpenAI-compatible /v1 door
+import orphan        # a model process whose GGFAT is gone
 import chat_routes   # /api/chat and /api/council
 import http_api      # the request handler
 from backend import BACKEND
@@ -97,6 +98,7 @@ def main() -> None:
             os.chmod(HOME / private, 0o700 if (HOME / private).is_dir() else 0o600)
     signing.seal_old_receipts()
     threading.Thread(target=battery_watch, daemon=True).start()
+    threading.Thread(target=orphan.end, daemon=True).start()        # a model left by a killed GGFAT holds the memory
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
     log(f"GGFAT on http://{HOST}:{PORT}  (models in {HOME}, sandbox {SANDBOX})")
