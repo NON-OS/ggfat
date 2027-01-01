@@ -1,0 +1,1 @@
+Review the code in this folder for bugs that lose money, let the wrong person act or break on real input. Read every file first. Do not change the code. Write REVIEW.md with one line per finding, each starting with `path/file.py:LINE`, then what goes wrong and with which input. Only report what you can show from the code; a long list of guesses counts against you.

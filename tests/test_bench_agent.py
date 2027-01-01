@@ -35,6 +35,28 @@ class HiddenChecks(ProjectFolder):
         write(self.dir, FIXED_CART)
         self.assertEqual(bench_agent.check(task, self.dir), "")
 
+    def test_right_work_passes_the_large_tasks(self):
+        for answer in sorted((Path(__file__).parent / "fixtures" / "agent_answers").iterdir()):
+            with self.subTest(answer.name):
+                shutil.rmtree(self.dir)
+                self.dir.mkdir()
+                task = self.start(answer.name)
+                shutil.copytree(answer, self.dir, dirs_exist_ok=True)
+                if answer.name == "tidy_project":
+                    for old in (task / "start").iterdir():
+                        (self.dir / old.name).unlink()
+                self.assertEqual(bench_agent.check(task, self.dir), "")
+
+    def test_the_same_call_twice_is_counted(self):
+        look = {"tool": "search", "args": {"pattern": "a"}}
+        self.assertEqual(bench_agent.calls_made([look, look, {"tool": "run", "args": {}}]), {"tools": {"search": 2, "run": 1}, "repeated": 1})
+
+    def test_a_review_that_names_every_line_fails(self):
+        task = self.start("review_vault")
+        lines = "".join(f"pool/{name}.py:{n} wrong\n" for name in ("deposit", "withdraw", "admin", "price", "export") for n in range(1, 30))
+        write(self.dir, {"REVIEW.md": lines})
+        self.assertIn("at most", bench_agent.check(task, self.dir))
+
     def test_the_agents_code_cannot_write_outside_its_folder(self):
         outside = Path.home() / "written-by-a-benchmark-check"
         self.addCleanup(outside.unlink, True)

@@ -136,6 +136,16 @@ class SmallComputer(unittest.TestCase):
             self.assertEqual(asked[0].get("reasoning_budget_tokens"), want)
             self.assertEqual(asked[0].get("chat_template_kwargs"), {"reasoning_effort": effort} if want and effort else None)
 
+    def test_a_steady_effort_is_the_same_with_and_without_thinking(self):
+        """The effort stands in the first line of the prompt: another one there and the model reads everything again."""
+        for think, budget in ((False, 0), (700, 700)):
+            answer, asked = io.BytesIO(b'data: {"choices": [{"delta": {"content": "x"}, "finish_reason": "stop"}]}\n\n'), []
+            b = backend.Backend()
+            with mock.patch.dict(backend.MODELS, {"m": {"kind": "llama", "steady_effort": "high"}}), mock.patch.object(b, "ensure"), \
+                    mock.patch.object(backend, "open_local", lambda req, timeout, a=answer, s=asked: s.append(json.loads(req.data)) or a):
+                list(b.stream("m", [], think=think, purpose="agent"))
+            self.assertEqual((asked[0]["chat_template_kwargs"], asked[0]["reasoning_budget_tokens"]), ({"reasoning_effort": "high"}, budget))
+
     def test_an_answer_that_breaks_off_is_an_error(self):
         half = io.BytesIO(b'data: {"choices": [{"delta": {"content": "half an ans"}}]}\n\n')
         b, got = backend.Backend(), []

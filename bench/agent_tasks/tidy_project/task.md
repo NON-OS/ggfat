@@ -1,0 +1,1 @@
+This folder grew without a plan. Turn it into a proper project: a package `weather` that runs as `python3 -m weather FILE` and prints exactly what `python3 new2.py FILE` prints now, with one job per file, tests in `tests/` and a README. Use names that say what things do. Delete what nothing uses, and keep the data in a folder `data/`.

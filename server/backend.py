@@ -299,8 +299,13 @@ class Backend:
                 req_body["speculative.n_max"] = n
             if p_min is not None:
                 req_body["speculative.p_min"] = p_min
+        # the 35B's template names the effort in its first line: one effort for every step of a job keeps what it has read
+        steady = MODELS[key].get("steady_effort") if purpose == "agent" else None
         if not think:
-            if MODELS[key]["kind"] == "lamq":
+            if steady:
+                req_body["chat_template_kwargs"] = {"reasoning_effort": steady}
+                req_body["reasoning_budget_tokens"] = 0
+            elif MODELS[key]["kind"] == "lamq":
                 req_body["reasoning_effort"] = "none"
             else:
                 req_body["chat_template_kwargs"] = {"enable_thinking": False}
@@ -311,7 +316,7 @@ class Backend:
             req_body["reasoning_budget_message"] = THOUGHT_ENOUGH
             # by default the 180B's template puts a sentence about the effort at the very start of the prompt: it then read all of
             # it again, and once more in the next step without thinking. Its medium puts none. Other templates refuse that word
-            if effort := MODELS[key].get("quiet_effort"):
+            if effort := steady or MODELS[key].get("quiet_effort"):
                 req_body["chat_template_kwargs"] = {"reasoning_effort": effort}
         body = json.dumps(req_body).encode()
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
@@ -320,7 +325,7 @@ class Backend:
         self.last_net, self.cut, self.full = None, False, False
         written, timings, whole = 0, {}, False           # whole: the model said that it was done
         calls: dict[int, dict] = {}
-        opening = "" if MODELS[key].get("always_thinks") else None      # the first words, held back while they may be empty think tags
+        opening = "" if steady or MODELS[key].get("always_thinks") else None      # the first words, held back while they may be empty think tags
         try:
             resp = open_local(req, timeout=1800, **({} if stop_flag is None else {"stop": stop_flag}))
         except urllib.error.HTTPError as e:

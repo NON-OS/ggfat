@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,6 +53,12 @@ def check(task: Path, project: Path) -> str:
     return (r.stderr.strip().splitlines() or [f"exit {r.returncode}, and the check did not finish"])[-1]
 
 
+def calls_made(trace: list[dict]) -> dict:
+    """How often each tool was used, and how many calls were the same as an earlier one."""
+    calls = [(t["tool"], json.dumps(t.get("args"), sort_keys=True)) for t in trace]
+    return {"tools": dict(Counter(tool for tool, _ in calls).most_common()), "repeated": len(calls) - len(set(calls))}
+
+
 def run(task: Path, model: str, brain: str) -> dict:
     """One task from a clean copy: whether it is really done, what the agent claimed, and what it took."""
     project = Path(tempfile.mkdtemp(prefix=f"bench-{task.name}-", dir=SANDBOX)).resolve()
@@ -71,7 +78,7 @@ def run(task: Path, model: str, brain: str) -> dict:
         raise SystemExit(f"the model never got to work: {broke}")
     claimed = jobstore.summarize({**job, "root": str(project)})["status"]
     return {"task": task.name, "done": not wrong, "check": wrong, "agent_says": claimed, "seconds": seconds,
-            "steps": sum(e["kind"] == "step" for e in job["events"]), "writing_tok_s": round(BACKEND.last_tok_s, 1),
+            "steps": sum(e["kind"] == "step" for e in job["events"]), "writing_tok_s": round(BACKEND.last_tok_s, 1), **calls_made(job["trace"]),
             "log": [{k: v for k, v in e.items() if k != "t"} for e in job["events"] if e["kind"] != "token"]}
 
 
@@ -81,19 +88,24 @@ def main() -> None:
     ap.add_argument("--model", required=True, choices=list(MODELS))
     ap.add_argument("--brain", default="", choices=["", *MODELS], help="model for the hard moments")
     ap.add_argument("--task", action="append", choices=names, help="only this one; can be given more than once")
+    ap.add_argument("--runs", type=int, default=1, help="times each task is done: one run says little about a model")
+    ap.add_argument("--steady", default="", help="one thinking effort for every step, as the model's template calls it, to compare "
+                    "with switching: the 35B then does not read all again after a step with thinking")
     a = ap.parse_args()
+    if a.steady:
+        MODELS[a.model]["steady_effort"] = a.steady
     SANDBOX.mkdir(parents=True, exist_ok=True)
     rows = []
+    out = ROOT / "bench" / f"agent-{a.model}-{time.strftime('%Y%m%d-%H%M')}.json"      # written after every task, so a stop loses one
     try:
-        for name in a.task or names:
+        for name in [n for n in a.task or names for _ in range(a.runs)]:
             row = run(TASKS / name, a.model, a.brain)
             rows.append(row)
-            print(f"{name:12} {'DONE' if row['done'] else 'FAILED'}  {row['steps']} steps  {row['seconds']} s  "
+            print(f"{name:12} {'DONE' if row['done'] else 'FAILED'}  {row['steps']} steps  {row['seconds']} s  {row['repeated']} repeated calls  "
                   f"agent says: {row['agent_says']}  {row['check']}", flush=True)
+            out.write_text(json.dumps({"model": a.model, "brain": a.brain, "steady": a.steady, "memory": sysinfo.memory(), "tasks": rows}, indent=1))
     finally:
         BACKEND.stop()
-    out = ROOT / "bench" / f"agent-{a.model}-{time.strftime('%Y%m%d-%H%M')}.json"
-    out.write_text(json.dumps({"model": a.model, "brain": a.brain, "memory": sysinfo.memory(), "tasks": rows}, indent=1))
     print(f"{sum(r['done'] for r in rows)} of {len(rows)} done, details in {out.relative_to(ROOT)}")
 
 

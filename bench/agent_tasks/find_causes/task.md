@@ -1,0 +1,1 @@
+Three complaints about this sales report. A second report made in the same run also contains the rows of the first. The report for February 2028 misses sales of the last day. A customer who is written "Ada Byron" in one row and "ada byron " in another is listed twice. Find the cause of each, fix it where it arises, and add a test for each that fails without the fix.
