@@ -105,5 +105,10 @@ class Checkpoints:
         self.snap("before the review")
         return self.git("diff", "--no-color", "--no-ext-diff", "--unified=4", a, "HEAD")
 
+    def left(self, a: str) -> list[str]:
+        """The files that are new or changed since `a`, by whatever program, and are still there."""
+        self.snap("before the review")
+        return [name for name in self.git("diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", a, "HEAD").split("\0") if name]
+
     def diff(self, a: str, b: str = "HEAD") -> str:
         return self.git("diff", "--stat", a, b)

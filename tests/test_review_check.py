@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from project_folder import ProjectFolder, ScriptedAgent, write  # first: it points the server at throwaway folders
+import prompts
 import review_check
 
 CODE = {"a.py": "x = 1\n\ny = 2\n", "sub/b.py": "z = 3\n", "tests/test_a.py": "t = 1\n"}
@@ -77,6 +78,20 @@ class InAJob(ScriptedAgent):
                                task="Review this code")
         self.assertEqual(self.told(job), ["lines"])
         self.assertIn("a.py:40: the file ends at line 1", seen[3][-1]["content"])
+
+    def test_only_code_that_is_left_is_reviewed_as_code(self):
+        proof, report = ("write_file", {"path": "proof.py", "content": "print(1)\n"}), ("write_file", {"path": "REVIEW.md", "content": "a.py:1 is wrong\n"})
+        for name, steps, want in (("left there", [proof], True), ("deleted again", [proof, ("run", {"command": "python3 proof.py && rm proof.py"})], False),
+                                  ("renamed", [proof, ("run", {"command": "mv proof.py keep.py"})], True),
+                                  ("in an ignored folder", [("write_file", {"path": "out/proof.py", "content": "print(1)\n"})], True),
+                                  ("made by a command", [("run", {"command": "echo 'print(1)' > made.py"})], True),
+                                  ("a file of the project", [("run", {"command": "echo 'x = 2' > a.py"})], True)):
+            with self.subTest(name):
+                for old in self.dir.glob("*.*"):
+                    old.unlink()
+                write(self.dir, {"a.py": "x = 1\n", ".gitignore": "out/\n"})
+                _, seen = self.drive([("read_file", {"path": "a.py"}), *steps, report, *["DONE: see REVIEW.md"] * 4], task="Review this code")
+                self.assertEqual(any(str(m["content"]).startswith(prompts.REVIEW) for m in seen[-1]), want)
 
     def test_it_is_told_to_write_the_report_after_enough_tests(self):
         write(self.dir, {"a.py": "x = 1\n"})

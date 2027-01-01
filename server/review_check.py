@@ -119,6 +119,8 @@ def reports(job: dict, root: Path, reply: str) -> str:
     return "\n".join(texts)
 
 
-def only_wrote_reports(job: dict) -> bool:
-    names = [str(t["args"].get("path", "")) for t in job["trace"] if t.get("tool") in ("write_file", "edit_file")]
-    return all(name.lower().endswith((".md", ".txt")) for name in names)
+def only_reports(job: dict, root: Path, left: list[str]) -> bool:
+    """`left` are the files a snapshot found new or changed. It does not see into folders the project ignores, so what the job wrote
+    there itself counts too, as long as it is there."""
+    wrote = [str(t["args"].get("path", "")) for t in job["trace"] if t.get("tool") in ("write_file", "edit_file")]
+    return all(name.lower().endswith((".md", ".txt")) for name in [*left, *(name for name in wrote if (root / name).exists())])

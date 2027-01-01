@@ -338,6 +338,17 @@ class Agent:
         fetched[key] = fetched.get(key, 0) + 1
         return ONE_BY_ONE.format(n=repo_fetch.SINGLE_FILES, owner=where[1], name=where[2]) if fetched[key] > repo_fetch.SINGLE_FILES else ""
 
+    def _only_reports(self, job: dict, cps: Checkpoints, start_commit: str) -> bool:
+        """Whether a review left nothing but its report: the other review is for code. What is on the disk decides, not what was written:
+        a script that proved a finding may be deleted again, or have got another name."""
+        if not review_check.asked(job["task"]):
+            return False
+        try:
+            return review_check.only_reports(job, Path(job["root"]), cps.left(job.get("code_from") or start_commit))
+        except RuntimeError as e:
+            log(f"the changes cannot be read for the review: {e}")
+            return False
+
     def _leftovers(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
         """What GGFAT itself found in the lines this job added, for the review."""
         try:
@@ -374,7 +385,6 @@ class Agent:
         if job.get("lines_checked"):
             return "" if job.get("looked_again") else self._second_look(job, root, reply, msgs)
         job["lines_checked"] = True
-        job["reviewed"] = job.get("reviewed") or review_check.only_wrote_reports(job)     # the other review is for code it wrote
         rows = review_check.quoted(root, review_check.places(review_check.reports(job, root, reply)))
         if not rows:
             return ""
@@ -639,7 +649,7 @@ class Agent:
                         job["phase"] = "review"
                         msgs.append({"role": "user", "content": told})
                         continue
-                    if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4:
+                    if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4 and not self._only_reports(job, cps, start_commit):
                         job["reviewed"] = True          # one review pass before handing over, on the brain if set
                         job["phase"] = "review"
                         self.emit(job, "review")
