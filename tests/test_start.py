@@ -42,6 +42,23 @@ class Start(unittest.TestCase):
             run = subprocess.run([sys.executable, "-I", str(REPO / program), "--help"], capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, program + "\n" + run.stderr[-600:])
 
+    def test_before_an_installation_a_python_that_is_too_old_is_passed_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for tool in ("bash", "readlink", "dirname", "env", "sed"):
+                os.symlink(shutil.which(tool), Path(tmp, tool))
+            old = Path(tmp, "python3")
+            old.write_text("#!/bin/bash\nexit 1\n")
+            old.chmod(0o755)
+            env = {"PATH": tmp, "HOME": tmp}
+            run = subprocess.run([shutil.which("bash"), str(REPO / "bin/ggfat"), "fit", "--help"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual((run.returncode, run.stdout.strip()), (1, "this needs Python 3.10 or newer: run scripts/install.sh first"), run.stderr)
+            new = Path(tmp, "python3.12")
+            new.write_text(f'#!/bin/bash\nexec "{sys.executable}" "$@"\n')
+            new.chmod(0o755)
+            run = subprocess.run([shutil.which("bash"), str(REPO / "bin/ggfat"), "fit", "--help"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("usage", run.stdout)
+
     def test_outlives_the_group_that_started_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

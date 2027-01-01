@@ -36,6 +36,15 @@ dashboard_pid() {
   case "$(ps -ww -p "$pid" -o args= 2>/dev/null)" in *server/nonos_local.py*) echo "$pid" ;; esac
 }
 
+# the Python of the installation, or before one the first on the computer that can run GGFAT: the python3 of macOS is 3.9
+find_python() {
+  [ -x "$PY" ] && return 0
+  for PY in python3 python3.14 python3.13 python3.12 python3.11 python3.10; do
+    "$PY" -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null && return 0
+  done
+  echo "this needs Python 3.10 or newer: run scripts/install.sh first"; exit 1
+}
+
 up() { curl -sf "$URL/api/status" >/dev/null 2>&1; }
 
 case "${1:-start}" in
@@ -64,12 +73,13 @@ case "${1:-start}" in
     elif open -Ra "$app" 2>/dev/null; then echo "$app" > "$BROWSER_FILE"; echo "opening the dashboard in $app"
     else echo "no app named $app"; exit 1; fi ;;
   fit)
-    shift; [ -x "$PY" ] || PY=python3
+    shift; find_python
     exec "$PY" -I "$REPO/server/fit_command.py" "$@" ;;
   learn)
-    shift; exec "$PY" -I "$REPO/server/learn_command.py" "$@" ;;
+    shift; find_python
+    exec "$PY" -I "$REPO/server/learn_command.py" "$@" ;;
   speed)
-    shift; [ -x "$PY" ] || PY=python3
+    shift; find_python
     exec "$PY" -I "$REPO/scripts/speed.py" "$@" ;;
   test)
     cd "$REPO" && "$PY" -m unittest discover -s tests -v ;;
