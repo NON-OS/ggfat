@@ -14,7 +14,7 @@ from config import HOME, log
 DIR = Path(os.environ.get("NONOS_LOCAL_JOBS", HOME / "agent-jobs"))
 SAVE_SECONDS = 20
 IN_MEMORY = 50             # how many are read at the start; the others when they are opened
-TERMINAL = {"final", "done", "error", "stopped"}
+AT_ONCE = {"final", "done", "error", "stopped", "plan", "result", "taint"}      # a result: what a tool did to the files must not be forgotten
 _seen: dict[str, tuple[int, dict]] = {}      # file name -> (mtime, summary), so listing sessions stays fast
 
 
@@ -90,9 +90,9 @@ def summaries() -> list[dict]:
 
 
 def should_save(kind: str, last_saved: float) -> bool:
-    """Save at the end of a job and every SAVE_SECONDS while it runs, also in the middle of a long reply, so a crash costs little.
+    """Save after every tool call and at the end, and every SAVE_SECONDS in between, so a crash costs part of one reply.
     That it read untrusted text is saved at once: a task that is carried on after a crash has to ask for approval too."""
-    return kind in (*TERMINAL, "plan", "taint") or time.time() - last_saved > SAVE_SECONDS
+    return kind in AT_ONCE or time.time() - last_saved > SAVE_SECONDS
 
 
 def load_all() -> dict[str, dict]:

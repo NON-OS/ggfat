@@ -152,7 +152,8 @@ class Run(ScriptedAgent):
         self.addCleanup(agent.AGENT.jobs.pop, cut["id"], None)
         agent.AGENT.emit(cut, "tool", name="write_file", args={"path": "calc.py"})
         agent.AGENT.emit(cut, "result", name="write_file", text="wrote calc.py")
-        cut["done"] = True
+        cut = agent.AGENT._from_disk(agent.jobstore.load(cut["id"]))     # what a restart finds
+        agent.AGENT.jobs[cut["id"]] = cut
         stones = project_plan.parse(PLAN)
         stones[0].update(status="running", job=cut["id"])
         left = {"id": "c" * 12, "goal": "a calculator", "root": str(self.dir), "model": "driver", "brain": "", "auto": True, "net": "off",
