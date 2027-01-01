@@ -83,3 +83,14 @@ jobs:
       - run: pip install cryptography
       - name: Differential test, Lean model against Python
         run: python -m unittest tests.test_formal_diff -v
+      - name: Fetch the engine's source, at the commit the patch is written for
+        run: |
+          commit=$(sed -n 's/^COMMIT=\([0-9a-f]*\).*/\1/p' engine/build.sh)
+          git init -q "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" fetch -q --depth 1 https://github.com/ggml-org/llama.cpp.git "$commit"
+          echo "LLAMA_SRC=$RUNNER_TEMP/llama.cpp" >> "$GITHUB_ENV"
+      - name: Differential test, Lean model against the engine's C++
+        shell: bash      # with pipefail, so that a failed test fails the step
+        run: |
+          PYTHONPATH=tests python -m unittest test_formal_guess -v 2>&1 | tee "$RUNNER_TEMP/guess.log"
+          ! grep -q skipped "$RUNNER_TEMP/guess.log"      # a skipped test proves nothing
