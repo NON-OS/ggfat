@@ -128,7 +128,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         if path == "/api/kept":
             return self._json(erase.kept())
         if path == "/api/agent/sessions":
-            return self._json({"sessions": AGENT.sessions()})
+            rows = AGENT.sessions()
+            return self._json({"sessions": [{**s, "made": erase.made_by_ggfat(s["folder"], rows)} for s in rows]})
         if path.startswith("/api/agent/events/"):
             return self._agent_events(path.rsplit("/", 1)[1])
         f = (WEB / ("index.html" if path == "/" else path.lstrip("/"))).resolve()

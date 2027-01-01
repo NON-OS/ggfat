@@ -13,6 +13,7 @@ import agent
 import checkpoints
 import erase
 import jobstore
+import made_folders
 import memory_store
 import nonos_local
 import project_store
@@ -34,6 +35,7 @@ class Erase(ProjectFolder):
         for patch in (mock.patch.object(erase, "SIGNER", self.signer), mock.patch.object(erase, "HOME", self.home),
                       mock.patch.object(checkpoints, "HOME", self.home), mock.patch.object(erase, "chat_vault", lambda: self.vault),
                       mock.patch.object(jobstore, "DIR", self.home / "jobs"), mock.patch.object(memory_store, "DIR", self.home / "memory"),
+                      mock.patch.object(made_folders, "FILE", self.home / "made-folders.json"),
                       mock.patch.object(project_store, "DIR", self.home / "projects"), mock.patch.dict(agent.AGENT.jobs, clear=True)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -141,8 +143,32 @@ class Erase(ProjectFolder):
             with self.assertRaises(ValueError):
                 erase.session(jid, files=True)
             self.assertTrue(Path(mine).is_dir())
+        made_folders.record(self.dir)
         erase.session(self.session("y"), files=True)
         self.assertFalse(self.dir.exists())
+
+    def test_a_project_the_user_put_in_the_workspace_never_goes(self):
+        write(self.dir, {"work.txt": "mine"})
+        jid = self.session("x")
+        self.assertEqual(erase.old_sessions(1, only_look=True)["folders"], [])
+        with self.assertRaises(ValueError):
+            erase.session(jid, files=True)
+        erase.old_sessions(1, files=True)
+        self.assertTrue((self.dir / "work.txt").exists())
+
+    def test_a_new_folder_under_the_name_of_a_made_one_is_the_users(self):
+        made_folders.record(self.dir)
+        self.dir.rename(other := self.dir.with_name(self.dir.name + "-moved"))
+        self.addCleanup(erase.shutil.rmtree, other, True)
+        self.dir.mkdir()
+        self.assertFalse(made_folders.made(self.dir, 0))
+
+    def test_a_folder_from_before_they_were_recorded_counts_by_its_birth(self):
+        class Found:
+            st_birthtime, st_ino = 1000.0, 1
+        with mock.patch.object(Path, "stat", return_value=Found()), mock.patch.object(Path, "is_dir", return_value=True), \
+                mock.patch.object(Path, "is_symlink", return_value=False):
+            self.assertEqual([made_folders.made(self.dir, t) for t in (999.0, 1003.0, 9000.0)], [False, True, False])
 
     def test_a_running_task_is_never_deleted(self):
         jid = self.session("x")
@@ -153,12 +179,14 @@ class Erase(ProjectFolder):
         self.assertIn(jid, agent.AGENT.jobs)
 
     def test_cleaning_up_takes_only_what_is_old(self):
-        made = {name: Path(tempfile.mkdtemp(prefix=f"nl-{name}-", dir=erase.SANDBOX)) for name in ("old", "shared", "busy")}
+        made = {name: Path(tempfile.mkdtemp(prefix=f"nl-{name}-", dir=made_folders.SANDBOX)) for name in ("old", "shared", "busy")}
         mine = self.home / "mine"
         mine.mkdir()
         for folder in (*made.values(), mine):
             self.addCleanup(erase.shutil.rmtree, folder, True)
             write(folder, {"work.txt": "work"})
+        for folder in made.values():
+            made_folders.record(folder)
         for name, root in (*made.items(), ("mine", mine)):
             self.session(name, root)
         new = agent.AGENT.jobs[self.session("new one", made["shared"])]
@@ -173,8 +201,9 @@ class Erase(ProjectFolder):
         self.assertEqual([f.exists() for f in (made["old"], made["shared"], made["busy"], mine / "work.txt")], [False, True, True, True])
 
     def test_cleaning_up_keeps_the_folders_unless_asked(self):
-        folder = Path(tempfile.mkdtemp(prefix="nl-old-", dir=erase.SANDBOX))
+        folder = Path(tempfile.mkdtemp(prefix="nl-old-", dir=made_folders.SANDBOX))
         self.addCleanup(erase.shutil.rmtree, folder, True)
+        made_folders.record(folder)
         self.session("old", folder)
         erase.old_sessions(1)
         self.assertEqual((agent.AGENT.sessions(), folder.is_dir()), ([], True))

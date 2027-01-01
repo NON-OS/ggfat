@@ -26,7 +26,6 @@ export async function loadSessions() {
     $("#sessList").innerHTML = `<li class="none">cannot list the tasks: ${esc(e.message)}</li>`;
   }
 }
-const inWorkspace = (f) => /\/workspace\/[^/]+\/?$/.test(f);
 const project = (f) => String(f).replace(/\/+$/, "").split("/").pop();
 
 async function remove(s) {
@@ -35,7 +34,7 @@ async function remove(s) {
     title: "Delete this task?",
     text: `“${nameOf(s).slice(0, 90)}” goes for good, with its log, receipts, project memory${shared ? "" : " and undo history"}. The files it made stay.`,
     yes: "Delete",
-    more: inWorkspace(s.folder) && !shared ? `Also delete the folder ${project(s.folder)} and everything in it` : "",
+    more: s.made && !shared ? `Also delete the folder ${project(s.folder)} and everything in it` : "",
   });
   if (!yes) return;
   const r = await api("/api/agent/delete", { id: s.id, files: yes.more });

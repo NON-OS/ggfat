@@ -10,6 +10,7 @@ from pathlib import Path
 
 from config import FORBIDDEN_PATHS, HOME, SANDBOX
 from linux_sandbox import bwrap_argv
+import made_folders
 import naming
 from tor import _tor_endpoint
 
@@ -47,7 +48,9 @@ def fresh_folder(task: str) -> Path:
     while path.exists():
         path, n = Path(f"{base}-{n}"), n + 1
     path.mkdir(parents=True)
-    return path.resolve()
+    path = path.resolve()
+    made_folders.record(path)
+    return path
 
 
 PROTECTED_SUFFIXES = (".key", ".pem", ".seed")

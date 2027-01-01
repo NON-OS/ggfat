@@ -11,13 +11,14 @@ import time
 from pathlib import Path
 
 import jobstore
+import made_folders
 import memory_store
 import project_memory
 import project_store
 from agent import AGENT
 from chats import chat_vault
 from checkpoints import history_of
-from config import HOME, SANDBOX, log
+from config import HOME, log
 from project import OPEN, PROJECTS
 from signing import SIGNER, forget
 
@@ -68,7 +69,7 @@ def session(jid: str, *, files: bool = False) -> None:
     if any(not j["done"] and Path(j["root"]) == root for j in list(AGENT.jobs.values())):
         raise ValueError("a task is running in this folder: stop it first")
     shared = any(s["id"] != jid and Path(s["folder"]) == root for s in AGENT.sessions())
-    if files and not made_by_ggfat(root):
+    if files and not made_by_ggfat(str(root), AGENT.sessions()):
         raise ValueError("this folder was yours before the task: delete it yourself if you want it gone")
     if files and shared:
         raise ValueError("another task used this folder: delete that task first")
@@ -95,7 +96,7 @@ def old_sessions(days: float, *, files: bool = False, only_look: bool = False) -
     rows = AGENT.sessions()
     old = [s for s in rows if s["status"] != "running" and s["ended"] < limit and Path(s["folder"]) not in busy]
     kept_by = {s["folder"] for s in rows if s not in old}
-    folders = sorted({s["folder"] for s in old if s["folder"] not in kept_by and made_by_ggfat(Path(s["folder"])) and Path(s["folder"]).is_dir()})
+    folders = sorted({s["folder"] for s in old if s["folder"] not in kept_by and made_by_ggfat(s["folder"], rows)})
     if not only_look:
         for s in old:
             session(s["id"])
@@ -118,9 +119,9 @@ def all_sessions() -> int:
     return gone
 
 
-def made_by_ggfat(root: Path) -> bool:
-    """Whether this is a folder GGFAT made for a task: directly in the workspace, and not a link to somewhere else."""
-    return root.parent == SANDBOX and not root.is_symlink()
+def made_by_ggfat(folder: str, rows: list[dict]) -> bool:
+    """Whether GGFAT made the folder of a session. `rows` are all sessions: the first one in it counts."""
+    return made_folders.made(Path(folder), min((s["started"] for s in rows if s["folder"] == folder), default=0.0))
 
 
 def kept() -> dict:
