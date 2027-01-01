@@ -1,10 +1,13 @@
-# Formal model of the GGFAT safety policy
+# Formal models of GGFAT's safety policy and of parts of its engine
 
-This folder is a Lean 4 project. It states the agent's safety policy as
-small functions, proves properties of those functions, and builds an
-executable that a Python test uses to check the model against the real code
-in `server/sandbox.py` (`path_allowed`, `seatbelt_profile`) and
-`server/safety.py` (`needs_approval`, `is_tainting`).
+This folder is a Lean 4 project. It states rules of the program as small
+functions, proves properties of those functions, and builds an executable
+that Python tests use to check the models against the real code: the agent's
+safety policy in `server/sandbox.py` (`path_allowed`, `seatbelt_profile`) and
+`server/safety.py` (`needs_approval`, `is_tainting`), and the loop of the
+engine that checks guessed tokens (`common/sampling.cpp` of llama.cpp).
+
+The engine as a whole is not verified. Models of the parts named here are.
 
 Plain Lean core only, no Mathlib. The toolchain is pinned in
 `lean-toolchain` (Lean 4.36.0), so a machine with that toolchain builds
@@ -24,9 +27,13 @@ slip in. The build log also prints `#print axioms` for the headline theorems.
 `lake exe check` runs the model on a few dozen fixed cases and says whether
 each verdict is the expected one.
 
-The differential test, from the repository root:
+The differential tests, from the repository root:
 
-    python3 -m unittest tests.test_formal_diff -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess -v
+
+The tests of the engine compile its real C++, so they need a C++ compiler and
+the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
+the same commit in it. Without them they are skipped and say so.
 
 ## What is proved
 
@@ -90,6 +97,26 @@ a port.
 - `allowed_is_loopback` and `non_loopback_never_allowed`: no mode ever
   allows a destination outside 127.0.0.0/8.
 
+Guessing (`NonosFormal/Guess.lean`, `GuessRun.lean`). The engine guesses
+several tokens, computes them in one pass and keeps the right ones. At
+temperature 0 this gives exactly the answer of writing one token at a time.
+`next ctx` is the token written after `ctx`, for any function of the whole
+text, so samplers that remember and grammars are covered.
+
+- `accept_is_greedy`: the tokens one pass keeps are the next tokens of
+  writing one by one, for every guess. `accept_progress`: there is at least
+  one, however bad the guess.
+- `replay_is_greedy`: the same when a partly wrong guess is computed a second
+  time from a checkpoint.
+- `guessing_keeps_the_answer`: for any guesser and any number of passes, the
+  answer up to its first end-of-answer token is the same.
+- `accept_stops_at_end`: an end of answer is the last token a pass keeps,
+  unless it was the last guess. Then the loop writes one more token after it,
+  and the reader of the tokens has to stop at the end of answer.
+- The assumption is `PassAgrees`: a pass over several tokens gives each
+  position the same choice as computing the tokens before it one at a time.
+  `answer_can_change_without_the_assumption` shows it is needed.
+
 ## What is modeled and what is trusted
 
 The proofs are about the Lean functions. They say something about the
@@ -133,6 +160,18 @@ below. These are the gaps, stated plainly.
    sandbox from `NONOS_LOCAL_SANDBOX` does not go through `project_folder`,
    so the theorem `allowed_inside_home` covers project folders the user
    picks, not a sandbox set through that environment variable.
+7. Guessing rests on `PassAgrees`, and nothing here shows that a GPU keeps
+   it. Floating point sums depend on their order, and a pass over several
+   tokens may use other kernels than a pass over one. When two tokens are
+   nearly equally likely, the rounding can pick the other one, and the answer
+   with guesses then differs from the answer without.
+8. The test of guessing compiles llama.cpp's `sampling.cpp`, samplers and
+   grammar whole, and copies `server_accept_replay` word for word out of the
+   server. The model that gives the numbers is made up and keeps `PassAgrees`
+   by construction. The loop around the passes is the test's own: how the
+   server builds a pass, goes back to a checkpoint and stops at the end of an
+   answer is not run here. Temperatures above 0 use another function
+   (`common_sampler_sample_and_accept_n_rejection`), which is not covered.
 
 ## Where the code goes beyond the brief
 
@@ -149,7 +188,13 @@ in three places. The theorems hold either way.
 
 - `NonosFormal/Path.lean`, `Approval.lean`, `Network.lean`: the model and
   the proofs.
+- `NonosFormal/Guess.lean`, `GuessRun.lean`: one pass over guesses, and
+  whole answers. `GuessCase.lean` runs the model on test cases.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
-- `../tests/test_formal_diff.py`: the differential test.
+- `real/`: small programs that run the engine's real functions on the same
+  cases.
+- `../tests/test_formal_diff.py`, `test_formal_guess.py`: the differential
+  tests. `engine_code.py` takes the engine's code out of llama.cpp and the
+  patch, `lean_model.py` runs the model.

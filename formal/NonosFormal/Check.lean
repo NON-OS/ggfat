@@ -8,6 +8,7 @@ import Lean
 import NonosFormal.Path
 import NonosFormal.Approval
 import NonosFormal.Network
+import NonosFormal.GuessRun
 
 open Lean Elab Command
 
@@ -59,6 +60,15 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Network.allowed_is_loopback
 #assert_core_axioms Nonos.Network.non_loopback_never_allowed
 #assert_core_axioms Nonos.Network.tor_only_9050
+-- Guessing
+#assert_core_axioms Nonos.Guess.accept_is_greedy
+#assert_core_axioms Nonos.Guess.accept_progress
+#assert_core_axioms Nonos.Guess.accept_length_le
+#assert_core_axioms Nonos.Guess.accept_stops_at_end
+#assert_core_axioms Nonos.Guess.replay_is_greedy
+#assert_core_axioms Nonos.Guess.run_is_greedy
+#assert_core_axioms Nonos.Guess.guessing_keeps_the_answer
+#assert_core_axioms Nonos.Guess.answer_can_change_without_the_assumption
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root
@@ -71,3 +81,4 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #print axioms Nonos.Approval.readonly_never_needs_approval
 #print axioms Nonos.Network.tor_allows_iff
 #print axioms Nonos.Network.allowed_is_loopback
+#print axioms Nonos.Guess.guessing_keeps_the_answer

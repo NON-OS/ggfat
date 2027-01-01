@@ -22,10 +22,12 @@
                                  a call is hex(tool):ran:flagged with bits
     I tool                       is_tainting
     N mode host port             port in decimal (not hex)
+    G way - before guesses       passes over guessed tokens, see NonosFormal/GuessCase.lean
 -/
 import NonosFormal.Path
 import NonosFormal.Approval
 import NonosFormal.Network
+import NonosFormal.GuessCase
 
 open Nonos
 
@@ -138,6 +140,7 @@ def evalLine (line : String) : Option String :=
     match Network.NetMode.ofString mode, parseIPv4 host with
     | some m, some (a, b, c, d) => pure (bit (Network.netAllowed m ⟨a, b, c, d, port⟩))
     | _, _ => pure "0"   -- unknown mode or not an address: closed
+  | ["G", way, _, before, guesses] => GuessCase.eval way before guesses
   | _ => none
 
 def stripEol (s : String) : String :=
@@ -195,7 +198,10 @@ def selfCases : List (String × String × String) :=
     ("tor ok", s!"N {hex "tor"} {hex "127.0.0.1"} 9050", "1"),
     ("tor other port", s!"N {hex "tor"} {hex "127.0.0.1"} 9051", "0"),
     ("off", s!"N {hex "off"} {hex "127.0.0.1"} 9050", "0"),
-    ("tor remote", s!"N {hex "tor"} {hex "8.8.8.8"} 9050", "0") ]
+    ("tor remote", s!"N {hex "tor"} {hex "8.8.8.8"} 9050", "0"),
+    ("one by one", "G one - 1,2,3 4", "2;5;2;0"),
+    ("right, wrong and no guess", "G guess - 1,2,3 2,1;-;4,4", "2,5;2;0"),
+    ("end of answer inside a guess", "G guess - 1,2,3,2,5,2,0,4,4,4 11,11,5", "11") ]
 
 def main (args : List String) : IO UInt32 := do
   match args with
