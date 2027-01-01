@@ -216,9 +216,9 @@ class Agent:
     def emit(self, job: dict, kind: str, **data) -> None:
         with job["cond"]:
             job["events"].append({"kind": kind, "t": time.time(), **data})
-            n = len(job["events"])
             job["cond"].notify_all()
-        if jobstore.should_save(kind, n):
+        if jobstore.should_save(kind, job.get("saved", 0.0)):
+            job["saved"] = time.time()
             jobstore.save(job)
 
     def approve(self, jid: str, aid: str, ok: bool) -> None:

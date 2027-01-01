@@ -104,6 +104,15 @@ class Brain(unittest.TestCase):
         _, _, models = self.drive([("write_file", {"path": "a.txt", "content": "x"})], brain="")
         self.assertEqual(set(models), {"driver"})
 
+    def test_a_running_job_is_saved_also_during_a_long_reply(self):
+        job = nl.AGENT.new_job("long", "driver", True, nl.SANDBOX)
+        self.addCleanup(nl.AGENT.jobs.pop, job["id"], None)
+        self.addCleanup(lambda: (jobstore.DIR / (job["id"] + ".json")).unlink(missing_ok=True))
+        nl.AGENT.emit(job, "token", part="text", text="first ")
+        job["saved"] -= jobstore.SAVE_SECONDS + 1
+        nl.AGENT.emit(job, "token", part="text", text="second")
+        self.assertEqual(jobstore.load(job["id"])["events"][-1]["text"], "first second")
+
     def test_jobs_survive_a_restart(self):
         job, _, _ = self.drive([("plan", {"steps": ["[x] all done"]})])
         jobstore.save(job)

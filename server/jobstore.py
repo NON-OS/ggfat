@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from config import HOME, log
 
 DIR = Path(os.environ.get("NONOS_LOCAL_JOBS", HOME / "agent-jobs"))
+SAVE_SECONDS = 20
 IN_MEMORY = 50             # how many are read at the start; the others when they are opened
 TERMINAL = {"final", "done", "error", "stopped"}
 _seen: dict[str, tuple[int, dict]] = {}      # file name -> (mtime, summary), so listing sessions stays fast
@@ -89,9 +91,9 @@ def summaries() -> list[dict]:
     return out
 
 
-def should_save(kind: str, n_events: int) -> bool:
-    """Save at the end of a job, and now and then during a long one so a crash keeps most of it."""
-    return kind in TERMINAL or kind == "plan" or (kind == "result" and n_events % 12 == 0)
+def should_save(kind: str, last_saved: float) -> bool:
+    """Save at the end of a job and every SAVE_SECONDS while it runs, also in the middle of a long reply, so a crash costs little."""
+    return kind in TERMINAL or kind == "plan" or time.time() - last_saved > SAVE_SECONDS
 
 
 def load_all() -> dict[str, dict]:
