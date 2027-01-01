@@ -1,9 +1,9 @@
 """Undo for the agent: a private git history of each work folder, kept outside it."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
-import contextlib
 import subprocess
 import threading
 from pathlib import Path
@@ -19,6 +19,16 @@ _LOCKS: dict[Path, threading.Lock] = {}
 def history_of(folder: Path) -> Path:
     """Where the undo history of a work folder is kept."""
     return HOME / "checkpoints" / (hashlib.sha256(str(folder).encode()).hexdigest()[:16] + ".git")
+
+
+def _repositories(folder: Path) -> list[str]:
+    """The folders in `folder` that are a git repository or a worktree of their own, outer ones first."""
+    found = []
+    for at, folders, files in os.walk(folder):
+        if at != str(folder) and (".git" in folders or ".git" in files):
+            found.append(at)
+        folders[:] = [name for name in folders if name not in SKIP_DIRS]
+    return found
 
 
 class Checkpoints:
@@ -57,6 +67,7 @@ class Checkpoints:
 
     def snap(self, label: str, file: Path | None = None) -> str:
         """Copies the folder. `file` is about to be changed: it is copied even when the project's .gitignore names it."""
+        self._open_repositories()
         self.git("add", "-A", "--ignore-errors")
         if file is not None and file.is_file():
             with contextlib.suppress(RuntimeError):
@@ -64,9 +75,29 @@ class Checkpoints:
         self.git("commit", "-q", "--allow-empty", "-m", label)
         return self.git("rev-parse", "HEAD").strip()
 
+    def _open_repositories(self) -> None:
+        """Lets git copy the files of repositories in the folder. It would only note that one is there, and undo would leave all
+        that was done in it. When its index already names a file in such a folder, git goes through it as through any other."""
+        found = [os.path.relpath(at, self.folder) for at in _repositories(self.folder)]
+        if not found:
+            return
+        entered = {str(folder) for name in self.git("ls-files", "-z").split("\0") for folder in Path(name).parents}
+        new = [at for at in found if at not in entered]
+        if not new:
+            return
+        empty = self.git("hash-object", "-w", "/dev/null").strip()
+        for at in new:
+            self.git("update-index", "--add", "--replace", "--cacheinfo", f"100644,{empty},{at}/.ggfat-opens")      # never on the disk: add takes it out
+
+    def _links(self, *listing: str) -> set[str]:
+        """The folders that git only noted as repositories."""
+        return {row.partition("\t")[2] for row in self.git(*listing).split("\0") if row.startswith("160000 ")}
+
     def restore(self, commit: str) -> None:
         with contextlib.suppress(RuntimeError):         # going back must work also when the present state cannot be kept
             self.snap("before undo")
+        for at in self._links("ls-tree", "-r", "-z", commit):       # no copy of its files then: without this, git would delete them
+            self.git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", f":(literal){at}")
         self.git("reset", "-q", "--hard", commit)
 
     def lines(self, a: str) -> str:

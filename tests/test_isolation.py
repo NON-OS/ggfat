@@ -64,6 +64,42 @@ class Undo(WorkFolder):
         self.assertEqual((self.dir / "a.txt").read_text(), "one")
         self.assertFalse((self.dir / "b.txt").exists())
 
+    def test_undo_covers_the_repositories_in_the_folder(self):
+        for name, commits in (("with one", 1), ("without, *", 0)):
+            with self.subTest(name):
+                sub = self.dir / name / "deep"
+                self.repository(sub)
+                write(sub, {"a.txt": "one", ".gitignore": "*.log\n", "x.log": "1"})
+                if commits:
+                    subprocess.run([*GIT, "-C", str(sub), "add", "a.txt"], check=True)
+                    subprocess.run([*GIT, "-C", str(sub), "commit", "-qm", "x"], check=True)
+                history = Checkpoints(self.dir)
+                before = history.snap("before")
+                write(sub, {"a.txt": "two", "b.txt": "new", "x.log": "2"})
+                history.snap("after")
+                self.assertIn("deep/a.txt", history.diff(before))
+                self.assertNotIn(".ggfat-opens", history.git("ls-tree", "-r", "--name-only", before))
+                self.assertNotIn(".log", history.git("ls-files"))
+                history.restore(before)
+                self.assertEqual(((sub / "a.txt").read_text(), (sub / "b.txt").exists(), (sub / "x.log").read_text()), ("one", False, "2"))
+                self.assertTrue((sub / ".git" / "HEAD").exists())
+
+    def test_going_back_to_a_copy_that_only_noted_a_repository_deletes_nothing_in_it(self):
+        sub = self.dir / "sub"
+        self.repository(sub)
+        write(sub, {"a.txt": "one"})
+        subprocess.run([*GIT, "-C", str(sub), "add", "a.txt"], check=True)
+        subprocess.run([*GIT, "-C", str(sub), "commit", "-qm", "x"], check=True)
+        history = Checkpoints(self.dir)
+        with mock.patch.object(Checkpoints, "_open_repositories"):
+            old = history.snap("as GGFAT 0.6 kept it")
+        self.assertIn("160000", history.git("ls-tree", old))
+        history.restore(old)
+        self.assertEqual((sub / "a.txt").read_text(), "one")
+        write(sub, {"a.txt": "two"})
+        history.restore(history.snap("now"))
+        self.assertEqual((sub / "a.txt").read_text(), "two")
+
     def test_a_folder_with_odd_things_in_it_can_still_be_undone(self):
         write(self.dir, {"a.txt": "one", ".gitignore": ".env\n", ".env": "KEY=old"})
         self.repository(self.dir / "sub")                    # a repository without a commit: git refuses to add it

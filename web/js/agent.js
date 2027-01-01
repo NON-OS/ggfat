@@ -435,7 +435,7 @@ function watch(id, t0, folder, live = true, follow = true) {
         addCard("changes", `<details class="res"><summary>All changes as one diff</summary><pre class="diff">${diffLines(x.text)}</pre></details>`);
         break;
       case "undo":
-        addCard("changes", `undone: back to before step ${esc(x.step)}`);
+        addCard("changes", `undone: every file is as it was before step ${esc(x.step)}. Commits made in git stay`);
         break;
       case "error":
         if (card && !thought && $(".what", card)?.textContent === "thinking…") card.remove();     // that step never came
