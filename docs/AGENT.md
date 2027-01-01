@@ -38,7 +38,7 @@ flowchart TD
     RV -->|clean| D([report with proof, undo available])
 ```
 
-Real runs. "Build a CLI that converts CSV to JSON, with tests" on the 35B: a `csv2json` package with 27 tests, verified on a real file, and a self-review that fixed a broken build setting and a crash on non-UTF-8 input, in 7 minutes. "The tests fail, find and fix the bugs": Qwen4 35B fixed six bugs in 9 steps and 37 seconds. Qwen3.8 180B found the three bugs in a token-bucket rate limiter in 2 minutes without touching the tests. Every test passing in both.
+Single runs that went well, from December 2026. They show what it can do, not how often: [the jobs with a hidden check](#does-it-finish-the-job) do that. "Build a CLI that converts CSV to JSON, with tests" on the 35B: a `csv2json` package with 27 tests, verified on a real file, and a self-review that fixed a broken build setting and a crash on non-UTF-8 input, in 7 minutes. "The tests fail, find and fix the bugs": Qwen4 35B fixed six bugs in 9 steps and 37 seconds. Qwen3.8 180B found the three bugs in a token-bucket rate limiter in 2 minutes without touching the tests. Every test passing in both.
 
 ```mermaid
 sequenceDiagram
@@ -62,7 +62,7 @@ sequenceDiagram
 
 ## Does it finish the job?
 
-`scripts/bench_agent.py` gives the agent eight jobs. Four are small: fix a bug, add a feature, change a function used across files, build a small tool. Four are larger and have no results yet: review code with six planted bugs, find the causes behind three complaints, turn a messy folder into a project, and build a key-value store that survives a crash. A hidden check the agent never sees decides whether each one is done.
+`scripts/bench_agent.py` gives the agent eight jobs. Four are small: fix a bug, add a feature, change a function used across files, build a small tool. Four are larger: review code with six planted bugs, find the causes behind three complaints, turn a messy folder into a project, and build a key-value store that survives a crash. A hidden check the agent never sees decides whether each one is done.
 
 | Model | Machine | Job | Hidden check | Time |
 |---|---|---|---|---:|
@@ -72,8 +72,16 @@ sequenceDiagram
 | the same | the same | change a function used across files | passed | 419 s, 40 steps |
 | the same | the same | build a small tool | not measured, stopped after about 10 min | |
 
+**No run on a larger job has finished cleanly yet.** What was seen up to 1 January 2027, on the same Mac:
+
+- **The review with six planted bugs, 35B.** One run found all six, but wrote 11 findings where 10 are allowed, so the hidden check failed it. Later runs repeated one failing script 11 times, or never wrote the report.
+- **A real repository, 35B.** A review of [kvault](https://github.com/Kamino-Finance/kvault) failed after 69 steps, most of them spent fetching files one by one. Since then the agent takes a whole repository in one download and reads several files in one step. That is not measured again.
+- **A command-line tool that turns CSV into JSON, with tests, 180B.** It finished once in four tries, in 43 minutes with all 49 tests passing. The other three were not done after 45 minutes. This job is not one of the eight, and the fixes made since are not measured.
+
+So give it small jobs, and check the result.
+
 On the 4B the bug was fixed by step 9; the rest went to checks the job did not ask for. Each row is one run.
 
 The 35B does more than it is asked. All three of its runs added a README nobody wanted, and the bug fix came to 165 added lines over four files, with a new error type. Most of that comes from the review it does before it hands over, which started at step 20 of 92 on the feature and step 18 of 40 on the function. Read the diff before you keep it.
 
-The 180B as an agent and the speed under a power limit are not measured yet.
+The eight jobs are not measured with the 180B, and the speed under a power limit is not measured at all.

@@ -82,7 +82,7 @@ ggfat                     # opens http://127.0.0.1:7777
 
 **Big projects.** Give it a goal too big for one sitting. It splits the goal into milestones, starts each with an empty conversation, and goes on only when the tests pass. Stop it, restart the machine, carry on.
 
-**A lock you can check.** The kernel keeps the agent's commands inside the folder you pick, with no internet unless you allow Tor. The rules for paths, approvals and network are proved in Lean 4, and 6,301 generated cases check that the Python agrees.
+**A lock you can check.** The kernel keeps the agent's commands inside the folder you pick, with no internet unless you allow Tor. The rules for paths, approvals and network are proved in Lean 4, and 6,307 generated cases check that the Python agrees.
 
 **Models bigger than your memory.** The NØNOS engine patches llama.cpp to stream a mixture-of-experts model from the SSD into a cache sized to your RAM. Bring any GGUF of that kind.
 
@@ -181,7 +181,7 @@ The rules that keep the agent safe are written down and proved in [formal/](form
 | Once a task has read untrusted content, every command and edit needs your approval, whatever the auto setting | `taint_monotone`, `after_taint_mutating_needs_approval`, `manual_mode_needs_approval` |
 | Agent commands can reach nothing on the network, or only the local Tor port | `off_empty`, `tor_singleton`, `non_loopback_never_allowed` |
 
-A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,301 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. CI does both on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
+A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,307 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. CI does both on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
 
 ```bash
 cd formal && lake build && lake exe check
