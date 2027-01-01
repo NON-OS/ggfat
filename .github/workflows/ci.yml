@@ -64,9 +64,13 @@ jobs:
           lake exe check
 
   formal-vs-code:
-    name: proofs agree with the code
-    runs-on: macos-latest
+    name: proofs agree with the code (${{ matrix.os }})
     needs: lean-proofs
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]      # a Mac ignores the case of a file name, Linux does not
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
