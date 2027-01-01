@@ -56,11 +56,18 @@ class Stalled(ScriptedAgent):
 
     def test_the_same_plan_again_switches_the_plan_tool_off_until_a_file_changes(self):
         # on 28 December a job designed a B-tree and then sent its plan 17 times instead of writing the code
-        job, seen = self.drive([PLAN, PLAN, PLAN, self.files(self.GOOD)[0], "DONE: x", "DONE: x"])
-        self.assertEqual(["plan" in names for names in self.offered[:5]], [True, True, True, False, True])
-        self.assertTrue(any("plan tool is off" in str(m["content"]) for m in seen[3]))
+        other = ("plan", {"steps": ["[ ] something else"]})
+        job, seen = self.drive([PLAN, PLAN, PLAN, other, self.files(self.GOOD)[0], PLAN, "DONE: x", "DONE: x"])
+        held = ["plan tool is off" in m["content"] for m in seen[-1] if m["role"] == "tool"]
+        self.assertEqual(held, [False, False, True, True, False, False])
         self.assertEqual(job["plan"], PLAN[1]["steps"])
         self.assertEqual([e["kind"] for e in job["events"]].count("stalled"), 1)
+
+    def test_the_list_of_tools_never_changes_during_a_job(self):
+        # it stands at the top of the prompt: on 1 January one tool less made the 35B read 13600 tokens again
+        self.drive([PLAN, PLAN, PLAN, PLAN, *[("search", {"pattern": "add"})] * 4, *self.files(self.GOOD), PLAN, "DONE: x", "DONE: x"])
+        self.assertGreater(len(self.offered), 8)
+        self.assertEqual([names for names in self.offered if names and names != self.offered[0]], [])
 
     def test_a_model_that_changed_nothing_has_failed(self):
         job, _ = self.drive(itertools.cycle([PLAN]))

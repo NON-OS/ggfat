@@ -189,7 +189,7 @@ NAMED_LINES = ("GGFAT looked up the lines your findings name. This is what reall
                "with the whole report, worst first, each with its file:line.\n\n")
 PLAN_HELD = ("Your plan is saved and stays in view. You sent it {n} times without changing a file, so the plan tool is off "
              "until you do. Do the first open step now: write the file with write_file or edit_file, one file at a time, "
-             "or run what has to be run.")
+             "or run what has to be run. If every step is done, reply DONE: with the report: the plan needs no more ticks.")
 NOTE_AGAIN = ("You saved exactly this note before, and it stays in view. Do not send it again. A note does not end the task: if all is done, "
               "reply DONE: with the report. If not, take the next step now, with a tool.")
 BACK_AGAIN = ("\nNOTE: this file now has a text it already had earlier in this task. You are going back and forth. Decide which "

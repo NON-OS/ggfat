@@ -61,10 +61,10 @@ class Questions(ScriptedAgent):
     def test_the_same_search_again_switches_search_off_until_something_new_is_read(self):
         write(self.dir, {"calc.py": self.GOOD, "b.py": "x = 1\n"})
         read = [("read_file", {"path": "calc.py"}), ("read_file", {"path": "b.py"})]
-        _, seen = self.drive([self.LOOK, self.LOOK, self.LOOK, *read, self.LOOK, self.LOOK, *read, ("outline", {"path": "calc.py"}), ("tree", {})])
-        there = ["search" in names for names in self.offered]
-        self.assertEqual(there[:7], [True, True, True, False, False, True, True])
-        self.assertEqual(there[7:11], [False] * 4)                    # the second time it stays off
+        _, seen = self.drive([self.LOOK, self.LOOK, self.LOOK, self.LOOK, *read, self.LOOK, self.LOOK, *read, ("tree", {}), self.LOOK])
+        held = ["search is off" in m["content"] for m in seen[-1] if m["role"] == "tool"]
+        self.assertEqual(held[:7], [False, False, True, True, False, False, False])
+        self.assertEqual(held[7:], [True, False, False, False, True])           # the second time it stays off
         self.assertEqual(self.told(seen).count("calc.py:1:def add"), 1)         # an old result is not sent again
 
     def test_a_result_that_was_trimmed_may_be_looked_up_again(self):

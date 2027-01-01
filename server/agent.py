@@ -449,6 +449,7 @@ class Agent:
             job["gates"], job["verified"] = 0, "not run"
             nudges = 0
             # with the internet off the web tool is not even offered; run_tool refuses it as well
+            # the list stays the same for the whole job: it stands at the top of the prompt, and after a change the model reads all of it again
             tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] not in FROM_THE_WEB]
             offered = {t["function"]["name"] for t in tools}
             keep = 2 + self._known_project(job, msgs, tools)
@@ -460,7 +461,6 @@ class Agent:
             plans: set[str] = set()           # plans sent since the last file change
             states: set[str] = set()          # every text the edited files have had in this job
             again = 0                         # how many of them it had sent before
-            every_tool = tools
             off, looks, fresh, times_off = "", 0, 0, 0      # the looking tool that is off, repeats and new results that count for it
             idle, stalled = 0, False          # repeated calls since then, and whether the model was already told
             cap = max_steps
@@ -677,7 +677,6 @@ class Agent:
                                          "tainted": job["tainted"], "output_sha256": ""})
                     if name == "plan" and again >= PLAN_REPEATS:
                         ack = PLAN_HELD.format(n=again + 1)
-                        tools = [t for t in every_tool if t["function"]["name"] != "plan"]
                         self.emit(job, "stalled", text=ack)
                     msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": ack})
                     continue
@@ -741,7 +740,7 @@ class Agent:
                         states.add(state)
                         since_edit.clear()
                         plans.clear()
-                        idle, stalled, again, tools = 0, False, 0, every_tool
+                        idle, stalled, again = 0, False, 0
                         off, looks, times_off = "", 0, 0
                     if part and not result.startswith("ERROR"):
                         result = cut_write.told(args)           # half a file neither compiles nor passes a test
@@ -758,7 +757,6 @@ class Agent:
                         if looks >= SAME_LOOKS and not off:
                             off, looks, fresh, times_off = name, 0, 0, times_off + 1
                             result = LOOK_HELD.format(name=name)
-                            tools = [t for t in tools if t["function"]["name"] != off]
                             self.emit(job, "stalled", text=result)
                     else:
                         # without a next step it makes the same call again, on 31 December eight times in a row
@@ -771,7 +769,7 @@ class Agent:
                     since_edit[key], in_a_row = steady, 0
                     fresh += not result.startswith("ERROR")
                     if off and fresh >= LOOKS_BACK and times_off == 1:
-                        off, tools = "", [t for t in every_tool if t in tools or t["function"]["name"] == off]
+                        off = ""
                 if name == "run":
                     if gate.RAN_NONE.search(result):
                         result += RAN_NO_TESTS
