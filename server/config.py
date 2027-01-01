@@ -103,10 +103,12 @@ FORBIDDEN_PATHS = [Path.home() / p for p in (
 )] + [HOME / p for p in (
     "receipts", "agent-jobs", "agent-memory", "agent-projects", "parked", "checkpoints", "chats", "chats.key", "dashboard.log", "backend.log", "models",
 )] + [Path(os.path.expanduser(p)) for p in os.environ.get("NONOS_LOCAL_PROTECT", "").split(":") if p]
+_PROGRAMS = ("sudo|su|doas|bputil|csrutil|nvram|kmutil|diskutil|launchctl|security|osascript|shutdown|reboot|mkfs|dd")
+# a Mac finds sudo under the name SUDO too. In other letter cases only where a command begins: "Security" is also a word
 FORBIDDEN_CMD = re.compile(
-    r"\b(sudo|su|doas|bputil|csrutil|nvram|kmutil|diskutil|launchctl|security|"
-    r"osascript|shutdown|reboot|mkfs|dd)\b|rm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME)(\s|$)|"
-    r"curl[^|]*\|\s*(ba|z)?sh|wget[^|]*\|\s*(ba|z)?sh|\.keys|\.seed|\.pem|id_rsa|id_ed25519"
+    rf"\b({_PROGRAMS})\b|(?i:(?:^|[\n;&|(`/])\s*(?:{_PROGRAMS})\b)|"
+    r"(?i:rm\s+-[a-z]*r[a-z]*f?\s+(/|~|\$HOME)(\s|$)|"
+    r"curl[^|]*\|\s*(ba|z)?sh|wget[^|]*\|\s*(ba|z)?sh|\.keys|\.seed|\.pem|id_rsa|id_ed25519)"
 )
 
 
