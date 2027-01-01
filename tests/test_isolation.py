@@ -285,7 +285,7 @@ class Network(unittest.TestCase):
         spec = {"m": {"kind": "llama", "path": "x"}}
         with mock.patch.dict("backend.MODELS", spec), mock.patch.object(BACKEND, "command", return_value=["x"]), \
                 mock.patch("backend.other_model_servers", return_value=[]), mock.patch.object(BACKEND, "_port_busy", return_value=False), \
-                mock.patch("backend.subprocess.Popen", return_value=started) as popen, self.assertRaises(RuntimeError):
+                mock.patch("backend.orphan.note"), mock.patch("backend.subprocess.Popen", return_value=started) as popen, self.assertRaises(RuntimeError):
             nl.HOME.mkdir(parents=True, exist_ok=True)
             BACKEND.ensure("m")
         BACKEND.proc, BACKEND.state = None, "idle"

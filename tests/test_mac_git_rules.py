@@ -52,7 +52,7 @@ class Rules(GitProject):
                      ".git/refs/heads/config"):
             with self.subTest(path):
                 self.assertTrue(allows(profile, "file-write-create", self.dir / path))
-        self.assertFalse(allows(profile, "file-write-create", self.dir.parent / "s/.git/config"))
+        self.assertFalse(allows(profile, "file-write-create", "/opt/s/.git/config"))      # the folders beside this one are temporary, and open
 
     def test_what_the_task_made_stays_open_to_it_and_what_the_user_adds_is_held(self):
         self.run_command(f"mkdir s; cd s; {WHO} init -q")
