@@ -14,6 +14,7 @@ import chats
 import erase
 import file_text
 import governor
+import peer
 import power
 import reasons
 import speeds
@@ -46,6 +47,9 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         address = self.headers.get("Host") or ""
         host = address.split(":")[0]
         origin = self.headers.get("Origin", "")
+        if not peer.is_ours(self.client_address, self.connection.getsockname()):
+            self.send_error(403, "another user of this computer")
+            return False
         if host not in ("127.0.0.1", "localhost"):
             self.send_error(403, "local only")
             return False
