@@ -12,6 +12,7 @@ jobs:
   safety-tests:
     name: safety tests (macOS sandbox)
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,6 +33,7 @@ jobs:
   linux:
     name: safety tests (Linux sandbox, Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -53,6 +55,7 @@ jobs:
   lean-proofs:
     name: Lean proofs
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: formal
@@ -75,6 +78,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]      # a Mac ignores the case of a file name, Linux does not
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
