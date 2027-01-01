@@ -90,7 +90,7 @@ class ProjectMemory(ScriptedAgent):
         self.learn()
         state = memory._files(self.dir, "m")[1]
         whole = state.read_bytes()
-        for bad in (whole[:-1], whole[:8 + 66], whole[:8], whole[:20] + b"?" + whole[21:]):
+        for bad in (whole[:-1], whole[:8 + 66], whole[:8], whole[:20] + bytes([whole[20] ^ 1]) + whole[21:]):
             state.write_bytes(bad)
             self.assertEqual(memory.recall(self.dir, self.reader), ([], "", ""))
             self.assertFalse((parking.FOLDER / memory.STATE).exists())
