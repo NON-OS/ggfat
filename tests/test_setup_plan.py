@@ -300,6 +300,17 @@ class VerifyAndRegister(unittest.TestCase):
         (begun / "x.incomplete").write_bytes(b"x" * (3 << 20))
         self.assertAlmostEqual(sp.detect(self.home, CATALOG)["partial"]["deepseek4b"], 3 << 20, delta=1 << 16)
 
+    def test_a_download_that_fails_names_tor_only_when_it_went_through_tor(self):
+        programs = self.home / "venv/bin"
+        programs.mkdir(parents=True)
+        for name, does in (("hf", "exit 1"), ("nc", "exit 0")):
+            (programs / name).write_text(f"#!/bin/sh\n{does}\n")
+            (programs / name).chmod(0o755)
+        env = {**os.environ, "NONOS_LOCAL_HOME": str(self.home), "HTTPS_PROXY": "http://proxy.example:3128", "PATH": f"{programs}:{os.environ['PATH']}"}
+        for options, named in (([], False), (["--tor"], True)):
+            ended = subprocess.run(["bash", str(Path(__file__).resolve().parent.parent / "scripts/get-models.sh"), *options, "deepseek4b"], env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual((ended.returncode, "refuses Tor exits" in ended.stdout), (1, named), ended.stdout + ended.stderr)
+
     def test_register_dry_run_writes_nothing(self):
         path = self.home / "models.json"
         path.write_text("{}")

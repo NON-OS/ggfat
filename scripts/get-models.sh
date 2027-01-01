@@ -71,7 +71,7 @@ while IFS=$'\t' read -r id repo dir name bytes sha; do
     echo "   would run: hf download $repo --include $name --local-dir $dest   ($gb GB)"; continue
   fi
   "$HF" download "$repo" --include "$name" --local-dir "$dest" || {
-    [ -n "${HTTPS_PROXY:-}" ] && echo "Hugging Face refused the Tor exit. Retry later, or run without --tor."
+    [ $tor = 1 ] && echo "The download through Tor failed. Hugging Face often refuses Tor exits: try again later, or run without --tor."
     exit 1; }
 done <<< "$lines"
 
