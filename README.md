@@ -62,7 +62,7 @@ A mixture-of-experts model does not use all of itself for a token. In each of th
 | Picks already in the cache | 90 to 93% |
 | **Left to read from the SSD, per token** | **46 to 66 MiB** |
 
-Stock llama.cpp gets those through page faults, 16 KB at a time, at 0.22 GB/s. That alone takes a quarter of a second, so it cannot pass 3 to 5 tok/s, and it measured 3.6 to 5.1. The same SSD gives 6.9 GB/s to large reads in parallel. Our engine reads that way, straight into memory the GPU uses in place, and the GPU computes the experts it already has while the others arrive.
+Stock llama.cpp gets those through page faults, 16 KB at a time, at 0.22 GB/s. That alone takes about a quarter of a second, which allows about 3 to 5 tok/s, and it measured 3.6 to 5.1. The same SSD gives 6.9 GB/s to large reads in parallel. Our engine reads that way, straight into memory the GPU uses in place, and the GPU computes the experts it already has while the others arrive.
 
 [docs/ENGINE.md](docs/ENGINE.md) has the full arithmetic, the charts, what each change gave, and what did not work.
 

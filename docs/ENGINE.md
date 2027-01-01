@@ -29,9 +29,9 @@ A mixture-of-experts model does not use all of itself for a token. In each of th
 
 So the question is not whether 68 GB fits in 24. It is how long 46 to 66 MiB take to arrive:
 
-| Reading at | Time per token | Speed it cannot beat |
+| Reading at | Time per token | Speed that allows |
 |---|---:|---:|
-| 0.22 GB/s, one 16 KB page fault at a time | 0.22 to 0.31 s | 3 to 5 tok/s |
+| 0.22 GB/s, one 16 KB page fault at a time | 0.22 to 0.31 s | about 3 to 5 tok/s |
 | 4.2 GB/s, what the engine reaches while it writes | 11 to 16 ms | 60 to 87 tok/s |
 | 6.9 GB/s, what the SSD can do | 7 to 10 ms | 100 to 143 tok/s |
 
