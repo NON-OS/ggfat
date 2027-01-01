@@ -54,6 +54,35 @@ class CutOff(ScriptedAgent):
     def test_a_call_cut_at_the_limit_is_told_to_write_in_parts(self):
         self.assertEqual(self.run_with(self.call(HALF), cut=True)[1][-1]["content"], CUT_OFF)
 
+    def test_the_finished_lines_of_a_cut_file_are_kept_and_the_rest_is_added(self):
+        """Seen on 1 January: the 35B wrote 4,096 tokens of a proof script, lost them all, and began again."""
+        lines = [f"x{n} = {n}" for n in range(40)]
+        whole = json.dumps({"path": "long.py", "content": "\n".join(lines) + "\n"})
+        replies = [[("tool_calls", [{"id": "a", "name": "write_file", "arguments": whole[:whole.index("x30") + 2]}])],
+                   [("tool_calls", [{"id": "b", "name": "write_file", "arguments": json.dumps({"path": "long.py", "content": "\n".join(lines[30:]) + "\n", "append": True})}])],
+                   [("text", "DONE: written")], [("text", "DONE: written")]]
+        seen = []
+
+        def stream(key, msgs, **kw):
+            seen.append([dict(m) for m in msgs])
+            nl.BACKEND.cut = len(seen) == 1
+            yield from replies[len(seen) - 1]
+
+        self.addCleanup(setattr, nl.BACKEND, "cut", False)
+        with mock.patch.object(nl.BACKEND, "stream", stream), mock.patch.object(nl.AGENT, "_receipt"), mock.patch("agent.power.cool_pause", return_value=0):
+            job = nl.AGENT.new_job("write it", "driver", True, self.dir)
+            self.addCleanup(nl.AGENT.jobs.pop, job["id"], None)
+            nl.AGENT._run(job, max_steps=12)
+        self.assertEqual((self.dir / "long.py").read_text(), "\n".join(lines) + "\n")
+        self.assertIn("kept its 30 finished lines", seen[1][-1]["content"])
+
+    def test_half_a_file_never_replaces_a_whole_one(self):
+        (self.dir / "old.py").write_text("whole\n")
+        half = json.dumps({"path": "old.py", "content": "a\n" * 50})[:-20]
+        with mock.patch("agent.inside_sandbox", side_effect=lambda p: self.dir / p):
+            self.assertEqual(nl.AGENT._part_of_a_file({"name": "write_file", "arguments": half}), {})
+            self.assertTrue(nl.AGENT._part_of_a_file({"name": "write_file", "arguments": half.replace("old", "new")}))
+
     def test_broken_arguments_are_sent_back(self):
         self.assertIn("not a valid JSON object", self.run_with(self.call(HALF), cut=False)[1][-1]["content"])
 

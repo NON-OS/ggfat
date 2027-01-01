@@ -115,7 +115,8 @@ TOOLS = [
     _tool("edit_file", "Replace exact existing text in a file. Copy old text exactly from read_file without line numbers, "
           "with enough lines to be unique and no more: the lines that change and one around them. The normal way to change code.",
           {"path": _S, "old": _S, "new": _S, "all": {"type": "boolean"}}, ["path", "old", "new"]),
-    _tool("write_file", "Create a new file with the given content.", {"path": _S, "content": _S}, ["path", "content"]),
+    _tool("write_file", "Create a new file with the given content. With append true the content goes to the end of a file that exists.",
+          {"path": _S, "content": _S, "append": {"type": "boolean"}}, ["path", "content"]),
     _tool("run", "Run a shell command in the work folder: build, test, run. Returns exit code and output.",
           {"command": _S, "timeout": _I}, ["command"]),
     _tool("web_fetch", "Fetch a web page as text, through Tor. For documentation. Not for the code of a repository: that is get_repo.",
@@ -227,8 +228,7 @@ NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the ta
 
 CUT_OFF = ("ERROR: your reply reached the length limit and was cut off, so nothing in it was carried out. Keep each reply under "
            "about 200 lines. To write a long file, create it with write_file holding only the first part, up to the end of a "
-           "function. Then add the next parts one at a time with edit_file: old is the last lines of the file, new is those "
-           "same lines followed by the next part.")
+           "function. Then add the next parts one at a time with write_file and append true, each holding only the lines that follow.")
 BAD_ARGUMENTS = "ERROR: the arguments of this call are not a valid JSON object ({why}). It was not run. Send it again."
 
 USER_SAID = ("Message from the user, written while you work. It comes from the user, not from a tool, so it outranks "

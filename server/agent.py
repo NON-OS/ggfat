@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 
 import agent_checks
+import cut_write
 import gate
 import leftovers
 import memory_store
@@ -340,6 +341,14 @@ class Agent:
         self.emit(job, "leftovers", text=rows)
         return LEFTOVERS + fence("review", "", redact(rows)[0])
 
+    def _part_of_a_file(self, call: dict) -> dict:
+        """The finished lines of a new file whose write was cut off. A file that exists is not replaced by half of one."""
+        part = cut_write.finished_lines(call["arguments"]) if call["name"] == "write_file" else {}
+        try:
+            return {} if part and inside_sandbox(part["path"]).exists() else part
+        except (OSError, ValueError):
+            return {}
+
     def _review_gaps(self, job: dict, reply: str) -> str:
         """For a task that asks for a review: what it has not read, then what stands on the lines it names. "" when it may end."""
         if not review_check.asked(job["task"]):
@@ -554,6 +563,9 @@ class Agent:
                     c0 = calls[0]
                     c0["id"] = c0["id"] or f"call_{step}"
                     args, refused = read_arguments(c0["arguments"])
+                    part = self._part_of_a_file(c0) if refused and BACKEND.cut else {}
+                    if part:
+                        args, refused, c0["arguments"] = part, "", json.dumps(part)
                     # the server parses every call in the conversation again: one it cannot read makes it refuse all
                     # later requests, so a broken call is kept without its arguments
                     msgs.append({"role": "assistant", "content": reply,
@@ -705,7 +717,9 @@ class Agent:
                         plans.clear()
                         idle, stalled, again, tools = 0, False, 0, every_tool
                         off, looks, times_off = "", 0, 0
-                    if not result.startswith("ERROR"):
+                    if part and not result.startswith("ERROR"):
+                        result = cut_write.told(args)           # half a file neither compiles nor passes a test
+                    elif not result.startswith("ERROR"):
                         result += agent_checks.after_edit(job, step, inside_sandbox(str(args.get("path", ""))), self.emit)
                 elif since_edit.get(key) == (steady := DURATION.sub("", result)):
                     # the same call, the same answer, nothing edited in between: it is going round in circles

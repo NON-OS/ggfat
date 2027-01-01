@@ -190,9 +190,13 @@ def run_tool(name: str, args: dict) -> str:
         if path.is_file():
             with contextlib.suppress(OSError, ValueError):      # a file that cannot be read as text is simply replaced
                 before = project_files.read_text(real, path)
-        _save(real, path, before, args.get("content", ""))
-        return (f"wrote {len(args.get('content', ''))} bytes to {path.relative_to(os.path.realpath(base))}"
-                + edits.syntax_note(path, args.get("content", "")))
+        text, how = args.get("content", ""), "wrote"
+        if args.get("append") is True and path.is_file():
+            if before is None:
+                raise ValueError("this file is not text, so nothing can be added to it")
+            text, how = before + ("" if before.endswith("\n") or not before else "\n") + text, "added"
+        _save(real, path, before, text)
+        return f"{how} {len(args.get('content', ''))} bytes to {path.relative_to(os.path.realpath(base))}" + edits.syntax_note(path, text)
     if name == "edit_file":
         path = inside_sandbox(args["path"], writing=True)
         text = project_files.read_text(real, path)
