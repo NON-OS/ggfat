@@ -24,6 +24,7 @@ import power
 import project_memory
 import repo_fetch
 import review_check
+import same_reply
 import second_look
 import skills
 from backend import BACKEND, ContextOverflow, ModelDied
@@ -523,6 +524,7 @@ class Agent:
                     break
                 if idle >= STALL:
                     idle = 0
+                    same_reply.forget(msgs, STALL)
                     told = ((self._review_gaps(job, "", msgs) or      # its report is written: what it skips by never ending is done here
                              self._tests_failed(job, step, cps, result_cap(model_ctx(MODELS.get(job["model"], {}))) // 2, step < cap))
                             if wrote_files(job) else "")
