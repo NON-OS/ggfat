@@ -1,5 +1,6 @@
 """ggfat start: the dashboard keeps running when the program that started it is stopped."""
 import os
+import re
 import shutil
 import signal
 import socket
@@ -33,6 +34,13 @@ class Start(unittest.TestCase):
         for name in ("install.sh", "install-linux.sh"):
             self.assertRegex((REPO / "scripts" / name).read_text(), r'(?m)^[^#\n]*install .*-r "\$REPO/scripts/requirements\.txt"', name)
         self.assertRegex((REPO / "scripts/requirements.txt").read_text(), r"(?m)^cryptography==")
+
+    def test_every_command_finds_its_files_the_way_ggfat_starts_it(self):
+        programs = set(re.findall(r'exec "\$PY" -I "\$REPO/(\S+\.py)"', (REPO / "bin/ggfat").read_text()))
+        self.assertIn("scripts/speed.py", programs)
+        for program in programs:
+            run = subprocess.run([sys.executable, "-I", str(REPO / program), "--help"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, program + "\n" + run.stderr[-600:])
 
     def test_outlives_the_group_that_started_it(self):
         with tempfile.TemporaryDirectory() as tmp:

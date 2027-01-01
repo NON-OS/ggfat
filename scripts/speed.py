@@ -56,7 +56,8 @@ def dashboard(path: str, body: dict | None = None) -> dict | None:
 running = dashboard("/api/status")
 if running and Path(running.get("sandbox", "")).name == "workspace":      # the models are where the dashboard has them
     os.environ["NONOS_LOCAL_HOME"] = str(Path(running["sandbox"]).parent)
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+# `ggfat speed` starts this with -I, which leaves the folder of this file out
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent / "server")]
 import chip
 import engine
 import power
