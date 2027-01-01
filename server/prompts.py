@@ -288,6 +288,10 @@ TESTS_RAN = "GGFAT ran the project's tests after this change: they pass ({last})
 RAN_NO_TESTS = "\nNOTE: no test ran, so this proves nothing. The tests are somewhere else, or are not named test_*.py."
 STILL_PASSING = ("\nNOTE: these tests already passed and no file changed since. The work is checked: tick the last steps off "
                  "and reply DONE: with the report now.")
+TESTS_CUT = ("GGFAT started the project's tests after this change (`{cmd}`) and ended them after {seconds} seconds, before they were done. "
+             "This says nothing about your change. They do not run after each edit any more: run them yourself, with a longer timeout, when your change is complete.")
+BUILD_CUT = ("GGFAT started to compile the project after this change (`{cmd}`) and ended it after {seconds} seconds, before it was done. "
+             "This says nothing about your change: compile it yourself, with a longer timeout, when your change is complete.")
 TESTS_SAME = "GGFAT ran the project's tests after this change: the same failures as before."
 TESTS_FAIL = "GGFAT ran the project's tests after this change (`{cmd}`) and they fail:"
 TESTS_STUCK = ("Your last {n} changes did not bring the tests further. Failing: {names}. Stop editing for a moment. Take one failing test: run "

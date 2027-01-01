@@ -15,7 +15,7 @@ import memory_store
 from checkpoints import Checkpoints
 from config import log, receipt
 from context import CHARS_PER_TOKEN
-from prompts import BUILD_FAILS, BUILD_WORKS, EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_NEXT, TESTS_RAN, TESTS_SAME, TESTS_STUCK, TESTS_STUCK_AGAIN
+from prompts import BUILD_CUT, BUILD_FAILS, BUILD_WORKS, EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_CUT, TESTS_FAIL, TESTS_NEXT, TESTS_RAN, TESTS_SAME, TESTS_STUCK, TESTS_STUCK_AGAIN
 from safety import fence, injection_reason, needs_approval, redact
 from tools import run_env, run_tool
 
@@ -128,6 +128,8 @@ def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
     verdict = "none" if output.startswith(gate.TIMED_OUT) else gate.outcome(output)
     output = _screened(job, output, emit, what="test output", tool="run", step=step)
     _record(job, step, command, output)
+    if output.startswith(gate.TIMED_OUT):
+        return "\n" + TESTS_CUT.format(cmd=command, seconds=QUICK_SECONDS) + _compiles(job, step, path, emit)
     if verdict == "none":
         return "\n" + BUILD_WORKS.format(cmd=command) + tests_next(job, path, none_found=True) if gate.no_tests_in(output) else ""
     before, job["last_run"] = job.get("last_run"), TIMES.sub("", output)
@@ -155,6 +157,8 @@ def _compiles(job: dict, step: int, path: Path, emit: Emit) -> str:
         return ""
     output = _screened(job, output, emit, what="build output", tool="run", step=step)
     _record(job, step, command, output)
+    if output.startswith(gate.TIMED_OUT):
+        return "\n" + BUILD_CUT.format(cmd=command, seconds=BUILD_SECONDS)
     if gate.cannot_build(output):
         job["no_build"] = True
         return ""

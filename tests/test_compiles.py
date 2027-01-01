@@ -57,6 +57,26 @@ class AfterAnEdit(ScriptedAgent):
         self.assertIn("does not compile", told[1])
         self.assertIn("undefined: missing", told[1])
 
+    def told_after(self, output):
+        """What the model reads after it wrote main.go, when every check of GGFAT's own ends like this."""
+        real = agent_checks.run_tool
+        with mock.patch.object(agent_checks, "run_tool", lambda name, args: output(args["command"]) or real(name, args)):
+            job, _ = self.drive([("write_file", {"path": "main.go", "content": "package main\n\nfunc main() {}\n"}), "DONE: ok"])
+        return next(e["text"] for e in job["events"] if e["kind"] == "result")
+
+    def test_a_test_run_that_was_cut_off_is_told_as_that(self):
+        write(self.dir, {"go.mod": GO_MOD, "main_test.go": "package main\n"})
+        told = self.told_after(lambda command: f"{gate.TIMED_OUT}\n" if " test" in command else "exit 0\n")
+        self.assertIn("before they were done", told)
+        self.assertNotIn("fail", told)
+        self.assertIn("no errors", told)
+
+    def test_a_compile_that_was_cut_off_is_no_error_in_the_code(self):
+        write(self.dir, {"go.mod": GO_MOD})
+        told = self.told_after(lambda command: f"{gate.TIMED_OUT}\n")
+        self.assertIn("before it was done", told)
+        self.assertNotIn("does not compile", told)
+
 
 if __name__ == "__main__":
     unittest.main()
