@@ -64,11 +64,11 @@ function render() {
 const DAYS = 1;
 $("#sessClean").onclick = async () => {
   const old = await api("/api/agent/clean", { days: DAYS, look: true });
-  if (old.error || !old.sessions) return void await ask({ title: "Nothing to clean up", text: old.error || "No task ended more than a day ago.", yes: "OK" });
+  if (old.error || !old.sessions) return void await ask({ title: "Nothing to clean up", text: old.error || "No task ended more than a day ago, or they belong to a project you can still carry on.", yes: "OK" });
   const names = old.folders.slice(0, 12).join(", ") + (old.folders.length > 12 ? ` and ${old.folders.length - 12} more` : "");
   const yes = await ask({
     title: `Delete ${old.sessions} old ${old.sessions === 1 ? "task" : "tasks"}?`,
-    text: "Every task that ended more than a day ago goes for good, with its log, receipts, project memory and undo history. Folders that were yours before always stay.",
+    text: "Every task that ended more than a day ago goes for good, with its log, receipts, project memory and undo history. Folders that were yours before always stay, and so does a project you can still carry on.",
     yes: "Delete",
     more: old.folders.length ? `Also delete the folders GGFAT made for them, with everything in them: ${names}` : "",
   });

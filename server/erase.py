@@ -88,10 +88,11 @@ def session(jid: str, *, files: bool = False) -> None:
 
 def old_sessions(days: float, *, files: bool = False, only_look: bool = False) -> dict:
     """Deletes the finished sessions that ended more than `days` ago. `files` also deletes the folders GGFAT made for them,
-    when no newer session uses one. A folder that was the user's always stays. `only_look` says what would go."""
+    when no newer session uses one. A folder that was the user's always stays, and so does a project that can still be
+    carried on. `only_look` says what would go."""
     limit = time.time() - days * 86400
     busy = {Path(j["root"]) for j in list(AGENT.jobs.values()) if not j["done"]}
-    if (project := PROJECTS.current() or {}).get("status") in OPEN:
+    if (project := PROJECTS.current() or {"status": "done"})["status"] != "done":
         busy.add(Path(project["root"]))
     rows = AGENT.sessions()
     old = [s for s in rows if s["status"] != "running" and s["ended"] < limit and Path(s["folder"]) not in busy]
