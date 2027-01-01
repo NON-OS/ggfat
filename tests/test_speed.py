@@ -277,6 +277,22 @@ echo "every expert, one pass   $ms ms"
         with self.assertRaisesRegex(SystemExit, "goes with --record"):
             self.measured(measure, asked=("--handover",))
 
+    def test_everything_against_pauses_is_measured_with_and_without_in_one_setup(self):
+        runs = []
+
+        def measure(key, command, extra, tokens, *, log, switches):
+            runs.append(tuple(switches.get(name) for name in (tuned.LEAN, tuned.JOINT, speed.KEPT, speed.HANDOVER)))
+            log.write_text("hand-over: 9 of 9\n" + ("nonos_graphs: kept one\n" if engine_knows else ""))
+            return self.rows(every=20.0)
+        engine_knows = True
+        self.measured(measure, asked=("--record", "--pauses", "--runs", "1"))
+        self.assertEqual(sorted(runs, key=str), sorted([(None,) * 4, *(("6.4", "0.3", kept, ahead) for kept in (None, "16") for ahead in (None, "1"))], key=str))
+        engine_knows = False
+        with self.assertRaisesRegex(SystemExit, "cannot keep graphs yet"):
+            self.measured(measure, asked=("--record", "--pauses"))
+        with self.assertRaisesRegex(SystemExit, "goes with --record"):
+            self.measured(measure, asked=("--pauses",))
+
     def test_record_leans_and_use_keeps_that_only_when_asked(self):
         runs = []
 
@@ -382,6 +398,8 @@ nonos_gpu: 100 command buffers, GPU busy 1000.0 ms of 2000.0 ms (50.0%), 10.000 
         self.assertIn("GPU still <20 us 1%, <100 us 5%, longer 44%", speed.where_time_goes(log))
         log += "nonos_passes: writing: 90 passes, 6.9 tokens, 163.50 ms each, GPU at work 101.50 ms, still 62.00 ms, 20.40 ms of it during a read\n"
         self.assertIn("a writing pass of 7 tokens 164 ms with the GPU still for 62, 20 of them during a read", speed.where_time_goes(log))
+        log += "nonos_pauses: under 20000 us: 978, 200.0 ms: choosing 20.0 ms, graph 100.0 ms, inputs 10.0 ms, reading experts 60.0 ms, the rest 10.0 ms\n"
+        self.assertIn("pauses under 20000 us 10.0% (choosing 1.0%, graph 5.0%, inputs 0.5%, reading experts 3.0%, the rest 0.5%)", speed.where_time_goes(log))
         self.assertEqual(speed.where_time_goes("the 35B says nothing"), "")
 
     def rows(self, **tok_s):

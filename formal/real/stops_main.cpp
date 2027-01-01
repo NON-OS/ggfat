@@ -77,6 +77,7 @@ struct llama_context {
 #include "reading_picks.inc"
 
     void synchronize() { ggml_backend_synchronize(&backend); }
+    void drop_graphs() {}      // no graph is kept here
     void set_reading(bool on);
     void new_moe_cache(bool on);
     void sched_reserve() {

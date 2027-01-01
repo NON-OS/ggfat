@@ -9,6 +9,7 @@
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
     ggfat speed --record --handover   only the first of those, with and without sending a layer to the GPU before its experts are in
+    ggfat speed --record --pauses     what shortens the GPU's waits for the processor, each with and without: about an hour with --runs 3
     ggfat speed --record qwen4u the 35B on the NØNOS engine, with its helper, and stopping guesses in time
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --prompt --groups   the same in chunks that only fit a long context when its sparse attention works through them in groups
@@ -85,6 +86,17 @@ RECORD = {"helper, lean 6.4, copies": BEST,
 # `--record --handover`: the same setup with and without the rest of a layer waiting on the GPU for its experts
 HANDOVER = "LLAMA_MOE_HANDOVER"
 GATED = {"helper, lean 6.4, copies": BEST, "helper, lean 6.4, sent ahead, copies": {**BEST, HANDOVER: "1"}}
+# `--record --pauses`: each thing that shortens the time the GPU waits for the processor, with and without, in the setup that guesses
+# while it is sure. A pass there has another size nearly every time, and the graph of another size has to be built first
+KEPT = "LLAMA_GRAPH_KEEP"     # how many graphs of small passes stay built. 16 hold every size up to the 13 tokens of a copy
+SURE = {**BEST, tuned.JOINT: "0.3"}
+PAUSES = {"helper while 30% sure of all, lean 6.4, copies": SURE,
+          "helper while 30% sure of all, lean 6.4, graphs kept, copies": {**SURE, KEPT: "16"},
+          "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**SURE, HANDOVER: "1"},
+          "helper while 30% sure of all, lean 6.4, graphs kept, sent ahead, copies": {**SURE, KEPT: "16", HANDOVER: "1"}}
+# what an engine that knows a switch says in its log
+SAYS = {"LLAMA_MOE_EARLY": ("read early:", "read ahead"), HANDOVER: ("hand-over:", "send a layer ahead of its experts"),
+        KEPT: ("nonos_graphs:", "keep graphs")}
 # the same for the 35B, which is whole in memory: there is nothing to lean toward, but the engine's other gains may serve it too.
 # These run on the NØNOS engine and not on the llama.cpp it uses now
 WHOLE = {"our engine": {"LLAMA_METAL_CHUNK": "32"},
@@ -600,6 +612,9 @@ def where_time_goes(log: str) -> str:
         parts += [f"SSD reading {100 * float(fills[-1][2]) / span:.0f}%", f"waiting for the router {100 * float(fills[-1][1]) / span:.0f}%"]
     if still := re.findall(r"nonos_gaps: .* still (.*)", log):
         parts.append("GPU still " + ", ".join(f"{long} {100 * float(ms) / span:.0f}%" for long, ms in re.findall(r"(<\d+ us|longer): ([\d.]+) ms", still[-1])))
+    for long, ms, rest in re.findall(r"nonos_pauses: (.+?): \d+, ([\d.]+) ms: (.*)", log):
+        causes = ", ".join(f"{cause} {100 * float(part) / span:.1f}%" for cause, part in re.findall(r"([a-z][a-z ]*) ([\d.]+) ms", rest))
+        parts.append(f"pauses {long} {100 * float(ms) / span:.1f}% ({causes})")
     for kind, tokens, whole, still, ssd in re.findall(r"nonos_passes: (writing|prompt): \d+ passes, ([\d.]+) tokens, ([\d.]+) ms each, GPU at work [\d.]+ ms, still ([\d.]+) ms, ([\d.]+) ms", log):
         parts.append(f"a {kind} pass of {float(tokens):.0f} tokens {float(whole):.0f} ms with the GPU still for {float(still):.0f}, {float(ssd):.0f} of them during a read")
     if early := re.findall(r"read early: .* ([\d.]+)% of the misses", log):
@@ -634,6 +649,7 @@ def main() -> None:
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--record", action="store_true")
     parser.add_argument("--handover", action="store_true")
+    parser.add_argument("--pauses", action="store_true")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--groups", action="store_true")
@@ -661,8 +677,9 @@ def main() -> None:
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
     if args.where and args.prompt and args.models == ["qwen4u"]:
         parser.error("--where --prompt is about the experts the 180B streams")
-    if args.handover and (not args.record or args.models == ["qwen4u"]):
-        raise SystemExit("--handover goes with --record, and is for the 180B.")
+    for flag in ("handover", "pauses"):
+        if getattr(args, flag) and (not args.record or args.models == ["qwen4u"]):
+            raise SystemExit(f"--{flag} goes with --record, and is for the 180B.")
     if args.groups and (not args.prompt or args.where):
         parser.error("--groups goes with --prompt")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot or args.models):
@@ -720,7 +737,7 @@ def main() -> None:
         if args.record:
             if not helper:
                 raise SystemExit("This needs the helper model that belongs to it: give its file with --helper.")
-            alone, tries = f"helper, {max(AHEAD)} ahead", WHOLE if key not in STREAMED else GATED if args.handover else RECORD
+            alone, tries = f"helper, {max(AHEAD)} ahead", WHOLE if key not in STREAMED else PAUSES if args.pauses else GATED if args.handover else RECORD
             ways = {NOW: ways[NOW], **{way: ways[alone if "helper" in way else NOW] for way in tries}}
             if key not in STREAMED:
                 ours = engine.engine_binary({"engine": "nonos"})
@@ -752,11 +769,11 @@ def main() -> None:
                 print(f"  {n}/{len(order)} {way}: " + ", ".join(f"{r['prompt']} {r['tok_s']:.1f}" for r in rows) + " tok/s", flush=True)
                 if clocks := [f"{r['chip']['gpu MHz']:.0f}" for r in rows if (r.get("chip") or {}).get("gpu MHz")]:
                     print(f"      GPU clock {', '.join(clocks)} MHz" + (f", started at {starts_at:.0f} C" if starts_at else ""), flush=True)
-                if "LLAMA_MOE_EARLY" in (switches.get(way) or {}) and log.exists() and "read early:" not in log.read_text(errors="replace"):
-                    raise SystemExit("This engine cannot read ahead yet. Build the new one with engine/build.sh, then run this again.")
-                if HANDOVER in (switches.get(way) or {}) and log.exists() and "hand-over:" not in log.read_text(errors="replace"):
-                    raise SystemExit("This engine cannot send a layer ahead of its experts. Build the new one with engine/build.sh, then run this again.")
-                if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):
+                said = log.read_text(errors="replace") if log.exists() else None
+                for switch, (words, can) in SAYS.items():
+                    if switch in (switches.get(way) or {}) and said is not None and words not in said:
+                        raise SystemExit(f"This engine cannot {can} yet. Build the new one with engine/build.sh, then run this again.")
+                if said and (why := where_time_goes(said)):
                     whys[way] = why
                     print(f"      {why}", flush=True)
             except KeyboardInterrupt:

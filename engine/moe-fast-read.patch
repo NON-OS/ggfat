@@ -610,10 +610,10 @@ index 9f3a744b5..f867a0e31 100644
          });
      });
 diff --git a/ggml/src/ggml-metal/ggml-metal-context.h b/ggml/src/ggml-metal/ggml-metal-context.h
-index b538b1ad2..5c0f356c7 100644
+index b538b1ad2..d49769472 100644
 --- a/ggml/src/ggml-metal/ggml-metal-context.h
 +++ b/ggml/src/ggml-metal/ggml-metal-context.h
-@@ -37,6 +37,16 @@ void ggml_metal_set_abort_callback  (ggml_metal_t ctx, ggml_abort_callback abort
+@@ -37,6 +37,17 @@ void ggml_metal_set_abort_callback  (ggml_metal_t ctx, ggml_abort_callback abort
  bool ggml_metal_supports_family     (ggml_metal_t ctx, int family);
  void ggml_metal_capture_next_compute(ggml_metal_t ctx);
  
@@ -621,6 +621,7 @@ index b538b1ad2..5c0f356c7 100644
 +long long ggml_metal_nonos_now (void);
 +void      ggml_metal_nonos_pass(int kind, int tokens);
 +void      ggml_metal_nonos_read(long long t0, long long t1);
++void      ggml_metal_nonos_work(int kind, long long t0, long long t1); // what the processor did, a kind of nonos-pauses.h
 +
 +// NØNOS: what is queued after hold runs once open was called, with what the CPU has written into the memory hold gave copied into tensor.
 +// NULL if a graph of n_nodes cannot be sent behind it. Nobody may wait for the GPU between the two
@@ -631,10 +632,10 @@ index b538b1ad2..5c0f356c7 100644
  }
  #endif
 diff --git a/ggml/src/ggml-metal/ggml-metal-context.m b/ggml/src/ggml-metal/ggml-metal-context.m
-index b35067724..1500214f1 100644
+index b35067724..6658b9398 100644
 --- a/ggml/src/ggml-metal/ggml-metal-context.m
 +++ b/ggml/src/ggml-metal/ggml-metal-context.m
-@@ -12,6 +12,118 @@
+@@ -12,6 +12,123 @@
  
  #import <Metal/Metal.h>
  
@@ -643,6 +644,7 @@ index b35067724..1500214f1 100644
 +#include <signal.h>
 +#include "nonos-gaps.h"
 +#include "nonos-passes.h"
++#include "nonos-pauses.h"
 +#include <time.h>
 +static _Atomic long long g_nonos_gpu_ns = 0, g_nonos_gpu_bufs = 0, g_nonos_gpu_first = 0, g_nonos_gpu_last = 0;
 +static void ggml_metal_nonos_report(void) {
@@ -650,6 +652,7 @@ index b35067724..1500214f1 100644
 +    fprintf(stderr, "nonos_gpu: %lld command buffers, GPU busy %.1f ms of %.1f ms (%.1f%%), %.3f ms per buffer\n",
 +        (long long) g_nonos_gpu_bufs, busy, span, span > 0 ? 100.0*busy/span : 0.0, g_nonos_gpu_bufs ? busy/g_nonos_gpu_bufs : 0.0);
 +    nonos_gaps_report(stderr);
++    nonos_pauses_report(stderr);
 +    nonos_passes_report(stderr);
 +}
 +static bool ggml_metal_nonos_timing(void) {
@@ -666,6 +669,9 @@ index b35067724..1500214f1 100644
 +}
 +void ggml_metal_nonos_read(long long t0, long long t1) {
 +    if (ggml_metal_nonos_timing()) { nonos_span_add(&g_nonos_ssd, t0, t1); }
++}
++void ggml_metal_nonos_work(int kind, long long t0, long long t1) {
++    if (ggml_metal_nonos_timing() && kind >= 0 && kind < NONOS_WORKS) { nonos_span_add(&g_nonos_work[kind], t0, t1); }
 +}
 +// NØNOS: LLAMA_METAL_PROFILE=1 runs every operation in a command buffer of its own and prints at exit which ones the GPU spent its
 +// time on. Much slower than normal, so the shares count and not the sum
@@ -753,7 +759,7 @@ index b35067724..1500214f1 100644
  #undef MIN
  #undef MAX
  #define MIN(a, b) ((a) < (b) ? (a) : (b))
-@@ -33,6 +145,9 @@ struct ggml_metal {
+@@ -33,6 +150,9 @@ struct ggml_metal {
      ggml_metal_event_t ev_cpy;  // for async copies
      ggml_metal_event_t ev_sync; // destination completion signal
  
@@ -763,7 +769,7 @@ index b35067724..1500214f1 100644
      dispatch_queue_t d_queue;
  
      // additional, inference-time compiled pipelines
-@@ -215,6 +330,8 @@ void ggml_metal_free(ggml_metal_t ctx) {
+@@ -215,6 +335,8 @@ void ggml_metal_free(ggml_metal_t ctx) {
          [ctx->buf_refs release];
      }
  
@@ -772,7 +778,7 @@ index b35067724..1500214f1 100644
      if (ctx->pipelines_ext) {
          ggml_metal_pipelines_free(ctx->pipelines_ext);
          ctx->pipelines_ext = nil;
-@@ -254,7 +371,7 @@ const char * ggml_metal_get_name(ggml_metal_t ctx) {
+@@ -254,7 +376,7 @@ const char * ggml_metal_get_name(ggml_metal_t ctx) {
  void ggml_metal_synchronize(ggml_metal_t ctx) {
      // wait for any backend operations to finish
      if (ctx->cmd_buf_last) {
@@ -781,7 +787,7 @@ index b35067724..1500214f1 100644
          ctx->cmd_buf_last = nil;
      }
  
-@@ -353,7 +470,7 @@ void ggml_metal_set_tensor_async(ggml_metal_t ctx, struct ggml_tensor * tensor,
+@@ -353,7 +475,7 @@ void ggml_metal_set_tensor_async(ggml_metal_t ctx, struct ggml_tensor * tensor,
                             size:size];
  
          [encoder endEncoding];
@@ -790,7 +796,7 @@ index b35067724..1500214f1 100644
  
          [ctx->buf_refs addObject:buf_src];
          [buf_src release];
-@@ -399,7 +516,7 @@ void ggml_metal_get_tensor_async(ggml_metal_t ctx, const struct ggml_tensor * te
+@@ -399,7 +521,7 @@ void ggml_metal_get_tensor_async(ggml_metal_t ctx, const struct ggml_tensor * te
                             size:size];
  
          [encoder endEncoding];
@@ -799,7 +805,7 @@ index b35067724..1500214f1 100644
  
          [ctx->buf_refs addObject:buf_dst];
          [buf_dst release];
-@@ -454,7 +571,7 @@ bool ggml_metal_cpy_tensor_async(ggml_metal_t ctx_src, ggml_metal_t ctx_dst, con
+@@ -454,7 +576,7 @@ bool ggml_metal_cpy_tensor_async(ggml_metal_t ctx_src, ggml_metal_t ctx_dst, con
          ggml_metal_event_t ev_cpy = ggml_metal_get_ev_cpy(ctx_src);
          ggml_metal_event_encode_signal(ev_cpy, cmd_buf);
  
@@ -808,7 +814,7 @@ index b35067724..1500214f1 100644
  
          // do not wait here for completion
          //[cmd_buf waitUntilCompleted];
-@@ -471,6 +588,59 @@ bool ggml_metal_cpy_tensor_async(ggml_metal_t ctx_src, ggml_metal_t ctx_dst, con
+@@ -471,6 +593,59 @@ bool ggml_metal_cpy_tensor_async(ggml_metal_t ctx_src, ggml_metal_t ctx_dst, con
      }
  }
  
@@ -868,7 +874,7 @@ index b35067724..1500214f1 100644
  enum ggml_status ggml_metal_graph_compute(ggml_metal_t ctx, struct ggml_cgraph * gf) {
      if (ctx->has_error) {
          GGML_LOG_ERROR("%s: backend is in error state from a previous command buffer failure - recreate the backend to recover\n", __func__);
-@@ -567,11 +737,12 @@ enum ggml_status ggml_metal_graph_compute(ggml_metal_t ctx, struct ggml_cgraph *
+@@ -567,11 +742,12 @@ enum ggml_status ggml_metal_graph_compute(ggml_metal_t ctx, struct ggml_cgraph *
          // is encoded, so the GPU runs a chunk while the next one is encoded. the path below lets the GPU wait while the
          // last 90% of the nodes are encoded. the abort callback and the capture keep the path below
          if (n_cb == 1 && ctx->abort_callback == NULL && !use_capture) {
@@ -882,7 +888,7 @@ index b35067724..1500214f1 100644
                  while (i1 < MIN(i0 + n_nodes_chunk, gf->n_nodes)) {
                      i1 += ggml_metal_fusion_max(gf, i1);
                  }
-@@ -595,7 +766,8 @@ enum ggml_status ggml_metal_graph_compute(ggml_metal_t ctx, struct ggml_cgraph *
+@@ -595,7 +771,8 @@ enum ggml_status ggml_metal_graph_compute(ggml_metal_t ctx, struct ggml_cgraph *
  
                  ggml_metal_op_free(ctx_op);
  
@@ -892,7 +898,7 @@ index b35067724..1500214f1 100644
  
                  // checked and released by ggml_metal_synchronize
                  [ctx->cmd_bufs_ext addObject:cmd_buf];
-@@ -743,7 +915,7 @@ void ggml_metal_event_record(ggml_metal_t ctx, ggml_metal_event_t ev) {
+@@ -743,7 +920,7 @@ void ggml_metal_event_record(ggml_metal_t ctx, ggml_metal_event_t ev) {
  
          ggml_metal_event_encode_signal(ev, cmd_buf);
  
@@ -901,7 +907,7 @@ index b35067724..1500214f1 100644
  
          [ctx->cmd_bufs_ext addObject:cmd_buf];
          ctx->cmd_buf_last = cmd_buf;
-@@ -759,7 +931,7 @@ void ggml_metal_event_wait(ggml_metal_t ctx, ggml_metal_event_t ev) {
+@@ -759,7 +936,7 @@ void ggml_metal_event_wait(ggml_metal_t ctx, ggml_metal_event_t ev) {
  
          ggml_metal_event_encode_wait(ev, cmd_buf);
  
@@ -910,7 +916,7 @@ index b35067724..1500214f1 100644
  
          [ctx->cmd_bufs_ext addObject:cmd_buf];
          ctx->cmd_buf_last = cmd_buf;
-@@ -828,7 +1000,7 @@ void ggml_metal_set_n_cb(ggml_metal_t ctx, int n_cb) {
+@@ -828,7 +1005,7 @@ void ggml_metal_set_n_cb(ggml_metal_t ctx, int n_cb) {
          ggml_metal_op_free(ctx_op);
  
          if (cb_idx < 2 || ctx->abort_callback == NULL) {
@@ -1064,7 +1070,7 @@ index 8856ef254..6d7d9a462 100644
  
          if (ggml_is_quantized(op->src[0]->type)) {
 diff --git a/ggml/src/ggml-metal/ggml-metal.cpp b/ggml/src/ggml-metal/ggml-metal.cpp
-index bcd70c797..208be2741 100644
+index bcd70c797..fbc99b3d9 100644
 --- a/ggml/src/ggml-metal/ggml-metal.cpp
 +++ b/ggml/src/ggml-metal/ggml-metal.cpp
 @@ -1017,6 +1017,14 @@ static void ggml_backend_metal_fusion_set_enabled(ggml_backend_fusion_t finfo, b
@@ -1082,7 +1088,7 @@ index bcd70c797..208be2741 100644
  static void * ggml_backend_metal_get_proc_address(ggml_backend_reg_t reg, const char * name) {
      if (strcmp(name, "ggml_backend_get_features") == 0) {
          return (void *)ggml_backend_metal_get_features;
-@@ -1057,6 +1065,22 @@ static void * ggml_backend_metal_get_proc_address(ggml_backend_reg_t reg, const
+@@ -1057,6 +1065,25 @@ static void * ggml_backend_metal_get_proc_address(ggml_backend_reg_t reg, const
          return (void *)ggml_backend_metal_fusion_set_enabled;
      }
  
@@ -1100,6 +1106,9 @@ index bcd70c797..208be2741 100644
 +    }
 +    if (strcmp(name, "ggml_metal_nonos_read") == 0) {
 +        return (void *)ggml_metal_nonos_read;
++    }
++    if (strcmp(name, "ggml_metal_nonos_work") == 0) {
++        return (void *)ggml_metal_nonos_work;
 +    }
 +
      return NULL;
@@ -1393,8 +1402,71 @@ index 000000000..f6749c2f2
 +    g_nonos_passes.n = g_nonos_busy.n = g_nonos_ssd.n = 0;
 +    pthread_mutex_unlock(&g_nonos_passes_lock);
 +}
+diff --git a/ggml/src/ggml-metal/nonos-pauses.h b/ggml/src/ggml-metal/nonos-pauses.h
+new file mode 100644
+index 000000000..09a1c3537
+--- /dev/null
++++ b/ggml/src/ggml-metal/nonos-pauses.h
+@@ -0,0 +1,57 @@
++// NØNOS: what the processor did while the GPU stood still, for pauses of every length. The engine leaves the start and end of the work
++// it does around a pass: choosing the words and guesses after it, building the graph of the next one, and filling its inputs up to the
++// first layer, where the rows of tables that stay on the SSD are read. Experts are read by other threads at any time, so a read only
++// counts where none of the others fills the pause. What is left is the hand-over of work, or something nobody has marked.
++// Runs before nonos_passes_report, which empties the lists it shares.
++#pragma once
++#include "nonos-passes.h"
++
++enum { NONOS_CHOOSING, NONOS_GRAPH, NONOS_INPUTS, NONOS_WORKS };
++static struct nonos_list g_nonos_work[NONOS_WORKS];
++
++static void nonos_pauses_report(FILE * out) {
++    static const char * const names[NONOS_WORKS] = { "choosing", "graph", "inputs" };
++    static const long long upto[] = { 300, 3000, 20000, -1 };   // us
++    long long n[4] = {0}, sum[4] = {0}, did[4][NONOS_WORKS] = {{0}}, read[4] = {0};
++    size_t at[NONOS_WORKS] = {0}, i_any = 0;
++    pthread_mutex_lock(&g_nonos_passes_lock);
++    nonos_merge(&g_nonos_busy);
++    struct nonos_list any = { NULL, 0, 0 };     // all of them together, reads too
++    for (int w = 0; w <= NONOS_WORKS; ++w) {
++        struct nonos_list * l = w < NONOS_WORKS ? &g_nonos_work[w] : &g_nonos_ssd;
++        nonos_merge(l);
++        for (size_t i = 0; i < l->n; ++i) {
++            struct nonos_span * x = (struct nonos_span *) nonos_push(&any, sizeof(*x));
++            if (x != NULL) { *x = ((const struct nonos_span *) l->at)[i]; }
++        }
++    }
++    nonos_merge(&any);
++    const struct nonos_span * busy = (const struct nonos_span *) g_nonos_busy.at;
++    for (size_t i = 0; i + 1 < g_nonos_busy.n; ++i) {
++        const long long t0 = busy[i].t1, t1 = busy[i + 1].t0;
++        int k = 0;
++        while (upto[k] >= 0 && t1 - t0 >= 1000*upto[k]) { k++; }
++        n[k]++;
++        sum[k] += t1 - t0;
++        read[k] += nonos_covered(&any, &i_any, t0, t1);
++        for (int w = 0; w < NONOS_WORKS; ++w) {
++            const long long d = nonos_covered(&g_nonos_work[w], &at[w], t0, t1);
++            did[k][w] += d;
++            read[k]   -= d;
++        }
++    }
++    for (int k = 0; k < 4; ++k) {
++        if (n[k] == 0) { continue; }
++        if (upto[k] >= 0) { fprintf(out, "nonos_pauses: under %lld us: %lld, %.1f ms:", upto[k], n[k], sum[k]/1e6); }
++        else              { fprintf(out, "nonos_pauses: longer: %lld, %.1f ms:", n[k], sum[k]/1e6); }
++        long long rest = sum[k] - read[k];
++        for (int w = 0; w < NONOS_WORKS; ++w) {
++            fprintf(out, " %s %.1f ms,", names[w], did[k][w]/1e6);
++            rest -= did[k][w];
++        }
++        fprintf(out, " reading experts %.1f ms, the rest %.1f ms\n", read[k]/1e6, rest/1e6);
++    }
++    free(any.at);
++    for (int w = 0; w < NONOS_WORKS; ++w) { g_nonos_work[w].n = 0; }
++    pthread_mutex_unlock(&g_nonos_passes_lock);
++}
 diff --git a/src/llama-context.cpp b/src/llama-context.cpp
-index 8de28ed38..5d851eb13 100644
+index 8de28ed38..4064ad478 100644
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
 @@ -10,6 +10,7 @@
@@ -1432,7 +1504,15 @@ index 8de28ed38..5d851eb13 100644
          }
  
          sched_reserve();
-@@ -761,11 +775,54 @@ void llama_context::sched_new(const sched_params & params) {
+@@ -620,6 +634,7 @@ llama_context::llama_context(
+ llama_context::~llama_context() {
+     // wait for any pending asynchronous copies into the output buffers before they are freed
+     synchronize();
++    drop_graphs();
+ 
+     // when training, ggml_opt allocates extra buffers through the scheduler, so the sizes no longer match the expectation
+     if (!model.no_alloc() && !opt_ctx) {
+@@ -761,11 +776,55 @@ void llama_context::sched_new(const sched_params & params) {
              backend_ptrs.data(), backend_buft.data(), backend_ptrs.size(), params.max_nodes, params.parallel, params.op_offload));
  
      ggml_backend_sched_set_copy_callback(sched.get(), sched_copy_experts, this);
@@ -1462,6 +1542,7 @@ index 8de28ed38..5d851eb13 100644
 +
 +void llama_context::new_moe_cache(bool on) {
 +    synchronize();
++    drop_graphs();
 +    const int64_t t_start_us = ggml_time_us();
 +
 +    // give back everything first: the old and the new buffers do not fit in memory together
@@ -1487,7 +1568,15 @@ index 8de28ed38..5d851eb13 100644
  void llama_context::sched_reserve() {
      if (!sched_need_reserve) {
          return;
-@@ -929,6 +986,11 @@ void llama_context::sched_reserve() {
+@@ -776,6 +835,7 @@ void llama_context::sched_reserve() {
+     LLAMA_LOG_INFO("%s: reserving ...\n", __func__);
+ 
+     synchronize();
++    drop_graphs();
+ 
+     const int64_t t_start_us = ggml_time_us();
+ 
+@@ -929,6 +989,11 @@ void llama_context::sched_reserve() {
  
      const int64_t t_end_us = ggml_time_us();
  
@@ -1499,7 +1588,7 @@ index 8de28ed38..5d851eb13 100644
      LLAMA_LOG_INFO("%s: reserve took %.2f ms, sched copies = %d\n",
              __func__, (t_end_us - t_start_us)/1000.0, ggml_backend_sched_get_n_copies(sched.get()));
  }
-@@ -992,7 +1054,7 @@ uint32_t llama_context::n_batch() const {
+@@ -992,7 +1057,7 @@ uint32_t llama_context::n_batch() const {
  }
  
  uint32_t llama_context::n_ubatch() const {
@@ -1508,7 +1597,16 @@ index 8de28ed38..5d851eb13 100644
  }
  
  uint32_t llama_context::n_seq_max() const {
-@@ -1407,6 +1469,11 @@ void llama_context::set_abort_callback(bool (*abort_callback)(void * data), void
+@@ -1036,6 +1101,8 @@ bool llama_context::memory_update(bool optimize) {
+                 }
+         }
+ 
++        drop_graphs();
++
+         // reset the previous graph results to make sure that they won't be reused
+         // TODO: make mctx->apply() report if a graph reserve is needed, then reset graph results only if the memory module reset the scheduler
+         for (auto & res : gf_res_prev) {
+@@ -1407,6 +1474,11 @@ void llama_context::set_abort_callback(bool (*abort_callback)(void * data), void
      }
  }
  
@@ -1520,7 +1618,7 @@ index 8de28ed38..5d851eb13 100644
  void llama_context::set_embeddings(bool value) {
      LLAMA_LOG_DEBUG("%s: value = %d\n", __func__, value);
  
-@@ -1687,6 +1754,10 @@ bool llama_context::supports_state_row() const {
+@@ -1687,6 +1759,10 @@ bool llama_context::supports_state_row() const {
      return false;
  }
  
@@ -1531,18 +1629,101 @@ index 8de28ed38..5d851eb13 100644
  void llama_context::set_nextn_layer_offset(int32_t offset) {
      cparams.nextn_layer_offset = offset;
  }
-@@ -1820,6 +1891,8 @@ bool llama_context::set_adapter_cvec(
+@@ -1819,13 +1895,54 @@ bool llama_context::set_adapter_cvec(
+     return res;
  }
  
++void llama_context::use_graphs(int type, uint32_t n_tokens) {
++    if (kept_in_use != nullptr) {
++        std::swap(sched, kept_in_use->sched);
++        std::swap(gf_res_prev[kept_in_use->writes], kept_in_use->res);
++        gf_res_prev_active = kept_main_prev;
++        kept_in_use = nullptr;
++    }
++    if (type < 0 || cparams.pipeline_parallel || graph_reuse_disable || opt_ctx != nullptr) {
++        return;
++    }
++    kept_in_use = kept.get(type, n_tokens, n_outputs > 0, [&](llama_kept_graphs::one & k) {
++        const size_t max_nodes = graph_max_nodes();
++        k.sched.reset(ggml_backend_sched_new(backend_ptrs.data(), backend_buft.data(), backend_ptrs.size(), max_nodes, false, cparams.op_offload));
++        ggml_backend_sched_set_copy_callback(k.sched.get(), sched_copy_experts, this);
++        if (moe_cache) {
++            ggml_backend_sched_set_release_callback(k.sched.get(), [](void * cache) { ((llama_moe_cache *) cache)->release(); }, moe_cache.get());
++        }
++        k.res = std::make_unique<llm_graph_result>(max_nodes);
++    }, [&] { synchronize(); });
++    if (kept_in_use != nullptr) {
++        kept_main_prev = gf_res_prev_active;
++        std::swap(sched, kept_in_use->sched);
++        std::swap(gf_res_prev[kept_in_use->writes], kept_in_use->res);
++        gf_res_prev_active = kept_in_use->ready ? get_gf_res_prev() : nullptr;
++    }
++}
++
++void llama_context::drop_graphs() {
++    if (!kept.all.empty()) {
++        synchronize();
++    }
++    use_graphs(-1, 0);
++    kept.all.clear();
++}
++
  llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, llm_graph_type gtype, llama_memory_context_i * mctx, ggml_status & ret) {
-+    llama_nonos_timing::get().begin(gtype == LLM_GRAPH_TYPE_DECODER_MTP || model.hparams.n_expert == 0, ubatch.n_tokens);
++    const auto & timing = llama_nonos_timing::get();
++    timing.did(timing.CHOOSING);
++    timing.begin(gtype == LLM_GRAPH_TYPE_DECODER_MTP || model.hparams.n_expert == 0, ubatch.n_tokens);
 +
      if (mctx && !mctx->apply()) {
          LLAMA_LOG_ERROR("%s: failed to apply memory context\n", __func__);
          ret = GGML_STATUS_FAILED;
-@@ -1877,7 +1950,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         return nullptr;
+     }
  
++    use_graphs(gtype, ubatch.n_tokens);
++
+     auto * res = get_gf_res_prev();
+     auto * gf  = res->get_gf();
+ 
+@@ -1839,6 +1956,9 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         n_reused++;
+     } else {
+         gf_res_prev_active = nullptr;
++        if (kept_in_use != nullptr) {
++            kept_in_use->ready = false;
++        }
+         res->reset();
+ 
+         ggml_backend_sched_reset(sched.get());
+@@ -1863,8 +1983,21 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         }
+ 
+         gf_res_prev_active = res;
++        if (kept_in_use != nullptr) {
++            if (!kept_in_use->told) {
++                size_t size = 0;
++                for (ggml_backend_t backend : backend_ptrs) {
++                    size += ggml_backend_sched_get_buffer_size(sched.get(), backend);
++                }
++                LLAMA_LOG_INFO("%s: nonos_graphs: kept one for passes of %u tokens, %.1f MiB\n", __func__, ubatch.n_tokens, size/1024.0/1024.0);
++            }
++            kept_in_use->told  = true;
++            kept_in_use->ready = true;
++        }
+     }
+ 
++    timing.did(timing.GRAPH);
++
+     // set the input data for the input tensors
+     {
+         //const auto t_start_us = ggml_time_us();
+@@ -1875,9 +2008,14 @@ llm_graph_result * llama_context::process_ubatch(const llama_ubatch & ubatch, ll
+         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
+     }
+ 
++    timing.did(timing.INPUTS);
++
      const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
++    timing.skip();
      if (status != GGML_STATUS_SUCCESS) {
 -        LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
 +        if (status != GGML_STATUS_ABORTED) {
@@ -1551,7 +1732,7 @@ index 8de28ed38..5d851eb13 100644
          ret = status;
          return nullptr;
      }
-@@ -2238,6 +2313,19 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+@@ -2238,6 +2376,19 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
  
      GGML_ASSERT(n_tokens_all <= cparams.n_batch);
  
@@ -1571,7 +1752,7 @@ index 8de28ed38..5d851eb13 100644
      if (llm_graph_pools_spans(cparams) && balloc->get_n_spans() > LLAMA_MAX_POOL_SPANS) {
          LLAMA_LOG_ERROR("%s: too many spans to pool, n_spans = %u > %d\n", __func__, balloc->get_n_spans(), LLAMA_MAX_POOL_SPANS);
          return -1;
-@@ -2414,6 +2502,10 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
+@@ -2414,6 +2565,10 @@ int llama_context::decode(const llama_batch_ext & batch_inp) {
                  memory->seq_rm(s, pos_min[s], -1);
              }
  
@@ -1582,7 +1763,15 @@ index 8de28ed38..5d851eb13 100644
              switch (status) {
                  case GGML_STATUS_ABORTED:      return  2;
                  case GGML_STATUS_ALLOC_FAILED: return -2;
-@@ -3166,8 +3258,9 @@ ggml_status llama_context::graph_compute(
+@@ -3026,6 +3181,7 @@ ggml_cgraph * llama_context::graph_reserve(
+         uint32_t n_tokens, uint32_t n_seqs, uint32_t n_outputs, const llama_memory_context_i * mctx, bool split_only, size_t * sizes) {
+     LLAMA_LOG_DEBUG("%s: reserving a graph for ubatch with n_tokens = %4u, n_seqs = %2u, n_outputs = %4u\n", __func__, n_tokens, n_seqs, n_outputs);
+     GGML_ASSERT(n_outputs >= 1);
++    drop_graphs();
+ 
+     if (n_tokens % n_seqs != 0) {
+         n_tokens = ((n_tokens + (n_seqs - 1)) / n_seqs) * n_seqs; // round to next multiple of n_seqs
+@@ -3166,8 +3322,9 @@ ggml_status llama_context::graph_compute(
  
      copy_experts.reset();
  
@@ -1593,7 +1782,20 @@ index 8de28ed38..5d851eb13 100644
          LLAMA_LOG_ERROR("%s: ggml_backend_sched_graph_compute_async failed with error %d\n", __func__, status);
      }
  
-@@ -3231,6 +3324,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3184,6 +3341,12 @@ ggml_status llama_context::graph_compute(
+ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph, void * user_data) {
+     auto * lctx = static_cast<llama_context *>(user_data);
+ 
++    // before the first layer with experts, the processor has read the rows of tables that stay on the SSD
++    if (!lctx->copy_experts.started) {
++        lctx->copy_experts.started = true;
++        llama_nonos_timing::get().did(llama_nonos_timing::INPUTS);
++    }
++
+     // the slot maps of the MoE cache
+     if (lctx->moe_cache && lctx->moe_cache->copy(backend, src, dst, graph)) {
+         return true;
+@@ -3231,6 +3394,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          st.ids = ids;
      }
  
@@ -1604,7 +1806,7 @@ index 8de28ed38..5d851eb13 100644
      // group consecutive experts and copy them together
      for (int64_t first = 0; first < n_expert; ) {
          if (!st.used[first]) {
-@@ -3251,7 +3348,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3251,7 +3418,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
                  continue;
              }
              if (next < e) {
@@ -1613,7 +1815,7 @@ index 8de28ed38..5d851eb13 100644
              }
              e   += n;
              next = e;
-@@ -3262,12 +3359,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+@@ -3262,12 +3429,23 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
          const size_t padding = last < n_expert - 1 ? std::min<size_t>(expert_size, 512) : 0;
          const size_t size    = (last + 1 - next)*expert_size + padding;
          if (size > 0) {
@@ -1638,7 +1840,7 @@ index 8de28ed38..5d851eb13 100644
      return true;
  }
  
-@@ -4695,6 +4803,10 @@ int32_t llama_n_threads_batch(llama_context * ctx) {
+@@ -4695,6 +4873,10 @@ int32_t llama_n_threads_batch(llama_context * ctx) {
      return ctx->n_threads_batch();
  }
  
@@ -1649,7 +1851,7 @@ index 8de28ed38..5d851eb13 100644
  void llama_set_abort_callback(llama_context * ctx, bool (*abort_callback)(void * data), void * abort_callback_data) {
      ctx->set_abort_callback(abort_callback, abort_callback_data);
  }
-@@ -4791,6 +4903,10 @@ void llama_set_embeddings_layer_inp(llama_context * ctx, uint32_t lid, bool valu
+@@ -4791,6 +4973,10 @@ void llama_set_embeddings_layer_inp(llama_context * ctx, uint32_t lid, bool valu
      ctx->set_embeddings_layer_inp(lid, value);
  }
  
@@ -1661,10 +1863,18 @@ index 8de28ed38..5d851eb13 100644
      ctx->set_nextn_layer_offset(offset);
  }
 diff --git a/src/llama-context.h b/src/llama-context.h
-index e7ababe51..35405b8a4 100644
+index e7ababe51..8f73d56dc 100644
 --- a/src/llama-context.h
 +++ b/src/llama-context.h
-@@ -120,6 +120,7 @@ struct llama_context {
+@@ -4,6 +4,7 @@
+ #include "llama-ext.h"
+ #include "llama-cparams.h"
+ #include "llama-graph.h"
++#include "llama-kept-graphs.h"
+ #include "llama-adapter.h"
+ #include "llama-impl.h"
+ #include "llama-memory.h"
+@@ -120,6 +121,7 @@ struct llama_context {
      void set_n_threads(int32_t n_threads, int32_t n_threads_batch);
  
      void set_abort_callback(bool (*abort_callback)(void * data), void * abort_callback_data);
@@ -1672,7 +1882,7 @@ index e7ababe51..35405b8a4 100644
  
      void set_embeddings (bool value);
      void set_embeddings_nextn(bool value, bool masked);
-@@ -138,6 +139,7 @@ struct llama_context {
+@@ -138,6 +140,7 @@ struct llama_context {
      bool set_ctx_state_src(llama_context * ctx_src);
      bool supports_state_row() const;
      void set_nextn_layer_offset(int32_t offset);
@@ -1680,7 +1890,7 @@ index e7ababe51..35405b8a4 100644
      void set_causal_attn(bool value);
  
      void set_adapters_lora(llama_adapter_lora ** adapters, size_t n_adapters, float * scales);
-@@ -350,6 +352,22 @@ private:
+@@ -350,6 +353,22 @@ private:
      llama_memory_ptr memory;
      llama_moe_cache_ptr moe_cache;
  
@@ -1702,6 +1912,31 @@ index e7ababe51..35405b8a4 100644
 +
      // decode output (2-dimensional array: [n_outputs][n_vocab])
      buffer_view<float> logits = {nullptr, 0};
+ 
+@@ -423,8 +442,10 @@ private:
+         const ggml_tensor *  ids = nullptr;
+         std::vector<int32_t> ids_data;
+         std::vector<bool>    used;
++        bool                 started = false; // a layer with experts was reached
+ 
+         void reset() {
++            started = false;
+             ids = nullptr;
+             ids_data.clear();
+             used.clear();
+@@ -463,6 +484,13 @@ private:
+ 
+     llm_graph_result * gf_res_prev_active = nullptr;
+ 
++    // NØNOS: graphs kept for small passes. The one in use has changed places with sched and gf_res_prev
++    llama_kept_graphs        kept;
++    llama_kept_graphs::one * kept_in_use    = nullptr;
++    llm_graph_result *       kept_main_prev = nullptr; // gf_res_prev_active of the scheduler that waits
++    void use_graphs(int type, uint32_t n_tokens);      // the kept ones for a pass like this, or the usual ones
++    void drop_graphs();                                // when something they were built on has changed
++
+     // host buffer for the model output (logits and embeddings)
+     ggml_backend_buffer_ptr buf_output;
  
 diff --git a/src/llama-cparams.h b/src/llama-cparams.h
 index d1e7e1284..a2c1b8dc8 100644
@@ -1848,6 +2083,73 @@ index 4406399cc..709e37b17 100644
      // do mat_mul_id, while optionally apply lora and the weight scale
      // if slots is set, the experts are selected by slots instead of ids, from the MoE cache if cached (see llama_moe_cache::build_lookup)
      ggml_tensor * build_lora_mm_id(
+diff --git a/src/llama-kept-graphs.h b/src/llama-kept-graphs.h
+new file mode 100644
+index 000000000..e85b3391a
+--- /dev/null
++++ b/src/llama-kept-graphs.h
+@@ -0,0 +1,61 @@
++// NØNOS: a pass of another size than the one before needs another graph. Building it, dividing it between the GPU and the processor and
++// giving every tensor its place takes milliseconds in which the GPU has nothing to do. With guesses and copies the size changes in
++// nearly every pass. So the graphs of small passes are kept, each with its own scheduler and working memory.
++// LLAMA_GRAPH_KEEP=8 keeps eight of them. Off by default
++#pragma once
++
++#include "ggml-cpp.h"
++#include "llama-graph.h"
++
++#include <algorithm>
++#include <cstdint>
++#include <cstdlib>
++#include <functional>
++#include <vector>
++
++struct llama_kept_graphs {
++    static constexpr uint32_t MOST_TOKENS = 16;     // more is a prompt, where the graph is a small part of the time
++
++    struct one {
++        int      type     = -1;
++        uint32_t n_tokens = 0;
++        bool     writes   = false;  // whether the pass has outputs
++        bool     ready    = false;  // whether res is a graph that sched has given its places
++        bool     told     = false;  // whether the log has its size
++        uint64_t used     = 0;
++
++        ggml_backend_sched_ptr sched;
++        llm_graph_result_ptr   res;
++    };
++
++    size_t n_most;
++    uint64_t clock = 0;
++    std::vector<one> all;
++
++    llama_kept_graphs() {
++        const char * v = getenv("LLAMA_GRAPH_KEEP");
++        n_most = v != nullptr ? (size_t) std::clamp(atoi(v), 0, 32) : 0;
++    }
++
++    // the one for passes like this, nullptr if they are not kept. make fills a new one, and the one not used for longest makes room for it.
++    // drop is called before that: the GPU must be done with a graph that goes, because its working memory goes too
++    one * get(int type, uint32_t n_tokens, bool writes, const std::function<void(one &)> & make, const std::function<void()> & drop) {
++        if (n_most == 0 || n_tokens > MOST_TOKENS) {
++            return nullptr;
++        }
++        auto it = std::find_if(all.begin(), all.end(), [&](const one & k) { return k.type == type && k.n_tokens == n_tokens && k.writes == writes; });
++        if (it == all.end()) {
++            if (all.size() >= n_most) {
++                drop();
++                all.erase(std::min_element(all.begin(), all.end(), [](const one & a, const one & b) { return a.used < b.used; }));
++            }
++            it = all.insert(all.end(), one());
++            it->type     = type;
++            it->n_tokens = n_tokens;
++            it->writes   = writes;
++            make(*it);
++        }
++        it->used = ++clock;
++        return &*it;
++    }
++};
 diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
 index 02e4ede7c..db25b91e2 100644
 --- a/src/llama-mmap.cpp
@@ -3810,11 +4112,12 @@ index 000000000..13c9dcf22
 +}
 diff --git a/src/llama-nonos-timing.h b/src/llama-nonos-timing.h
 new file mode 100644
-index 000000000..c3f46014e
+index 000000000..a64501386
 --- /dev/null
 +++ b/src/llama-nonos-timing.h
-@@ -0,0 +1,41 @@
-+// NØNOS: tells the Metal backend when a pass begins and when experts are read, for the report of LLAMA_GPU_TIMING=1 (nonos-passes.h).
+@@ -0,0 +1,64 @@
++// NØNOS: tells the Metal backend when a pass begins, when experts are read and what the processor does around a pass, for the reports of
++// LLAMA_GPU_TIMING=1 (nonos-passes.h and nonos-pauses.h).
 +// Without that switch or on another backend nothing is called.
 +#pragma once
 +
@@ -3823,9 +4126,14 @@ index 000000000..c3f46014e
 +#include <cstdlib>
 +
 +struct llama_nonos_timing {
++    static inline long long since = 0;
++
 +    long long (*now) (void)                 = nullptr;
 +    void      (*pass)(int kind, int tokens) = nullptr;
 +    void      (*read)(long long, long long) = nullptr;
++    void      (*work)(int kind, long long, long long) = nullptr;
++
++    enum { CHOOSING, GRAPH, INPUTS }; // as in nonos-pauses.h
 +
 +    // the kinds of nonos-passes.h: a small model that guesses, the model itself writing, and the model reading a prompt
 +    void begin(bool helper, uint32_t n_tokens) const {
@@ -3834,8 +4142,24 @@ index 000000000..c3f46014e
 +        }
 +    }
 +
++    // the work of `kind` ends now and the next begins. All contexts take turns on one thread, so one mark serves them all
++    void did(int kind) const {
++        if (on()) {
++            const long long t = now();
++            if (since > 0) {
++                work(kind, since, t);
++            }
++            since = t;
++        }
++    }
++
++    // what ended now is not work around a pass
++    void skip() const {
++        since = on() ? now() : 0;
++    }
++
 +    bool on() const {
-+        return now != nullptr && pass != nullptr && read != nullptr;
++        return now != nullptr && pass != nullptr && read != nullptr && work != nullptr;
 +    }
 +
 +    static const llama_nonos_timing & get() {
@@ -3849,6 +4173,7 @@ index 000000000..c3f46014e
 +                r.now  = (decltype(r.now))  ggml_backend_reg_get_proc_address(reg, "ggml_metal_nonos_now");
 +                r.pass = (decltype(r.pass)) ggml_backend_reg_get_proc_address(reg, "ggml_metal_nonos_pass");
 +                r.read = (decltype(r.read)) ggml_backend_reg_get_proc_address(reg, "ggml_metal_nonos_read");
++                r.work = (decltype(r.work)) ggml_backend_reg_get_proc_address(reg, "ggml_metal_nonos_work");
 +            }
 +            return r;
 +        }();
