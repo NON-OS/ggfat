@@ -36,16 +36,20 @@ def _last(events: list[dict], kind: str) -> dict:
     return next((e for e in reversed(events) if e["kind"] == kind), {})
 
 
+def wrote(events: list[dict]) -> list[str]:
+    """The files a job wrote or changed with its tools, each once."""
+    return list(dict.fromkeys(str(args.get("path", "")) for name, args, text in _calls(events)
+                              if name in ("write_file", "edit_file") and not text.startswith("ERROR")))
+
+
 def facts(events: list[dict], *, steps: bool) -> str:
     """The plan, the files, the last tests, and with `steps` also what it did last. "" when it had not begun."""
     calls, parts = _calls(events), []
     if plan := _last(events, "plan").get("steps"):
         parts.append("The plan, as it was last ticked:\n" + "\n".join(plan))
-    wrote = list(dict.fromkeys(str(args.get("path", "")) for name, args, text in calls
-                               if name in ("write_file", "edit_file") and not text.startswith("ERROR")))
-    if wrote:
-        more = f" and {len(wrote) - MOST_FILES} more" if len(wrote) > MOST_FILES else ""
-        parts.append(f"Files it wrote or changed: {', '.join(wrote[-MOST_FILES:])}{more}")
+    if files := wrote(events):
+        more = f" and {len(files) - MOST_FILES} more" if len(files) > MOST_FILES else ""
+        parts.append(f"Files it wrote or changed: {', '.join(files[-MOST_FILES:])}{more}")
     if test := _last(events, "gate"):
         said = {"pass": "passed", "fail": "FAILED"}.get(test.get("verdict", ""), "did not run")
         end = fence("run", "", str(test.get("text", ""))[-TEST_CHARS:]) if said == "FAILED" else ""

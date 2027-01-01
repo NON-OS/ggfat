@@ -10,6 +10,7 @@ import time
 import uuid
 from pathlib import Path
 
+import handover
 import project_plan
 import project_store
 import reasons
@@ -26,6 +27,7 @@ BRIEF = ("{title}\n\nThis is milestone {n} of {total} of a bigger project.\nThe 
          "All milestones:\n{board}\n\nDo only milestone {n} now.\n{task}\n\nIt is done when: {check}\n"
          "Write tests that show it. Leave the later milestones alone.")
 RETRY = "\n\nThe last attempt at this milestone did not finish: {why}. See what is there, then complete it."
+CUT_OFF = "GGFAT was closed while it ran"
 TESTS_FAIL = "the project's tests fail"
 NOTHING_DONE = "it said it was done, but it changed no file and no test shows it"
 FIX_FIRST = (" Run the tests first. Read the first error, read the code it points at, and fix that cause with small edits. "
@@ -144,8 +146,8 @@ class Projects:
         for index, stone in enumerate(project["milestones"]):
             if stone["status"] in ("done", "untested"):
                 continue
-            why = stone["why"]
-            touched = False                              # whether an earlier attempt already changed files
+            why = CUT_OFF if stone["status"] == "running" else stone["why"]
+            touched = self._changed_before(stone)        # whether an earlier attempt already changed files
             for _ in range(ATTEMPTS):
                 if stop.is_set():
                     stone["status"], why = "stopped", "stopped by you"
@@ -165,6 +167,14 @@ class Projects:
                 return
             project_store.save(project)
         project["status"] = "done"
+
+    @staticmethod
+    def _changed_before(stone: dict) -> bool:
+        """Whether the job that last worked on this milestone wrote files, also when GGFAT was closed before it ended."""
+        try:
+            return bool(stone.get("job")) and bool(handover.wrote(AGENT.get(stone["job"])["events"]))
+        except KeyError:                                 # its session was deleted
+            return False
 
     def _run_job(self, project: dict, stone: dict, task: str, stop: threading.Event) -> dict:
         """One milestone as an ordinary agent job, from start to end."""

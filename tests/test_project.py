@@ -146,6 +146,25 @@ class Run(ScriptedAgent):
         held = self.finish(self.go()["id"])
         self.assertIn("tests fail", held["why"])
 
+    def test_work_from_before_a_crash_counts_and_the_model_hears_of_it(self):
+        (self.dir / "tests/test_calc.py").unlink()                        # with no test, only the files show the work
+        cut = agent.AGENT.new_job("milestone 1", "driver", True, self.dir)
+        self.addCleanup(agent.AGENT.jobs.pop, cut["id"], None)
+        agent.AGENT.emit(cut, "tool", name="write_file", args={"path": "calc.py"})
+        agent.AGENT.emit(cut, "result", name="write_file", text="wrote calc.py")
+        cut["done"] = True
+        stones = project_plan.parse(PLAN)
+        stones[0].update(status="running", job=cut["id"])
+        left = {"id": "c" * 12, "goal": "a calculator", "root": str(self.dir), "model": "driver", "brain": "", "auto": True, "net": "off",
+                "status": "running", "why": "", "milestones": stones[:1], "job": cut["id"], "started": 0}
+        project_store.save(left)
+        self.addCleanup((project_store.DIR / f"{left['id']}.json").unlink)
+        self.model(*["DONE: it is all there"] * 20)
+        self.projects.resume(left["id"])
+        ended = self.finish(left["id"])
+        self.assertEqual((ended["status"], ended["milestones"][0]["status"]), ("done", "untested"), ended)
+        self.assertIn("GGFAT was closed while it ran", self.asked[0][1]["content"])
+
     def test_no_usable_plan_ends_with_the_reason(self):
         self.model("I would rather not", "still no")
         ended = self.finish(self.go()["id"])
