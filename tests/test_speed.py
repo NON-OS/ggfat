@@ -144,6 +144,30 @@ echo "every expert, one pass   $ms ms"
         self.assertEqual([line.rsplit("   ", 1)[-1] for line in speed.prompt_table(rows).splitlines()[2:]], ["DIFFERENT", "the same"])
         self.assertEqual([r["changed_ms"] for r in rows], [[], [782, 900], []])
 
+    def test_groups_are_switched_on_only_where_they_are_named_and_an_older_engine_is_stopped_before_bigger_chunks(self):
+        ran, knows = [], True
+
+        @contextlib.contextmanager
+        def started(key, command, log, switches):
+            ran.append((command[command.index("-ub") + 1], switches["LLAMA_MOE_READ"], switches["LLAMA_QSA_GROUP"]))
+            log.write_text("changed in 1 ms\n" + ("nonos_qsa: sparse attention takes 1024 tokens at a time" if knows and switches["LLAMA_QSA_GROUP"] != "0" else ""))
+            yield
+        timings = {"prompt_n": 4000, "prompt_ms": 50000.0, "prompt_per_second": 80.0, "predicted_per_second": 20.0}
+        with mock.patch.object(speed, "started", started), mock.patch.object(speed, "cool_down", lambda: None), mock.patch("builtins.print"), \
+                mock.patch.object(speed, "post", lambda ask: {"timings": timings, "choices": [{"message": {"content": "same"}}]}), \
+                mock.patch.object(speed.BACKEND, "command", lambda key: ["x", "--port", "1", "-ub", "1024", "-b", "1024", "--moe-cache-mib", "10240"]):
+            speed.prompts("qwen38fn", self.home, speed.GROUPED)
+            every = [("4096", "1024,3072", "0"), ("4096", "1024,3072", "1024"), ("8192", "1024,3072", "1024"), ("12288", "1024,1024", "1024")]
+            self.assertEqual(ran, [*every, every[0]])
+            ran.clear()
+            speed.prompts("qwen38fn", self.home, speed.GROUPED, runs=2)
+            self.assertEqual(ran, [*every, *reversed(every)])
+            ran.clear()
+            knows = False
+            with self.assertRaisesRegex(SystemExit, "engine/build.sh"):
+                speed.prompts("qwen38fn", self.home, speed.GROUPED)
+            self.assertEqual(ran, every[:2])
+
     def test_after_a_long_prompt_changes_one_thing_at_a_time(self):
         asked, rests = [], []
 

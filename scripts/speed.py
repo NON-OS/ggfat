@@ -11,6 +11,7 @@
     ggfat speed --record --handover   only the first of those, with and without sending a layer to the GPU before its experts are in
     ggfat speed --record qwen4u the 35B on the NØNOS engine, with its helper, and stopping guesses in time
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
+    ggfat speed --prompt --groups   the same in chunks that only fit a long context when its sparse attention works through them in groups
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
     ggfat speed --where qwen4u  the same for the 35B
@@ -105,6 +106,9 @@ PROMPT_CHARS = 48_000
 # The engine takes the room when a long prompt comes and gives it back before it writes, so writing keeps the whole cache
 SMALL = 1024                  # tokens a chunk everything but a long prompt is read in
 READING = (("chunks of 1024", 0, 0), ("chunks of 8192", 8192, 3))
+# With 128k of context the biggest of these would need 3.5 GB more without groups, see research/chunk-memory
+GROUP, IN_GROUPS = "LLAMA_QSA_GROUP", 1024
+GROUPED = (("chunks of 4096", 4096, 3), ("chunks of 4096 in groups", 4096, 3), ("chunks of 8192 in groups", 8192, 3), ("chunks of 12288 in groups", 12288, 1))
 SHORT = "32k context"
 KIND = "draft-dflash"          # runs every helper of the DFlash family: the engine reads from the file which one it is
 STREAMED = ("qwen38fn", "qwen38q2")      # the 180B in its two formats
@@ -490,15 +494,18 @@ def after_table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def prompts(key: str, folder: Path) -> list[dict]:
-    """One row per way to read the same long prompt. The small chunks run first and last."""
+def prompts(key: str, folder: Path, ways: tuple = READING, runs: int | None = None) -> list[dict]:
+    """One row per way to read the same long prompt. The first way runs first and last, or every way `runs` times in turn."""
     ask = as_chat(key, long_question(), 120)
     rows = []
-    for n, (way, chunk, cache) in enumerate([*READING, READING[0]], 1):
+    order = in_turn(list(ways), runs) if runs else [*ways, ways[0]]
+    for n, (way, chunk, cache) in enumerate(order, 1):
         command = BACKEND.command(key)
         command[command.index("--port") + 1] = str(PORT)
         command = engine.in_big_chunks(command, chunk or SMALL)
         big = engine.big_reads(SMALL, cache * 1024) if chunk else {engine.READ: "", "LLAMA_MOE_PROMPT_AHEAD": "0"}      # the present setup may have them on
+        if ways is GROUPED:
+            big[GROUP] = str(IN_GROUPS if way.endswith("in groups") else 0)
         log = folder / f"{key}-prompt-{n}.log"
         try:
             cool_down()
@@ -514,10 +521,12 @@ def prompts(key: str, folder: Path) -> list[dict]:
         t, said = answer["timings"], log.read_text(errors="replace")
         rows.append({"way": way, "tokens": t["prompt_n"], "seconds": t["prompt_ms"] / 1000, "tok_s": t["prompt_per_second"], "writes": t["predicted_per_second"], "heat": [heat, power.thermal_level()],
                      "changed_ms": [int(ms) for ms in re.findall(r"nonos_read: .* changed in (\d+) ms", said)], "answer": answer["choices"][0]["message"]["content"]})
-        print(f"  {n}/{len(READING) + 1} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
+        print(f"  {n}/{len(order)} {way}: {rows[-1]['tok_s']:.1f} tok/s", flush=True)
         if chunk and len(rows[-1]["changed_ms"]) < 2:
             print("      this engine did not change over for the prompt: build it again (engine/build.sh)", flush=True)
         (folder / "prompt.json").write_text(json.dumps(rows, indent=1))
+        if big.get(GROUP, "0") != "0" and "nonos_qsa:" not in said:       # without them the next ways would not fit in memory
+            raise SystemExit("This engine cannot read in groups yet. Build the new one with engine/build.sh, then run this again.")
     return rows
 
 
@@ -627,6 +636,7 @@ def main() -> None:
     parser.add_argument("--handover", action="store_true")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--prompt", action="store_true")
+    parser.add_argument("--groups", action="store_true")
     parser.add_argument("--after", action="store_true")
     parser.add_argument("--where", action="store_true")
     parser.add_argument("--hot", action="store_true")
@@ -653,6 +663,8 @@ def main() -> None:
         parser.error("--where --prompt is about the experts the 180B streams")
     if args.handover and (not args.record or args.models == ["qwen4u"]):
         raise SystemExit("--handover goes with --record, and is for the 180B.")
+    if args.groups and (not args.prompt or args.where):
+        parser.error("--groups goes with --prompt")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot or args.models):
         parser.error("--context compares the 35B with itself, on its own")
     keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
@@ -691,7 +703,7 @@ def main() -> None:
         return print(f"\n{text}\n\nKept in {folder}")
     if args.prompt:
         print(f"\n{MODELS[keys[0]]['label']}: reading one long prompt", flush=True)
-        text = prompt_table(prompts(keys[0], folder))
+        text = prompt_table(prompts(keys[0], folder, GROUPED if args.groups else READING, args.runs))
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     everything, stopped = {}, False
