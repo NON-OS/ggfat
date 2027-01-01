@@ -15,6 +15,7 @@ DIR = Path(os.environ.get("NONOS_LOCAL_JOBS", HOME / "agent-jobs"))
 SAVE_SECONDS = 20
 IN_MEMORY = 50             # how many are read at the start; the others when they are opened
 AT_ONCE = {"final", "done", "error", "stopped", "plan", "result", "taint"}      # a result: what a tool did to the files must not be forgotten
+FIELDS = {"id": str, "task": str, "root": str, "model": str, "net": str, "events": list}      # what every saved job has
 _seen: dict[str, tuple[int, dict]] = {}      # file name -> (mtime, summary), so listing sessions stays fast
 
 
@@ -28,6 +29,14 @@ def _coalesce(events: list[dict]) -> list[dict]:
         else:
             out.append(dict(e))
     return out
+
+
+def _read(file: Path) -> dict:
+    """A saved job. ValueError when the file is damaged or holds something else, OSError when it cannot be read."""
+    rec = json.loads(file.read_text())
+    if not isinstance(rec, dict) or not all(isinstance(rec.get(key), kind) for key, kind in FIELDS.items()):
+        raise ValueError("not a saved task")
+    return rec
 
 
 def save(job: dict) -> None:
@@ -61,7 +70,7 @@ def load(jid: str) -> dict | None:
     if not re.fullmatch(r"[0-9a-f]{12}", jid):       # it becomes a file name
         return None
     try:
-        return json.loads((DIR / f"{jid}.json").read_text())
+        return _read(DIR / f"{jid}.json")
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as e:
@@ -82,7 +91,7 @@ def summaries() -> list[dict]:
         try:
             m = f.stat().st_mtime_ns
             if _seen.get(f.name, (0, None))[0] != m:
-                _seen[f.name] = (m, summarize({**json.loads(f.read_text()), "done": True}))
+                _seen[f.name] = (m, summarize({**_read(f), "done": True}))
             out.append(_seen[f.name][1])
         except (OSError, ValueError, KeyError) as e:
             log(f"jobstore: {f.name} skipped: {e}")
@@ -103,7 +112,7 @@ def load_all() -> dict[str, dict]:
     files = sorted(DIR.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     for f in files[:IN_MEMORY]:
         try:
-            rec = json.loads(f.read_text())
+            rec = _read(f)
             jobs[rec["id"]] = rec
         except Exception as e:
             log(f"jobstore load {f.name} failed: {e}")

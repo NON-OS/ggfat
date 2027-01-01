@@ -89,6 +89,8 @@ class Fingerprints:
             self.cache = json.loads(self.path.read_text())
         except (OSError, ValueError):
             self.cache = {}
+        if not isinstance(self.cache, dict):
+            self.cache = {}
         self.done: dict[str, dict] = {}
         self.busy = None        # a function: true while a model loads or answers, which comes first
 
@@ -152,6 +154,11 @@ class Signer:
         with contextlib.suppress(FileNotFoundError):
             if not key_path.read_bytes().strip():        # an older version made it on a full disk: it never signed anything
                 key_path.unlink()
+        with contextlib.suppress(FileNotFoundError, ValueError):
+            self.key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+        if not hasattr(self, "key") and key_path.exists():       # damaged: GGFAT has to start all the same, and the user may have a use for it
+            key_path.rename(key_path.with_name(f"{key_path.name}.damaged-{uuid.uuid4().hex[:8]}"))
+            print(f"{key_path} is damaged. It is kept next to it, and new receipts are signed with a new key", file=sys.stderr)
         if not key_path.exists():
             key = Ed25519PrivateKey.generate()
             safe_write.write(key_path, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,

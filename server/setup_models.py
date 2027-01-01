@@ -7,10 +7,10 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import os
 import shutil
 from pathlib import Path
 
+import safe_write
 from setup_detect import SHIPPED_JSON, VERIFIED, by_id, home
 
 
@@ -81,13 +81,28 @@ def merge_models(existing: dict, entries: dict, default: str | None = None) -> d
     return merged
 
 
+def _mine(path: Path, log) -> dict:
+    """The user's own list. {} when there is none, or when it is damaged: then it goes to the backup and a new one is made."""
+    try:
+        mine = json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        mine = None
+    if not isinstance(mine, dict):
+        log(f"{path.name} is damaged: it is kept as {path.name}.bak, and a new one starts from the models GGFAT comes with")
+        return {}
+    return mine
+
+
 def register(ids: list[str], catalog: dict, *, default: str | None = None,
              path: Path | None = None, dry_run: bool = False, log=print) -> dict:
     cat, path = by_id(catalog), path or home() / "models.json"
-    existing = json.loads(path.read_text()) if path.exists() else json.loads(SHIPPED_JSON.read_text())
+    mine = _mine(path, log)
+    existing = mine or json.loads(SHIPPED_JSON.read_text())
     merged = merge_models(existing, {i: registry_entry(cat[i]) for i in ids}, default)
     added = [k for k in merged if k not in existing]
-    if list(merged) == list(existing) and not added:
+    if list(merged) == list(existing) and not added and (mine or not path.exists()):
         log(f"{path.name}: nothing to change ({', '.join(merged)})")
         return merged
     log(f"{path.name}: " + (f"add {', '.join(added)}; " if added else "") + f"default {next(iter(merged))}; order {', '.join(merged)}")
@@ -96,7 +111,5 @@ def register(ids: list[str], catalog: dict, *, default: str | None = None,
         return merged
     if path.exists():
         shutil.copy2(path, path.with_name(path.name + ".bak"))
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(merged, indent=2) + "\n")
-    os.replace(tmp, path)
+    safe_write.write(path, json.dumps(merged, indent=2) + "\n")
     return merged

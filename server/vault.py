@@ -52,6 +52,18 @@ def _keychain_put(key: bytes) -> bool:
     return r.returncode == 0 and _keychain_get() == key
 
 
+def _as_key(text: str, path: Path) -> bytes:
+    """A damaged key is never replaced by a new one: a copy from a backup opens the chats again."""
+    try:
+        key = bytes.fromhex(text)
+    except ValueError:
+        key = b""
+    if len(key) != 32:
+        raise RuntimeError(f"{path}, the key of your chats, is damaged, so they cannot be opened. Put a copy from a backup in its place. "
+                           "Without one, move the file away: GGFAT then starts a new history. Nothing was changed")
+    return key
+
+
 def load_key(home: Path, use_keychain: bool | None = None) -> tuple[bytes, str]:
     """Return (key, where it is kept). Creates the key on first use."""
     if use_keychain is None:
@@ -61,8 +73,8 @@ def load_key(home: Path, use_keychain: bool | None = None) -> tuple[bytes, str]:
         if key:
             return key, "keychain"
     path = home / "chats.key"
-    if path.exists() and (kept := path.read_text().strip()):       # empty: made on a full disk, and it never sealed anything
-        return bytes.fromhex(kept), "file"
+    if path.exists() and (kept := path.read_text(errors="replace").strip()):       # empty: made on a full disk, and it never sealed anything
+        return _as_key(kept, path), "file"
     path.unlink(missing_ok=True)
     key = secrets.token_bytes(32)
     if use_keychain and _keychain_put(key):

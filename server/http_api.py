@@ -90,6 +90,12 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._local_only():
             return
+        try:
+            self._get()
+        except RuntimeError as e:            # the key of the chats cannot be used, or a part is not installed: the page says so
+            self._json({"error": str(e)}, 500)
+
+    def _get(self) -> None:
         path = self.path.split("?")[0]
         if "\0" in path:                      # no file has such a name, and asking for one is an error
             return self.send_error(404)

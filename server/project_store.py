@@ -11,6 +11,8 @@ from config import HOME, log
 
 DIR = Path(os.environ.get("NONOS_LOCAL_PROJECTS", HOME / "agent-projects"))
 
+FIELDS = {"id": str, "status": str, "milestones": list}      # what every project has
+
 
 def save(project: dict) -> None:
     """Writes the project. OSError when the disk refuses it."""
@@ -24,7 +26,10 @@ def load(pid: str) -> dict | None:
     if not re.fullmatch(r"[0-9a-f]{12}", pid):       # it becomes a file name
         return None
     try:
-        return json.loads((DIR / f"{pid}.json").read_text())
+        project = json.loads((DIR / f"{pid}.json").read_text())
+        if not isinstance(project, dict) or not all(isinstance(project.get(key), kind) for key, kind in FIELDS.items()):
+            raise ValueError("not a project")
+        return project
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as e:

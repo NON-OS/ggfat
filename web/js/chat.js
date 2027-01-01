@@ -84,9 +84,11 @@ async function save(chat, writing) {
 }
 export async function loadHistory() {
   const r = await api("/api/chats").catch(() => null);
-  if (!r || r.missing || r.error) $("#chatHistory").hidden = true;
-  if (r?.error) tell(`Your saved chats cannot be shown: ${r.error}`);
-  if (!r || r.missing || r.error) return;
+  if (!r || r.missing) return ($("#chatHistory").hidden = true);
+  if (r.error) {
+    $("#chatHistory").hidden = false;
+    return void ($("#histList").innerHTML = `<li class="none">${esc(r.error)}</li>`);
+  }
   state.chats = r.chats;
   renderHistory();
 }

@@ -36,7 +36,8 @@ def without_drafting(command: list[str]) -> list[str]:
 
 def _all() -> dict:
     try:
-        return json.loads(FILE.read_text())
+        kept = json.loads(FILE.read_text())
+        return kept if isinstance(kept, dict) else {}
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:

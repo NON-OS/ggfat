@@ -64,6 +64,8 @@ def write_text(base: Path, path: Path, text: str) -> None:
                 if mode is not None:
                     os.fchmod(file.fileno(), mode)
                 file.write(data)
+                file.flush()
+                os.fsync(file.fileno())                        # else a power cut right after can leave an empty file under the old name
             os.replace(part, path.name, src_dir_fd=at, dst_dir_fd=at)
         except OSError:
             with contextlib.suppress(OSError):

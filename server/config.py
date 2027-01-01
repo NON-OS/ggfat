@@ -69,6 +69,7 @@ def registry(shipped: Path = ROOT / "server" / "models.json", mine: Path = HOME 
         own = json.loads(mine.read_text())
     except (OSError, ValueError):
         own = {}
+    own = own if isinstance(own, dict) else {}
     return {**{key: known.get(key, spec) for key, spec in own.items() if isinstance(spec, dict)},
             **{key: spec for key, spec in known.items() if key not in own}}
 
