@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import io
 import os
+import queue
 import re
 import shutil
-import subprocess
 import tarfile
 import tempfile
+import threading
 import time
 import zlib
 from collections.abc import Callable
@@ -21,9 +22,10 @@ MAX_DOWNLOAD = 60_000_000
 MAX_UNPACKED = 300_000_000
 MAX_FILES = 20_000
 SECONDS = 240                  # one download takes this long at most
-CONNECT_SECONDS = 20           # a Tor route that has not got through by then rarely does
-ROUTES = 5                     # Tor routes tried: on 1 January two of three could not reach GitHub's archives
-ALL_SECONDS = 360              # no new route is tried after this
+CONNECT_SECONDS = 60           # a Tor route gets this long to get through, and to go on when it stands still
+NEXT_ROUTE_SECONDS = 8         # then a second one starts beside it: a good route had the archive in 3 to 9 seconds
+ROUTES = 5                     # on 1 January two of three could not reach GitHub's archives, and once five in a row
+Fetch = Callable[[str, int, threading.Event], bytes]     # the address, the number of the route, and when to give up
 SINGLE_FILES = 2               # files of one repository the agent may fetch by themselves before it has to take all of it
 
 _NAME = r"([\w.-]+)"
@@ -118,27 +120,43 @@ def unpack(raw: bytes, base: Path, name: str, refuse: Callable[[str, str], str |
     return files, size, left_out
 
 
-def _by_any_route(fetch: Callable[[str, int], bytes], address: str, stopped: Callable[[], bool]) -> bytes:
-    """The download, over a new Tor route each time one fails."""
-    began, failed = time.monotonic(), ""
-    for route in range(ROUTES):
-        if stopped() or (route and time.monotonic() - began > ALL_SECONDS):
-            break
+def _by_any_route(fetch: Fetch, address: str, stopped: Callable[[], bool]) -> bytes:
+    """The download over the first Tor route that brings it. A new one starts when one fails or is slow, and the slow ones go on."""
+    over, answers = threading.Event(), queue.SimpleQueue()
+
+    def travel(route: int) -> None:
         try:
-            raw = fetch(address, route)
-            if raw[:2] != b"\x1f\x8b" or _is_whole(raw):        # an answer that is no archive is an answer: the repository is not there
+            raw = fetch(address, route, over)
+            # an answer that is no archive is an answer too: the repository is not there
+            answers.put((route, raw, "" if raw[:2] != b"\x1f\x8b" or _is_whole(raw) else "the download broke off"))
+        except Exception as e:
+            answers.put((route, b"", str(e)[:200] or type(e).__name__))
+
+    started = failed = 0
+    last, next_start = "stopped", 0.0
+    try:
+        while failed < ROUTES and not stopped():
+            if started < ROUTES and (time.monotonic() >= next_start or failed == started):
+                threading.Thread(target=travel, args=(started,), daemon=True).start()
+                started, next_start = started + 1, time.monotonic() + NEXT_ROUTE_SECONDS
+            try:
+                route, raw, why = answers.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if not why:
+                log(f"get_repo: came over route {route + 1} of {started}")
                 return raw
-            failed = "the download broke off"
-        except (RuntimeError, subprocess.TimeoutExpired) as e:
-            failed = str(e)[:200]
-        log(f"get_repo: route {route + 1} of {ROUTES} failed: {failed}")
-    raise ValueError(f"the repository could not be downloaded, over {route + 1} Tor routes. The last one said: {failed or 'stopped'}. Call get_repo once more, or "
+            failed, last = failed + 1, why
+            log(f"get_repo: route {route + 1} failed: {why}")
+    finally:
+        over.set()
+    raise ValueError(f"the repository could not be downloaded over {started} Tor routes. The last one said: {last}. Call get_repo once more, or "
                      "tell the user that it cannot be reached now. Do not fetch its files one by one")
 
 
-def get(url: str, base: Path, fetch: Callable[[str, int], bytes], refuse: Callable[[str, str], str | None],
+def get(url: str, base: Path, fetch: Fetch, refuse: Callable[[str, str], str | None],
         stopped: Callable[[], bool] = lambda: False) -> str:
-    """Downloads the repository into the work folder and says what is there. `fetch` gets the address and the number of the try."""
+    """Downloads the repository into the work folder and says what is there. `fetch` is called from several threads."""
     found = locate(url)
     if not found:
         raise ValueError("give the link of a repository on github.com or gitlab.com, like https://github.com/OWNER/NAME")

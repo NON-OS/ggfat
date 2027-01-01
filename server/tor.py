@@ -11,6 +11,7 @@ import re
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.parse
 from pathlib import Path
@@ -33,6 +34,19 @@ def tor_proxy_for(isolation: str) -> str:
     host, port = _tor_endpoint()
     user = re.sub(r"[^A-Za-z0-9_.-]", "_", isolation)[:64] or "nonos"
     return f"socks5h://{user}:x@{host}:{port}"
+
+
+def _finished(cmd: list[str], timeout: float, over: threading.Event | None) -> subprocess.CompletedProcess:
+    """The command's result. RuntimeError when `over` is set first, and the command is ended."""
+    if over is None:
+        return subprocess.run(cmd, capture_output=True, timeout=timeout)
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
+        ends = time.monotonic() + timeout
+        while p.poll() is None:
+            if over.wait(0.1) or time.monotonic() > ends:
+                p.kill()
+                raise RuntimeError("the download was ended")
+        return subprocess.CompletedProcess(cmd, p.returncode, *p.communicate())
 
 
 class TorControl:
@@ -123,13 +137,14 @@ class Tor:
             return False
 
     def fetch(self, url: str, timeout: float = 30, isolation: str = "nonos-misc",
-              via_tor: bool | None = None, max_bytes: int = 4_000_000, *, connect: float | None = None) -> bytes:
+              via_tor: bool | None = None, max_bytes: int = 4_000_000, *, connect: float | None = None,
+              over: threading.Event | None = None) -> bytes:
         """GET through Tor when enabled; refuse to go direct if Tor is down.
         Redirects are followed by hand so every hop is checked against
         url_host_refusal. Through Tor the hostname is never resolved here
         (socks5h); direct mode resolves it once, refuses private addresses
         and pins curl to that address. `connect` gives up on a route that does not get through in that many seconds,
-        or then stands still."""
+        or then stands still. `over` ends the download early, for when another route was faster."""
         via_tor = True if tor_only() else (self.enabled if via_tor is None else via_tor)
         if via_tor and not self.running():
             raise RuntimeError("Tor is on but not running (brew services start tor); refusing to go direct")
@@ -149,8 +164,7 @@ class Tor:
             fd, tmp = tempfile.mkstemp(prefix="nl-fetch-")
             os.close(fd)
             try:
-                p = subprocess.run([*cmd, "-o", tmp, "-w", "%{http_code} %{redirect_url}", url],
-                                   capture_output=True, timeout=timeout + 5)
+                p = _finished([*cmd, "-o", tmp, "-w", "%{http_code} %{redirect_url}", url], timeout + 5, over)
                 body = Path(tmp).read_bytes()
             finally:
                 os.unlink(tmp)

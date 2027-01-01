@@ -2,6 +2,7 @@
 import io
 import sys
 import tarfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -51,7 +52,7 @@ class Links(unittest.TestCase):
 
 class Unpacking(ProjectFolder):
     def get(self, raw, url=LINK):
-        return repo_fetch.get(url, self.dir, lambda address, route: raw, write_refusal)
+        return repo_fetch.get(url, self.dir, lambda address, route, over: raw, write_refusal)
 
     def test_the_files_arrive(self):
         told = self.get(packed({"tool-abc/README.md": "hello", "tool-abc/src/run.sh": "echo"}))
@@ -97,7 +98,7 @@ class Unpacking(ProjectFolder):
     def test_a_route_that_fails_is_left_for_a_new_one(self):
         raw, tried = packed({"t/a": "1" * 500}), []
 
-        def fetch(address, route):
+        def fetch(address, route, over):
             tried.append(route)
             if route == 0:
                 raise RuntimeError("curl: (28) Connection timed out")
@@ -105,18 +106,31 @@ class Unpacking(ProjectFolder):
         self.assertIn("1 files", repo_fetch.get(LINK, self.dir, fetch, write_refusal))
         self.assertEqual(tried, [0, 1, 2])
 
+    def test_a_slow_route_goes_on_beside_a_new_one_and_ends_when_that_was_faster(self):
+        raw, ended = packed({"t/a": "1"}), threading.Event()
+
+        def fetch(address, route, over):
+            if route:
+                return raw
+            over.wait(20)
+            ended.set()
+            raise RuntimeError("ended")
+        with mock.patch.object(repo_fetch, "NEXT_ROUTE_SECONDS", 0.1):
+            self.assertIn("1 files", repo_fetch.get(LINK, self.dir, fetch, write_refusal))
+        self.assertTrue(ended.wait(5))
+
     def test_it_ends_when_no_route_works_or_the_job_is_stopped(self):
         tried = []
 
-        def fetch(address, route):
+        def fetch(address, route, over):
             tried.append(route)
             raise RuntimeError("no way through")
         with self.assertRaisesRegex(ValueError, "no way through"):
             repo_fetch.get(LINK, self.dir, fetch, write_refusal)
         self.assertEqual(len(tried), repo_fetch.ROUTES)
         with self.assertRaises(ValueError):
-            repo_fetch.get(LINK, self.dir, fetch, write_refusal, lambda: len(tried) > repo_fetch.ROUTES)
-        self.assertEqual(len(tried), repo_fetch.ROUTES + 1)
+            repo_fetch.get(LINK, self.dir, fetch, write_refusal, lambda: True)
+        self.assertEqual(len(tried), repo_fetch.ROUTES)
 
     def test_all_or_nothing(self):
         whole = packed({f"t/{n}": "x" * 500 for n in range(50)})
