@@ -25,7 +25,7 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS,
+from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
                      OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
@@ -49,9 +49,20 @@ SEARCHING = LOOKING - {"read_file"}     # in an empty folder these have nothing 
 SAME_LOOKS = 2                  # old looks repeated this often switch that tool off
 LOOKS_BACK = 2                  # new results from other tools that switch it on again, the first time
 THINK = {"stuck": 700}          # tokens it may think in this kind of hard moment. Thinking ran at 5 tok/s on a hot MacBook Air
+PIN_START = PIN.split(" (", 1)[0]
+PIN_EVERY = 8                   # replies after which the plan and notes are shown again
+LONG_EDIT = 400                 # characters. Writing 2,545 of them twice took the 180B over three minutes
 THINK_ELSE = 1500               # and in the others: the review and tests that fail again
 STALL = 5                       # repeated calls without a file change before GGFAT steps in
 DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
+
+
+def _is_pin(m: dict) -> bool:
+    return m["role"] == "user" and str(m.get("content") or "").startswith(PIN_START)
+
+
+def _shows_plan(m: dict) -> bool:
+    return _is_pin(m) or any(c["function"]["name"] == "plan" and c["function"]["arguments"] != "{}" for c in m.get("tool_calls") or [])
 
 
 def wrote_files(job: dict) -> bool:
@@ -334,12 +345,24 @@ class Agent:
         return NEXT_STEP.format(step=re.sub(r"^\s*(?:[-*]\s*)?\[ ?\]\s*", "", step)[:200]) if step else ""
 
     def _repin(self, job: dict, msgs: list) -> None:
-        """Keep one plan-and-notes message, always at the end, so neither is lost when old output is trimmed."""
-        msgs[:] = [m for m in msgs
-                   if not (m["role"] == "user" and isinstance(m.get("content"), str)
-                           and m["content"].startswith("YOUR PLAN AND NOTES"))]
-        if job["plan"] or job["notes"]:
-            msgs.append({"role": "user", "content": self._pin(job)})
+        """Shows the plan and notes again when the model last saw them PIN_EVERY replies ago.
+
+        They are added at the end and what stands before stays as it is. Moving them along at every step made the model read
+        its own last reply again each time, whole files included: on 31 December that was most of the 26 minutes the 180B
+        spent on reading in a run of 45."""
+        if not (job["plan"] or job["notes"]):
+            return
+        since = 0
+        for m in reversed(msgs):
+            if _shows_plan(m):
+                return
+            since += m["role"] == "assistant"
+            if since >= PIN_EVERY:
+                break
+        else:
+            if not job.get("prior"):
+                return                     # a short conversation: the calls that made the plan are in it
+        msgs.append({"role": "user", "content": self._pin(job)})
 
     def _active_model(self, job: dict) -> str:
         """The 180B brain for the hard moments, the fast driver otherwise."""
@@ -457,11 +480,13 @@ class Agent:
                 if active != job["model"]:
                     self.emit(job, "escalate", to=active, phase=job["phase"])
                 ctx = model_ctx(MODELS.get(active, {}))
-                reply, native = "", []
+                reply, native, sent, same_again = "", [], "", False
                 # the token count in fit() is an estimate; the server counts exactly. If it refuses the request as too
                 # long, budget against what it counted and ask again, instead of ending the job
                 for attempt in range(4):
-                    fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active, t=tools: BACKEND.count_tokens(k, m, t)), keep=keep)
+                    shrunk = fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active, t=tools: BACKEND.count_tokens(k, m, t)), keep=keep)
+                    if shrunk and any(_is_pin(m) for m in msgs):      # it reads from the change on anyway: one pin is enough
+                        msgs[:] = [m for m in msgs if not _is_pin(m)] + [{"role": "user", "content": self._pin(job)}]
                     try:
                         # the hard moments (stuck, reviewing, tests failing again) get reasoning; plain steps stay fast
                         hard = bool(job["phase"]) and THINK.get(job["phase"], THINK_ELSE)
@@ -474,6 +499,10 @@ class Agent:
                             if kind == "text":
                                 reply += piece
                             self.emit(job, "token", part="tool" if kind == "tool_delta" else kind, text=piece)
+                            if kind == "tool_delta" and job.get("empty_edit"):
+                                sent += piece
+                                if same_again := job["empty_edit"] in sent:
+                                    break
                         if not BACKEND.full or attempt == 3:
                             break
                         # the conversation left no room to answer: that is not the model's doing, so make room and ask again
@@ -490,6 +519,12 @@ class Agent:
                 if BACKEND.last_net:
                     job["nets"].append(BACKEND.last_net)
                 job["phase"] = None
+                if same_again:
+                    job["empty_edit"], idle = "", idle + 1
+                    told = SAME_EDIT.format(next=self._next_step(job))
+                    self.emit(job, "stalled", text=told)
+                    msgs.append({"role": "user", "content": told})
+                    continue
                 calls = native or calls_in_text(reply)
                 if calls:
                     c0 = calls[0]
@@ -626,7 +661,10 @@ class Agent:
                 if name in ("write_file", "edit_file"):
                     if result.startswith("ERROR"):
                         idle += failed[key] > 1 or result.startswith("ERROR: nothing changed")
-                        if result.startswith("ERROR: nothing changed"):     # it has no next step in mind, so it gets one
+                        if result.startswith("ERROR: nothing changed"):
+                            if len(old := str(args.get("old", ""))) >= LONG_EDIT:
+                                job["empty_edit"] = json.dumps(old, ensure_ascii=False)[1:-1]
+                            # it has no next step in mind, so it gets one
                             result += agent_checks.tests_next(job, inside_sandbox(str(args.get("path", "")))) or self._next_step(job)
                     elif (state := file_state(args)) and state in states:
                         since_edit.clear()

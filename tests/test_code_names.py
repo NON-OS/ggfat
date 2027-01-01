@@ -113,6 +113,17 @@ class AfterAnEdit(ScriptedAgent):
         self.assertIn("nothing changed", told[1])
         self.assertIn("they pass", told[2])
 
+    def test_a_long_edit_that_changed_nothing_is_cut_off_the_second_time(self):
+        # on 31 December the 180B wrote the same 2,545 characters as old and new, twice, for 391 seconds
+        write(self.dir, {"calc.py": self.LONG * 2})
+        same = ["edit_file", {"path": "calc.py", "old": self.LONG * 2, "new": self.LONG * 2, "all": True}]
+        real = ["edit_file", {"path": "calc.py", "old": self.LONG * 2, "new": "x = 1\n", "all": True}]
+        job, seen = self.drive([same, same, real, "DONE: ok"])
+        told = self.results(job)
+        self.assertIn("nothing changed", told[0])
+        self.assertIn("GGFAT stopped your last reply", seen[2][-1]["content"])
+        self.assertIn("edited calc.py", told[1])
+
     def test_no_tests_are_asked_for_that_the_task_does_not_want(self):
         for task, code in (("Build calc", self.LONG), ("Build calc with tests", "x = 1\n")):
             job, _ = self.drive([("write_file", {"path": "calc.py", "content": code}), "DONE: ok"], task=task)

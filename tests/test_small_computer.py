@@ -126,14 +126,15 @@ class SmallComputer(unittest.TestCase):
             self.assertEqual(asked[0]["reasoning_budget_tokens"], 0)
 
     def test_thinking_can_be_given_a_limit(self):
-        for think, want in ((1500, 1500), (True, None)):
+        # only the 180B's template knows the effort "medium"; the 35B's answers it with an error
+        for think, want, effort in ((1500, 1500, "medium"), (1500, 1500, None), (True, None, "medium")):
             answer, asked = io.BytesIO(b'data: {"choices": [{"delta": {"content": "x"}, "finish_reason": "stop"}]}\n\n'), []
             b = backend.Backend()
-            with mock.patch.dict(backend.MODELS, {"m": {"kind": "llama"}}), mock.patch.object(b, "ensure"), \
+            with mock.patch.dict(backend.MODELS, {"m": {"kind": "llama", "quiet_effort": effort}}), mock.patch.object(b, "ensure"), \
                     mock.patch.object(backend, "open_local", lambda req, timeout, a=answer, s=asked: s.append(json.loads(req.data)) or a):
                 list(b.stream("m", [], think=think))
             self.assertEqual(asked[0].get("reasoning_budget_tokens"), want)
-            self.assertNotIn("chat_template_kwargs", asked[0])
+            self.assertEqual(asked[0].get("chat_template_kwargs"), {"reasoning_effort": effort} if want and effort else None)
 
     def test_an_answer_that_breaks_off_is_an_error(self):
         half = io.BytesIO(b'data: {"choices": [{"delta": {"content": "half an ans"}}]}\n\n')

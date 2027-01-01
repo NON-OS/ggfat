@@ -309,6 +309,10 @@ class Backend:
         elif think is not True and MODELS[key]["kind"] == "llama":
             req_body["reasoning_budget_tokens"] = think
             req_body["reasoning_budget_message"] = THOUGHT_ENOUGH
+            # by default the 180B's template puts a sentence about the effort at the very start of the prompt: it then read all of
+            # it again, and once more in the next step without thinking. Its medium puts none. Other templates refuse that word
+            if effort := MODELS[key].get("quiet_effort"):
+                req_body["chat_template_kwargs"] = {"reasoning_effort": effort}
         body = json.dumps(req_body).encode()
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
                                      data=body, headers={"content-type": "application/json"})

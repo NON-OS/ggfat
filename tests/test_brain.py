@@ -13,6 +13,7 @@ import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import agent
 import jobstore
 import nonos_local as nl
+import itertools
 
 
 class Brain(unittest.TestCase):
@@ -64,7 +65,7 @@ class Brain(unittest.TestCase):
         return job, seen, models
 
     def pins(self, msgs):
-        return [m["content"] for m in msgs if m["role"] == "user" and m["content"].startswith("YOUR PLAN AND NOTES")]
+        return [m["content"] for m in msgs if m["role"] == "user" and agent._is_pin(m)]
 
     def test_plan_and_note_are_stored_and_pinned(self):
         job, seen, _ = self.drive([("plan", {"steps": ["[ ] build", "[ ] test"]}),
@@ -72,10 +73,17 @@ class Brain(unittest.TestCase):
         self.assertEqual(job["plan"], ["[ ] build", "[ ] test"])
         self.assertIn("entry point is main.py", job["notes"])
         self.assertTrue(any(e["kind"] == "plan" for e in job["events"]))
-        last = seen[-1]
-        self.assertEqual(len(self.pins(last)), 1)                 # exactly one pin, never duplicated
-        self.assertIn("build", self.pins(last)[0])
-        self.assertIn("entry point is main.py", self.pins(last)[0])
+        self.assertEqual(self.pins(seen[-1]), [])                 # both stand right above, in the calls
+
+    def test_the_plan_comes_back_after_some_replies_and_nothing_before_it_changes(self):
+        """A change in an old message makes the model read everything after it again."""
+        _, seen, _ = self.drive([("plan", {"steps": ["[ ] build"]}), ("note", {"text": "entry point is main.py"})]
+                                + [("run", {"command": f"echo {n}"}) for n in range(20)])
+        for before, after in itertools.pairwise(seen):
+            self.assertEqual(after[:len(before)], before)
+        self.assertEqual(len(self.pins(seen[-1])), 2)
+        self.assertIn("entry point is main.py", self.pins(seen[-1])[0])
+        self.assertEqual(next(n for n, msgs in enumerate(seen) if self.pins(msgs)), 1 + agent.PIN_EVERY)
 
     def test_autonomous_job_extends_past_the_cap(self):
         with mock.patch.object(agent, "HARD_CAP", 6):

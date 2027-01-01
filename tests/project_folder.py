@@ -46,6 +46,11 @@ class ScriptedAgent(ProjectFolder):
             seen.append([dict(m) for m in msgs])
             self.offered.append({t["function"]["name"] for t in kw.get("tools") or []})
             r = next(it, "DONE: done")
+            if isinstance(r, list):         # a call that arrives in pieces, as the engine sends it
+                name, args = r
+                for piece in (text := json.dumps(args))[:len(text) // 2], text[len(text) // 2:]:
+                    yield "tool_delta", piece
+                r = (name, args)
             if isinstance(r, tuple):
                 yield "tool_calls", [{"id": f"c{len(seen)}", "name": r[0], "arguments": json.dumps(r[1])}]
             else:

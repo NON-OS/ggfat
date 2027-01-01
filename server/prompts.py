@@ -111,7 +111,7 @@ TOOLS = [
     _tool("read_file", "Read numbered lines of a file. Read only what you need.",
           {"path": _S, "start": _I, "end": _I}, ["path"]),
     _tool("edit_file", "Replace exact existing text in a file. Copy old text exactly from read_file without line numbers, "
-          "with enough lines to be unique. The normal way to change code.",
+          "with enough lines to be unique and no more: the lines that change and one around them. The normal way to change code.",
           {"path": _S, "old": _S, "new": _S, "all": {"type": "boolean"}}, ["path", "old", "new"]),
     _tool("write_file", "Create a new file with the given content.", {"path": _S, "content": _S}, ["path", "content"]),
     _tool("run", "Run a shell command in the work folder: build, test, run. Returns exit code and output.",
@@ -185,6 +185,8 @@ SAME_CALL = ("NOTE: you already made this exact call since your last edit and go
 BUILD_WORKS = "GGFAT compiled the project after this change (`{cmd}`): no errors. Do not compile it again before your next change."
 BUILD_FAILS = ("GGFAT compiled the project after this change (`{cmd}`) and it does not compile. Fix the first error first; the others often "
                "come from it:")
+SAME_EDIT = ("GGFAT stopped your last reply: it began with the same long edit that changed nothing before, because old and new were the "
+             "same text. That part of the file is as you want it. If one line in it is still wrong, edit only that line.{next}")
 ONE_BY_ONE = ("ERROR: not fetched. You already got {n} files of {owner}/{name} one by one. Call get_repo with its link: that downloads the "
               "whole repository into the work folder in one step. Then read its files there.")
 TESTS_NEXT = ("The task asks for tests and there are none yet. Write the tests for {file} now, before you change it again. GGFAT then "
