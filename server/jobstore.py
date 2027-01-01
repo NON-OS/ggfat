@@ -90,8 +90,9 @@ def summaries() -> list[dict]:
 
 
 def should_save(kind: str, last_saved: float) -> bool:
-    """Save at the end of a job and every SAVE_SECONDS while it runs, also in the middle of a long reply, so a crash costs little."""
-    return kind in TERMINAL or kind == "plan" or time.time() - last_saved > SAVE_SECONDS
+    """Save at the end of a job and every SAVE_SECONDS while it runs, also in the middle of a long reply, so a crash costs little.
+    That it read untrusted text is saved at once: a task that is carried on after a crash has to ask for approval too."""
+    return kind in (*TERMINAL, "plan", "taint") or time.time() - last_saved > SAVE_SECONDS
 
 
 def load_all() -> dict[str, dict]:

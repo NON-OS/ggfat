@@ -36,6 +36,14 @@ class FollowUp(unittest.TestCase):
         self.assertIn("csv2json with 27 tests", msg)
         self.assertIn("now add a --pretty flag", msg)
 
+    def test_a_task_carried_on_after_a_crash_still_asks_when_it_had_read_the_web(self):
+        job = nl.AGENT.new_job("read a page", "fake", True, self.work)
+        nl.AGENT.emit(job, "step", n=1)
+        job["tainted"], job["taint_reason"] = True, "read a web page"
+        nl.AGENT.emit(job, "taint", reason="read a web page")
+        nl.AGENT.jobs = {}                            # GGFAT was killed here: only what is on the disk is left
+        self.assertTrue(self.start(follow=job["id"], again=True)["tainted"])
+
     def test_a_different_folder_is_a_new_job(self):
         other = Path(tempfile.mkdtemp(prefix="nl-other-", dir=nl.SANDBOX))
         self.addCleanup(shutil.rmtree, other, True)
