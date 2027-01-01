@@ -17,9 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install the one dependency, and the reader of PDFs
+      - name: Install the Python packages, and the reader of PDFs
         run: |
-          pip install cryptography
+          pip install --require-hashes -r scripts/requirements.txt
           brew install poppler
       - name: Syntax and lint
         run: |
@@ -46,7 +46,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap tor netcat-openbsd poppler-utils
           sudo cp scripts/apparmor-bwrap /etc/apparmor.d/bwrap && sudo systemctl reload apparmor      # as the installer says
-          pip install cryptography
+          pip install --require-hashes -r scripts/requirements.txt
       - name: Run the suite
         run: python -m unittest discover -s tests -v
 
@@ -84,7 +84,7 @@ jobs:
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      - run: pip install cryptography
+      - run: pip install --require-hashes -r scripts/requirements.txt
       - name: Differential test, Lean model against Python
         run: PYTHONPATH=tests python -m unittest test_formal_diff test_formal_agent test_formal_saved test_formal_repo test_formal_fit test_formal_job test_formal_limits -v
       - name: Fetch the engine's source, at the commit the patch is written for

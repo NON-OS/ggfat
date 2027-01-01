@@ -57,8 +57,7 @@ bwrap --ro-bind / / --unshare-net true || {
 say "Python environment in $HOME_DIR/venv"
 mkdir -p "$HOME_DIR/models" "$HOME_DIR/workspace"
 python3 -m venv "$HOME_DIR/venv"
-"$HOME_DIR/venv/bin/python" -m pip install -q --upgrade pip
-"$HOME_DIR/venv/bin/python" -m pip install -q cryptography huggingface_hub "httpx[socks]"
+"$HOME_DIR/venv/bin/python" -m pip --disable-pip-version-check install -q --require-hashes -r "$REPO/scripts/requirements.txt"
 
 say "llama.cpp, built for this machine"
 NONOS_LOCAL_HOME="$HOME_DIR" "$REPO/engine/build.sh"

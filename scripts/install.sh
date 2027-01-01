@@ -4,6 +4,7 @@
 # On Linux this hands over to scripts/install-linux.sh. On a Mac:
 #   - Python 3.12 and llama.cpp from Homebrew
 #   - LookAtMyQuant runtime pinned to an audited commit (see docs/SAFETY.md)
+#   - Python packages in the versions of scripts/requirements.txt, each checked against its hash
 #   - Tor from Homebrew, as a local service on 127.0.0.1:9050
 #
 # Models are a separate step: scripts/get-models.sh
@@ -26,10 +27,10 @@ brew install python@3.12 llama.cpp tor poppler
 say "Python environment in $HOME_DIR/venv"
 mkdir -p "$HOME_DIR/models" "$HOME_DIR/workspace"
 "$(brew --prefix python@3.12)/bin/python3.12" -m venv "$HOME_DIR/venv"
-"$HOME_DIR/venv/bin/python" -m pip install -q --upgrade pip
-"$HOME_DIR/venv/bin/python" -m pip install -q \
-  "git+https://github.com/ShinMegamiBoson/lookatmyquant.git@$LAMQ_COMMIT" \
-  cryptography "huggingface_hub" "httpx[socks]"
+pip() { "$HOME_DIR/venv/bin/python" -m pip --disable-pip-version-check "$@"; }
+pip install -q --require-hashes -r "$REPO/scripts/requirements.txt"
+pip freeze > "$HOME_DIR/venv/fixed.txt"                            # the runtime may add packages, and change none of these
+pip install -q -c "$HOME_DIR/venv/fixed.txt" "git+https://github.com/ShinMegamiBoson/lookatmyquant.git@$LAMQ_COMMIT"
 
 say "Tor as a local service"
 brew services start tor >/dev/null

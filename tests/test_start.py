@@ -31,7 +31,8 @@ class Start(unittest.TestCase):
 
     def test_both_installers_ask_for_the_cryptography_package(self):
         for name in ("install.sh", "install-linux.sh"):
-            self.assertIn(" cryptography ", (REPO / "scripts" / name).read_text(), name)
+            self.assertRegex((REPO / "scripts" / name).read_text(), r'(?m)^[^#\n]*install .*-r "\$REPO/scripts/requirements\.txt"', name)
+        self.assertRegex((REPO / "scripts/requirements.txt").read_text(), r"(?m)^cryptography==")
 
     def test_outlives_the_group_that_started_it(self):
         with tempfile.TemporaryDirectory() as tmp:

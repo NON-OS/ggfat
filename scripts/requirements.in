@@ -1,0 +1,6 @@
+# What the installers put into the Python environment. requirements.txt is made from this, with a fixed version and hash for each
+# package and all it needs. To take newer ones, but none younger than a week, in which a stolen release is mostly found and removed:
+# cd scripts && uv pip compile requirements.in --universal --python-version 3.10 --generate-hashes -U --exclude-newer <a week ago> -o requirements.txt
+cryptography
+huggingface_hub
+httpx[socks]
