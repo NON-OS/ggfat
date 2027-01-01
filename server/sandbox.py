@@ -9,8 +9,8 @@ import threading
 from pathlib import Path
 
 from config import FORBIDDEN_PATHS, HOME, SANDBOX
-from linux_sandbox import bwrap_argv
 import made_folders
+from linux_sandbox import GIT_PROGRAMS, bwrap_argv
 import naming
 from tor import _tor_endpoint
 
@@ -87,9 +87,6 @@ def path_refusal(root: str, path: str) -> str | None:
     return None
 
 
-GIT_PROGRAMS = ("hooks", "config")          # what git runs, or reads the names of programs from
-
-
 def write_refusal(root: str, path: str) -> str | None:
     """Why the agent may not write `path`, or None. Stricter than reading: a repository's hooks and settings name
     programs that git runs later, outside the sandbox."""
@@ -136,13 +133,16 @@ def seatbelt_profile(net: str = "off", folder: Path | None = None, history: Path
     work = Path(os.path.realpath(folder or root()))
     writable = " ".join(f"(subpath {q(p)})" for p in [work, *tmp, *([Path(os.path.realpath(history))] if history else [])])
     private = " ".join(f"(subpath {q(p.resolve() if p.exists() else p)})" for p in FORBIDDEN_PATHS)
+    any_case = "|".join("".join(f"[{c}{c.upper()}]" for c in name) for name in ("hooks", "config", "commondir"))      # a Mac opens .git/Hooks as hooks
     prof = ("(version 1)\n(allow default)\n"
             f"(deny file-write* (require-not (require-any {writable})))\n"
             f"(deny file-read* {private})\n"
             "(deny lsopen)\n(deny appleevent-send)\n(deny job-creation)\n"      # another app would start outside
-            f"(deny file-write* (require-all (subpath {q(work)}) (regex #\"/\\.[gG][iI][tT]/(.*/)?(hooks|config)\")))\n"
+            f"(deny file-write* (require-all (subpath {q(work)}) (regex #\"/\\.[gG][iI][tT]/(.*/)?({any_case})\")))\n"
             f"(deny file-write-unlink (require-all (subpath {q(work)}) (regex #\"/\\.[gG][iI][tT]$\")))\n"
             "(deny network-outbound)\n")
+    if (work / ".git").is_file():           # of a worktree or submodule: it says where the repository is
+        prof += f"(deny file-write* (literal {q(work / '.git')}))\n"
     if net == "tor":
         host, port = _tor_endpoint()
         if host not in ("127.0.0.1", "localhost"):

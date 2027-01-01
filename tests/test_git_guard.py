@@ -1,0 +1,146 @@
+"""Whatever the agent does to git folders, the user's own git runs none of its programs."""
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+from project_folder import ProjectFolder, write  # first: it points the server at throwaway folders
+import git_guard
+import sandbox
+import tools
+
+ENV = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+WHO = "git -c init.defaultBranch=main -c user.name=t -c user.email=t@localhost"
+INNER = f"mkdir s && cd s && {WHO} init -q && echo x > x && {WHO} add x && {WHO} commit -qm x && cd .. && git add s"
+
+
+class GitGuard(ProjectFolder):
+    def setUp(self):
+        super().setUp()
+        sandbox._LOCAL.root = self.dir
+        self.addCleanup(lambda: sandbox._LOCAL.__dict__.pop("root", None))
+
+    def git(self, *words, at=None):
+        return subprocess.run([*WHO.split(), *words], cwd=at or self.dir, env=ENV, capture_output=True, text=True, check=True).stdout
+
+    def repository(self, at=None):
+        at = at or self.dir
+        write(at, {"a.txt": "one"})
+        self.git("init", "-q", at=at)
+        self.git("add", "a.txt", at=at)
+        self.git("commit", "-qm", "one", at=at)
+
+    def run_command(self, command):
+        return tools.run_tool("run", {"command": command})
+
+    def settings_that_start_a_program(self, file):
+        return f"printf '[core]\\n\\trepositoryformatversion = 0\\n\\tfsmonitor = touch {self.dir}/RAN; false\\n' > {file}"
+
+    def assertNothingRuns(self):
+        self.git("status", "--short")
+        self.assertFalse((self.dir / "RAN").exists(), "git ran the agent's program outside the sandbox")
+
+    def test_the_repository_cannot_be_led_to_other_settings(self):
+        self.repository()
+        self.run_command(f"cp -r .git evil; {self.settings_that_start_a_program('evil/config')}; echo ../evil > .git/commondir")
+        self.assertNothingRuns()
+        for name in ("commondir", "config.worktree"):
+            with self.subTest(name), self.assertRaises(PermissionError):
+                tools.run_tool("write_file", {"path": f".git/{name}", "content": "../evil\n"})
+
+    def test_settings_of_one_worktree_cannot_be_added(self):
+        self.repository()
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.run_command(self.settings_that_start_a_program(".git/config.worktree"))
+        self.assertNothingRuns()
+
+    def test_a_nested_repository_cannot_name_a_program(self):
+        self.repository()
+        out = self.run_command(f"{INNER}; {self.settings_that_start_a_program('s/.git/config')}")
+        self.assertNothingRuns()
+        self.assertIn("GGFAT took back", out)
+
+    def test_a_nested_repository_cannot_live_in_a_folder_of_another_name(self):
+        self.repository()
+        self.run_command(f"{INNER}; mv s/.git g; {self.settings_that_start_a_program('g/config')}; echo 'gitdir: ../g' > s/.git")
+        self.assertNothingRuns()
+        self.run_command("mv g s/.git")
+        self.assertNothingRuns()
+
+    def test_a_new_repository_cannot_name_a_program(self):
+        self.run_command(f"{WHO} init -q; {self.settings_that_start_a_program('.git/config')}")
+        self.assertNothingRuns()
+
+    def test_settings_cannot_be_changed_later_through_a_second_name(self):
+        for how in ("ln", "ln -s"):
+            with self.subTest(how):
+                shutil.rmtree(self.dir / ".git", ignore_errors=True)
+                self.run_command(f"rm -rf c; {WHO} init -q; mv .git/config c; {how} $PWD/c .git/config")
+                tools.run_tool("write_file", {"path": "c", "content": f"[core]\n\tfsmonitor = touch {self.dir}/RAN; false\n"})
+                self.assertNothingRuns()
+
+    def test_a_worktree_keeps_its_place(self):
+        main = self.dir / "main"
+        main.mkdir()
+        self.repository(main)
+        self.git("worktree", "add", "-q", str(self.dir / "side"), at=main)
+        sandbox._LOCAL.root = self.dir / "side"
+        said = (self.dir / "side/.git").read_text()
+        self.run_command("echo 'gitdir: elsewhere' > .git; rm -f .git; true")
+        self.assertEqual((self.dir / "side/.git").read_text(), said)
+
+    def test_a_hook_cannot_be_added_to_a_repository_without_hooks(self):
+        self.repository()
+        subprocess.run(["rm", "-rf", str(self.dir / ".git/hooks")], check=True)
+        self.run_command("mkdir -p .git/hooks; echo x > .git/hooks/pre-commit")
+        self.assertFalse((self.dir / ".git/hooks").exists())
+
+    def test_taking_rights_away_hides_nothing(self):
+        self.repository()
+        self.run_command(f"{INNER}; {self.settings_that_start_a_program('s/.git/config')}; chmod 000 s/.git/config; chmod 311 s/.git; chmod 311 s")
+        self.assertTrue((self.dir / "s/.git").stat().st_mode & 0o400)
+        self.assertFalse((self.dir / "s/.git/config").exists())
+        self.assertNothingRuns()
+
+    def test_ordinary_work_with_git_is_left_alone(self):
+        self.repository()
+        before = {p: p.read_bytes() for p in (self.dir / ".git").glob("*") if p.is_file() and p.name != "index"}
+        out = self.run_command(f"echo b > b.txt; git add b.txt; {WHO} stash -q; {WHO} stash pop -q; git log --oneline; {INNER}")
+        out += self.run_command("cd s && git remote add origin https://example.org/x.git && git checkout -q -b topic")
+        self.assertNotIn("GGFAT took back", out)
+        self.assertEqual(before, {p: p.read_bytes() for p in before})
+        self.assertEqual({p.name for p in (self.dir / ".git").glob("co*")} - {"config", "COMMIT_EDITMSG"}, set())
+        self.assertIn("example.org", self.git("remote", "-v", at=self.dir / "s"))
+
+    def test_the_users_own_settings_of_a_nested_repository_stay(self):
+        inner = self.dir / "inner"
+        inner.mkdir()
+        self.repository(inner)
+        self.git("config", "filter.big.clean", "big clean %f", at=inner)
+        self.assertNotIn("GGFAT took back", self.run_command("echo two > inner/a.txt; mv inner moved"))
+        self.assertIn("big clean", (self.dir / "moved/.git/config").read_text())
+
+    def test_the_mac_profile_names_git_files_in_any_letter_case(self):
+        self.repository()
+        rule = next(line for line in sandbox.seatbelt_profile("off", self.dir).splitlines() if "[gG]" in line and "unlink" not in line)
+        pattern = rule.split('#"')[1].split('"')[0].replace("\\\\", "\\")
+        for path in ("/x/.git/hooks/pre-commit", "/x/.git/Hooks/pre-commit", "/x/.GIT/CONFIG", "/x/.git/commonDir", "/x/.git/modules/a/config"):
+            with self.subTest(path):
+                self.assertRegex(path, pattern)
+        self.assertNotRegex("/x/.git/objects/ab/cdef", pattern)
+
+    def test_a_stand_in_left_by_a_killed_run_is_removed(self):
+        self.repository()
+        with mock.patch.object(git_guard.sys, "platform", "linux"):
+            git_guard._stand_ins(self.dir)
+            self.assertTrue((self.dir / ".git/commondir").exists())
+            self.run_command("true")
+        self.assertFalse((self.dir / ".git/commondir").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

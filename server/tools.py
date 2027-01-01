@@ -18,6 +18,7 @@ from safety import FetchRefused, check_fetch_url
 from context import TRIM_MARK
 import codemap
 import edits
+import git_guard
 import project_files
 import repo_fetch
 from search import SKIP_DIRS, search
@@ -233,9 +234,10 @@ def run_tool(name: str, args: dict) -> str:
             raise PermissionError("command refused by the safety filter")
         net = _job_local("net", "off")
         env = run_env(net, "nonos-" + _job_local("jid", "run"))
-        code, shown, errors = run_group(jailed([SHELL, "-c", cmd], net), base, env, min(max(1, int(args.get("timeout", 300))), LONGEST_RUN))
+        with git_guard.guarded(real) as undone:
+            code, shown, errors = run_group(jailed([SHELL, "-c", cmd], net), base, env, min(max(1, int(args.get("timeout", 300))), LONGEST_RUN))
         out = (shown + ("\n" + errors if errors else ""))[-20000:]
-        return f"exit {code}\n{out}"
+        return f"exit {code}\n{out}" + git_guard.told(undone)
     if name in ("web_fetch", "get_repo"):
         if _job_local("net", "off") != "tor":
             raise FetchRefused("fetch refused: the internet is off for this task. Work from the files in the folder, "

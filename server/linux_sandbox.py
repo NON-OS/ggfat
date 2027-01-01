@@ -13,6 +13,7 @@ from pathlib import Path
 # read-only inside the jail when they exist: compilers and language runtimes people install in their home
 TOOLCHAINS = (".cargo/bin", ".rustup", ".local/bin", ".local/lib", ".local/share/uv", ".pyenv", ".nvm", ".volta",
               ".bun/bin", ".elan", ".sdkman/candidates", "go/bin", ".deno/bin")
+GIT_PROGRAMS = ("hooks", "config", "config.worktree", "commondir")      # what git runs, or where it reads the names of programs
 
 
 def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, workspace: Path, *,
@@ -48,7 +49,9 @@ def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, wor
     git = folder / ".git"
     if git.is_dir() and not git.is_symlink():
         a += ["--bind", str(git), str(git)]     # a mount cannot be renamed, so nobody swaps the whole .git for another
-    for name in ("hooks", "config"):            # git runs what these name, later and outside the jail
+    elif git.is_file() and not git.is_symlink():
+        a += ["--ro-bind", str(git), str(git)]  # it says where the repository is
+    for name in GIT_PROGRAMS:                   # git runs what these name, later and outside the jail
         p = git / name
         if p.exists() and not p.is_symlink():
             a += ["--ro-bind", str(p), str(p)]
