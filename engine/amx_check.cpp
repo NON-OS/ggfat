@@ -59,8 +59,8 @@ int main() {
     for (auto * p = get(dev); p && *p; ++p) if (std::string(ggml_backend_buft_name(*p)) == "AMX") amx = *p;
     if (!amx) { puts("no AMX here"); return 77; }
     int bad = 0;
-    for (auto type : { GGML_TYPE_Q4_0, GGML_TYPE_Q8_0, GGML_TYPE_Q4_K, GGML_TYPE_Q6_K, GGML_TYPE_IQ4_XS, GGML_TYPE_F16 })
-        for (int m : { 1, 4, 40 }) for (int batch : { 1, 3 }) {
+    for (auto type : { GGML_TYPE_Q4_0, GGML_TYPE_Q4_1, GGML_TYPE_Q8_0, GGML_TYPE_Q4_K, GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_IQ4_XS, GGML_TYPE_F16 })
+        for (int m : { 1, 2, 3, 4, 40 }) for (int batch : { 1, 3 }) {
             bool u; auto x = run(amx, type, m, batch, u); auto y = run(ggml_backend_cpu_buffer_type(), type, m, batch, u);
             double e = 0, s = 0; for (size_t i = 0; i < x.size(); ++i) { e += (x[i]-y[i])*(x[i]-y[i]); s += y[i]*y[i]; }
             const bool wrong = !(std::sqrt(e/s) < 0.02); bad += wrong;
