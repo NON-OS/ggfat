@@ -22,9 +22,10 @@ class ChunkMemory(unittest.TestCase):
         for context, chunk in ((32768, 8192), (131072, 4096)):
             self.assertLessEqual(self.script["needs"](context, chunk, 3072), self.script["FITS"])
 
-    def test_leaving_the_tables_out_never_needs_more(self):
-        for chunk, working in self.script["WORKING"][131072].items():
-            self.assertLess(self.script["without_tables"](chunk), working)
+    def test_groups_need_less_than_the_whole_tables_but_not_less_than_none(self):
+        for chunk, working in self.script["IN_GROUPS"].items():
+            self.assertLess(working, self.script["WORKING"][131072][chunk])
+            self.assertGreater(working, self.script["without_tables"](chunk))
 
 
 if __name__ == "__main__":
