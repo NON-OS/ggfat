@@ -30,7 +30,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_saved -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_agent test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_saved -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -72,22 +72,24 @@ theorems take as an argument, so they hold for any resolution whatsoever.
 Approval and taint (`NonosFormal/Approval.lean`). A job is a list of calls.
 Each call records its tool, whether it ran (a refused call does not), and
 whether its output was flagged as instruction-like. Taint becomes true when a
-call that ran is a `web_fetch` or was flagged, and is never cleared.
+call that ran is a `web_fetch` or a `get_repo`, or was flagged, and is never cleared.
 
 - `taint_monotone` and `taint_monotone_index`: taint never goes from true
   back to false along any trace.
 - `after_taint_mutating_needs_approval`: after any tainting call at
   position i, every mutating call at a later position needs approval, for
   both values of auto. `tainted_prefix_forces_approval` says the same for a
-  trace split into a tainted prefix and the rest.
+  trace split into a tainted prefix and the rest, and
+  `tainted_start_forces_approval` for a job that continues a tainted one.
 - `manual_mode_needs_approval`: with auto off, every tool in
   NEEDS_APPROVAL needs approval.
 - `readonly_never_needs_approval`: `tree`, `search` and `read_file` never
   need approval. `other_never_needs_approval`: neither does an unknown name.
-- `auto_untainted_no_approval` and `auto_web_fetch_no_approval` state what
+- `auto_untainted_no_approval`, `auto_web_fetch_no_approval` and
+  `auto_get_repo_no_approval` state what
   auto mode skips, so nobody reads more into the guarantees than is there:
-  with auto on and no taint nothing waits, and `web_fetch` itself never
-  waits in auto mode.
+  with auto on and no taint nothing waits, and `web_fetch` and `get_repo`
+  never wait in auto mode.
 
 Network (`NonosFormal/Network.lean`). A destination is an IPv4 address and
 a port.
@@ -220,10 +222,14 @@ below. These are the gaps, stated plainly.
    files, dangling, looping, relative) and feeds Lean the path Python's
    realpath produced. For inputs with no symlink on the way, it feeds the
    raw input and lets the Lean `normalize` do the work.
-5. Approval traces are simulated. The test drives `needs_approval` and
-   `is_tainting` through a small loop in the test file that follows the
-   order of the server loop (decide, run, then taint). It does not run the
-   real agent loop, so a future change to that loop is not caught here.
+5. Approval is tested in the real agent loop (`Agent._run`) with every tool
+   the server offers: each question to the user and each tool that runs is
+   compared with the model. Made up are the language model, the user and what
+   the tools return. The loop also runs the tests and the compiler of a project
+   by itself, after an edit and at the end. The test checks that it does so
+   only when a `run` of the model would not need the user either. So in auto
+   mode, in a job that read nothing suspicious, code the model wrote runs
+   without a question, and the sandbox alone holds what it may do.
 6. The root rule is checked against `project_folder()`. The default
    sandbox from `NONOS_LOCAL_SANDBOX` does not go through `project_folder`,
    so the theorem `allowed_inside_home` covers project folders the user
@@ -315,7 +321,7 @@ in three places. The theorems hold either way.
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
 - `real/`: small programs that run the engine's real functions on the same
   cases.
-- `../tests/test_formal_diff.py`, `test_formal_guess.py`,
+- `../tests/test_formal_diff.py`, `test_formal_agent.py`, `test_formal_guess.py`,
   `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`,
   `test_formal_budget.py`, `test_formal_saved.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
   and the patch, `moe_cache_code.py` its expert cache, `lean_model.py` runs the

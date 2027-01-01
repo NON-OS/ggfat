@@ -52,6 +52,7 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Approval.taint_monotone_index
 #assert_core_axioms Nonos.Approval.tainted_mutating_needs_approval
 #assert_core_axioms Nonos.Approval.after_taint_mutating_needs_approval
+#assert_core_axioms Nonos.Approval.tainted_start_forces_approval
 #assert_core_axioms Nonos.Approval.tainted_prefix_forces_approval
 #assert_core_axioms Nonos.Approval.manual_mode_needs_approval
 #assert_core_axioms Nonos.Approval.readonly_never_needs_approval

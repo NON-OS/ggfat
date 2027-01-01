@@ -15,7 +15,7 @@
 namespace Nonos.Approval
 
 inductive Tool where
-  | tree | search | read_file | edit_file | write_file | run | web_fetch
+  | tree | search | read_file | edit_file | write_file | run | web_fetch | get_repo
   | other (name : String)
   deriving DecidableEq, Repr
 
@@ -27,11 +27,12 @@ def Tool.ofString : String → Tool
   | "write_file" => .write_file
   | "run" => .run
   | "web_fetch" => .web_fetch
+  | "get_repo" => .get_repo
   | s => .other s
 
-/-- NEEDS_APPROVAL = {run, write_file, edit_file, web_fetch} -/
+/-- NEEDS_APPROVAL = {run, write_file, edit_file, web_fetch, get_repo} -/
 def inNeedsApproval : Tool → Bool
-  | .run | .write_file | .edit_file | .web_fetch => true
+  | .run | .write_file | .edit_file | .web_fetch | .get_repo => true
   | _ => false
 
 /-- MUTATING = {run, write_file, edit_file} -/
@@ -40,7 +41,7 @@ def mutating : Tool → Bool
   | _ => false
 
 def isTainting : Tool → Bool
-  | .web_fetch => true
+  | .web_fetch | .get_repo => true
   | _ => false
 
 def readOnly : Tool → Bool
@@ -87,6 +88,9 @@ theorem taint_monotone {t : Bool} {xs : List Call} (h : taintAfter t xs = true)
 
 /-- A web_fetch that ran taints the job. -/
 theorem web_fetch_taints (flagged : Bool) : (Call.mk .web_fetch true flagged).taints = true := rfl
+
+/-- So does a repository that was downloaded. -/
+theorem get_repo_taints (flagged : Bool) : (Call.mk .get_repo true flagged).taints = true := rfl
 
 /-- Any tainting call in a trace leaves the trace tainted. -/
 theorem taint_of_mem : ∀ {t : Bool} {xs : List Call} {c : Call},
@@ -146,6 +150,12 @@ theorem after_taint_mutating_needs_approval (auto : Bool) (cs : List Call)
   rw [taint_of_mem hmem htaint]
   exact tainted_mutating_needs_approval hmut auto
 
+/-- A job that starts tainted, as one that continues a tainted job, asks for every mutating call. -/
+theorem tainted_start_forces_approval (auto : Bool) (cs : List Call) {j : Nat} (hj : j < cs.length) (hmut : mutating cs[j].tool = true) :
+    (decisions auto true cs)[j]'(by rw [decisions_length]; exact hj) = true := by
+  rw [decisions_get, taintAfter_true]
+  exact tainted_mutating_needs_approval hmut auto
+
 /-- Append form: a tainted prefix forces approval of every later mutating call. -/
 theorem tainted_prefix_forces_approval {pre mid : List Call} {c : Tool}
     (h : taintAfter false pre = true) (hm : mutating c = true) (auto : Bool) :
@@ -173,12 +183,16 @@ theorem other_never_needs_approval (s : String) (auto tainted : Bool) :
     needsApproval (.other s) auto tainted = false := rfl
 
 /-- What auto mode does skip, stated so it is visible: with auto on and no
-    taint, nothing requires approval, and web_fetch itself never does. -/
+    taint, nothing requires approval, and what comes from the web never does. -/
 theorem auto_untainted_no_approval (c : Tool) : needsApproval c true false = false := by
   cases c <;> rfl
 
 theorem auto_web_fetch_no_approval (tainted : Bool) :
     needsApproval .web_fetch true tainted = false := by
+  cases tainted <;> rfl
+
+theorem auto_get_repo_no_approval (tainted : Bool) :
+    needsApproval .get_repo true tainted = false := by
   cases tainted <;> rfl
 
 /-- Tool.ofString sends each named tool to its constructor. -/

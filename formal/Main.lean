@@ -18,7 +18,7 @@
                    otherwise the absolute path the OS resolved input to.
     R home protected bans fold root                project_folder accepts root
     A tool auto tainted          auto, tainted: "0" or "1" (not hex)
-    T auto call,call,...         decisions along a trace, from untainted;
+    T auto call,call,... tainted   decisions along a trace, from untainted when the last field is left out;
                                  a call is hex(tool):ran:flagged with bits
     I tool                       is_tainting
     N mode host port             port in decimal (not hex)
@@ -130,15 +130,19 @@ def evalLine (line : String) : Option String :=
     let auto ← parseBit auto
     let tainted ← parseBit tainted
     pure (bit (Approval.needsApproval (Approval.Tool.ofString tool) auto tainted))
-  | ["T", auto, calls] => do
+  | "T" :: auto :: calls :: start => do
     let auto ← parseBit auto
+    let tainted ← match start with
+      | [] => some false
+      | [t] => parseBit t
+      | _ => none
     let cs ← (calls.splitOn ",").filter (· ≠ "") |>.mapM fun c =>
       match c.splitOn ":" with
       | [t, r, f] => do
         pure ({ tool := Approval.Tool.ofString (← unhex t), ran := ← parseBit r,
                 flagged := ← parseBit f } : Approval.Call)
       | _ => none
-    let ds := Approval.decisions auto false cs
+    let ds := Approval.decisions auto tainted cs
     pure (String.join (ds.map bit))
   | ["I", tool] => do
     let tool ← unhex tool

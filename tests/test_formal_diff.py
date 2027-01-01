@@ -29,7 +29,7 @@ CHECK_BIN = FORMAL / ".lake" / "build" / "bin" / "check"
 
 SPEC_PROTECTED = [".ssh", ".gnupg", "Library/Keychains", ".aws", ".config/gh"]
 ROOT_BANS = ["Library", "local-ai/models"]  # project_folder's extra bans, besides FORBIDDEN_PATHS
-TOOLS = ["tree", "search", "read_file", "edit_file", "write_file", "run", "web_fetch",
+TOOLS = ["tree", "search", "read_file", "edit_file", "write_file", "run", "web_fetch", "get_repo",
          "", "Run", "RUN", "web_fetch ", " run", "unknown", "réad_file", "write-file", "web_fetch\u200b"]
 SEED = int(os.environ.get("FORMAL_DIFF_SEED", "20261211"))
 
@@ -270,7 +270,7 @@ class FormalDiff(unittest.TestCase):
             auto = rng.random() < 0.6
             tainted, calls, verdicts = False, [], []
             for _ in range(rng.randint(1, 14)):
-                t = rng.choice(TOOLS[:7] * 4 + TOOLS[7:])
+                t = rng.choice(TOOLS[:8] * 4 + TOOLS[8:])
                 d = nl.needs_approval(t, auto, tainted)
                 ran = True if not d else rng.random() < 0.7
                 flagged = rng.random() < 0.05
