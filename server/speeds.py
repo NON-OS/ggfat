@@ -5,6 +5,7 @@ import json
 import sys
 import threading
 
+import safe_write
 from config import HOME, log
 
 FILE = HOME / "speeds.json"
@@ -36,7 +37,7 @@ def note(key: str, timings: dict) -> None:
     with _lock:
         now = seen()
         try:
-            FILE.write_text(json.dumps({**now, key: {**now.get(key, {}), **new}}, indent=1))
+            safe_write.write(FILE, json.dumps({**now, key: {**now.get(key, {}), **new}}, indent=1))
         except OSError as e:
             log(f"the speed of {key} could not be kept: {type(e).__name__}")
 

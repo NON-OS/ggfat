@@ -25,6 +25,8 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+import safe_write
+
 VERSION = 1
 HASHES = "model-hashes.json"        # what the weights hash to; it lives next to the receipts
 
@@ -97,7 +99,8 @@ class Fingerprints:
             fp = fingerprint_dir(model_dir, self.cache, self.busy)
             self.done[str(model_dir)] = fp
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.cache))
+            with contextlib.suppress(OSError):       # kept only to save time: a full disk takes no receipt away
+                safe_write.write(self.path, json.dumps(self.cache))
             return fp
 
     def warm(self, dirs: list[Path]) -> None:
@@ -146,12 +149,13 @@ class Signer:
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)   # receipts hold questions and answers: this user only
         key_path = self.dir / "device.key"
+        with contextlib.suppress(FileNotFoundError):
+            if not key_path.read_bytes().strip():        # an older version made it on a full disk: it never signed anything
+                key_path.unlink()
         if not key_path.exists():
             key = Ed25519PrivateKey.generate()
-            fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            with os.fdopen(fd, "wb") as f:
-                f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                          serialization.NoEncryption()))
+            safe_write.write(key_path, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                         serialization.NoEncryption()), new=True)
         self.key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
         self.pub_hex = self.key.public_key().public_bytes(serialization.Encoding.Raw,
                                                           serialization.PublicFormat.Raw).hex()
@@ -163,19 +167,11 @@ class Signer:
         if self.vault and r.get("kind") == "chat":
             self._write_sealed(r)
         else:
-            self._write(self.dir / f"{r['id']}.json", json.dumps(r, indent=1, ensure_ascii=False).encode())
+            safe_write.write(self.dir / f"{r['id']}.json", json.dumps(r, indent=1, ensure_ascii=False).encode())
         return r
 
-    @staticmethod
-    def _write(path: Path, data: bytes) -> None:
-        tmp = path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp, path)
-
     def _write_sealed(self, r: dict) -> None:
-        self._write(self.dir / f"{r['id']}.sealed", self.vault().seal(r["id"], r))
+        safe_write.write(self.dir / f"{r['id']}.sealed", self.vault().seal(r["id"], r))
 
     def files(self) -> list[Path]:
         """Every receipt, and nothing else that lives in the folder."""

@@ -19,6 +19,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+import safe_write
+
 SERVICE, ACCOUNT = "nonos-local-chats", "vault"
 ID_RE = re.compile(r"^[a-f0-9]{16}$")
 
@@ -48,12 +50,11 @@ def load_key(home: Path, use_keychain: bool | None = None) -> tuple[bytes, str]:
         if _keychain_put(key):
             return key, "keychain"
     path = home / "chats.key"
-    if path.exists():
-        return bytes.fromhex(path.read_text().strip()), "file"
+    if path.exists() and (kept := path.read_text().strip()):       # empty: made on a full disk, and it never sealed anything
+        return bytes.fromhex(kept), "file"
+    path.unlink(missing_ok=True)
     key = secrets.token_bytes(32)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(key.hex())
+    safe_write.write(path, key.hex(), new=True)
     return key, "file"
 
 
@@ -105,11 +106,7 @@ class Vault:
         chat = {"id": cid, "title": (title or old.get("title") or _title(first))[:80],
                 "created": old.get("created", time.time()), "updated": time.time() if when is None else when,
                 "messages": [{k: m[k] for k in ("role", "content", "model") if k in m} for m in messages]}
-        tmp = path.with_suffix(".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(self._seal(cid, chat))
-        os.replace(tmp, path)
+        safe_write.write(path, self._seal(cid, chat))
         return {k: chat[k] for k in ("id", "title", "updated")}
 
     def get(self, cid: str) -> dict:

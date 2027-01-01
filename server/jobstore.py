@@ -8,6 +8,7 @@ import re
 import time
 from pathlib import Path
 
+import safe_write
 from config import HOME, log
 
 DIR = Path(os.environ.get("NONOS_LOCAL_JOBS", HOME / "agent-jobs"))
@@ -38,10 +39,7 @@ def save(job: dict) -> None:
                "notes": job.get("notes", []), "tainted": bool(job.get("tainted")), "snaps": job.get("snaps", []),
                "events": _coalesce(job["events"])}
         f = DIR / (job["id"] + ".json")
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(rec))
-        os.chmod(tmp, 0o600)       # a session holds the user's code: this user only
-        tmp.replace(f)
+        safe_write.write(f, json.dumps(rec))
     except Exception as e:  # persistence is best effort; never break a run over it
         log(f"jobstore save failed: {e}")
 

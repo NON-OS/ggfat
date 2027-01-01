@@ -3,9 +3,9 @@ ordinary folder, and a project the user put there is the user's."""
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
+import safe_write
 from config import HOME, SANDBOX, log
 
 FILE = HOME / "made-folders.json"
@@ -26,11 +26,8 @@ def _all() -> dict[str, int]:
 def record(folder: Path) -> None:
     """Keeps the folder with its number on the disk, so that another folder that later gets the same name does not count."""
     now = {path: number for path, number in _all().items() if Path(path).is_dir()}
-    part = FILE.with_suffix(".tmp")
     try:
-        part.write_text(json.dumps({**now, str(folder): folder.stat().st_ino}))
-        os.chmod(part, 0o600)
-        part.replace(FILE)
+        safe_write.write(FILE, json.dumps({**now, str(folder): folder.stat().st_ino}))
     except OSError as e:             # the task can run all the same: the folder then counts as the user's
         log(f"{FILE.name} cannot be written: {e.strerror}")
 

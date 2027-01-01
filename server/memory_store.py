@@ -10,6 +10,7 @@ import os
 import time
 from pathlib import Path
 
+import safe_write
 from config import HOME, log
 
 DIR = Path(os.environ.get("NONOS_LOCAL_MEMORY", HOME / "agent-memory"))
@@ -40,11 +41,7 @@ def remember(folder: Path, task: str, report: str, notes: list[str], verified: s
         os.chmod(DIR, 0o700)
         rec = {"when": time.strftime("%Y-%m-%d"), "task": task[:MAX_TASK_CHARS], "report": report[:MAX_REPORT_CHARS],
                "notes": [n[:MAX_NOTE_CHARS] for n in notes[-MAX_NOTES:]], "tests": verified}
-        f = _file(folder)
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"folder": str(folder), "sessions": [*recall(folder), rec][-KEEP_SESSIONS:]}))
-        os.chmod(tmp, 0o600)
-        tmp.replace(f)
+        safe_write.write(_file(folder), json.dumps({"folder": str(folder), "sessions": [*recall(folder), rec][-KEEP_SESSIONS:]}))
     except OSError as e:
         log(f"project memory not saved: {e}")
 
@@ -54,7 +51,7 @@ def forget(folder: Path, task: str) -> None:
     file, kept = _file(folder), [s for s in recall(folder) if s.get("task") != task[:MAX_TASK_CHARS]]
     try:
         if kept:
-            file.write_text(json.dumps({"folder": str(folder), "sessions": kept}))
+            safe_write.write(file, json.dumps({"folder": str(folder), "sessions": kept}))
         else:
             file.unlink(missing_ok=True)
     except OSError as e:

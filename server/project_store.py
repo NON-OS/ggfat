@@ -6,6 +6,7 @@ import os
 import re
 from pathlib import Path
 
+import safe_write
 from config import HOME, log
 
 DIR = Path(os.environ.get("NONOS_LOCAL_PROJECTS", HOME / "agent-projects"))
@@ -15,11 +16,7 @@ def save(project: dict) -> None:
     """Writes the project. OSError when the disk refuses it."""
     DIR.mkdir(parents=True, exist_ok=True)
     os.chmod(DIR, 0o700)
-    file = DIR / f"{project['id']}.json"
-    part = file.with_suffix(".tmp")
-    part.write_text(json.dumps(project))
-    os.chmod(part, 0o600)
-    part.replace(file)
+    safe_write.write(DIR / f"{project['id']}.json", json.dumps(project))
 
 
 def load(pid: str) -> dict | None:

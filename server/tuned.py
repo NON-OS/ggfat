@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import safe_write
 from config import HOME, log
 
 FILE = HOME / "tuned.json"
@@ -61,7 +62,7 @@ def switches(key: str) -> dict[str, str]:
 def keep(key: str, tok_s: float, was: float, **what) -> None:
     """Keeps `args` (drafting) or `env` (switches) for a model, and leaves the other one as it was."""
     now = _all()
-    FILE.write_text(json.dumps({**now, key: {**(now.get(key) or {}), **what, "tok_s": round(tok_s, 1), "was": round(was, 1)}}, indent=1))
+    safe_write.write(FILE, json.dumps({**now, key: {**(now.get(key) or {}), **what, "tok_s": round(tok_s, 1), "was": round(was, 1)}}, indent=1))
 
 
 def reset() -> None:
