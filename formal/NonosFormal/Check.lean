@@ -10,6 +10,7 @@ import NonosFormal.Approval
 import NonosFormal.Network
 import NonosFormal.GuessRun
 import NonosFormal.Split
+import NonosFormal.Reads
 
 open Lean Elab Command
 
@@ -81,6 +82,12 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Cache.all_reads_done
 #assert_core_axioms Nonos.Cache.split_is_exactly_once
 #assert_core_axioms Nonos.Cache.split_sum
+-- Reads
+#assert_core_axioms Nonos.Reads.piece_inside
+#assert_core_axioms Nonos.Reads.no_gap
+#assert_core_axioms Nonos.Reads.no_overlap
+#assert_core_axioms Nonos.Reads.inside_the_file
+#assert_core_axioms Nonos.Reads.blocks_cover
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root
@@ -96,3 +103,4 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #print axioms Nonos.Guess.guessing_keeps_the_answer
 #print axioms Nonos.Cache.picks_are_there
 #print axioms Nonos.Cache.split_is_exactly_once
+#print axioms Nonos.Reads.no_gap

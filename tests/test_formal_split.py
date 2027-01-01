@@ -15,24 +15,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import engine_code
+import moe_cache_code
 from lean_model import verdicts
 
-LAYERS, EXPERTS, SIZES, SLOTS = 5, 12, (5000, 300), 13        # as in formal/real/split_cache.h
+LAYERS, EXPERTS, SIZES, SLOTS = 5, 12, (20000, 300), 13        # as in formal/real/split_cache.h
 SPLIT_WAYS = [{}, {"LLAMA_MOE_QUEUE": "1"}, {"LLAMA_MOE_EARLY": "4"}, {"LLAMA_MOE_QUEUE": "1", "LLAMA_MOE_EARLY": "4"},
-              {"LLAMA_MOE_DIRECT_MAPS": "1"}, {"LLAMA_MOE_FOLLOW": "0"}]
-VERSION = "".join(f"#define GGML_{n}\n" for n in ('VERSION "test"', 'COMMIT "test"', "VERSION_MAJOR 1", "VERSION_MINOR 1", "VERSION_PATCH 1"))
-
-
-def cache_code(source: Path) -> str:
-    """The engine's file up to the end of struct impl, without the constructor: that one needs a loaded model."""
-    path = source / "src" / "llama-moe-cache.cpp"
-    text = path.read_text()
-    text = text[:text.index(impl := engine_code.function(path, "struct llama_moe_cache::impl {")) + len(impl)]
-    text, n = re.subn(r"^    impl\(const llama_model & model.*?^    }\n", "    impl() {}\n", text, flags=re.M | re.S)
-    if n != 1:
-        raise AssertionError("the constructor of the cache was not found")
-    helpers = "".join(engine_code.function(path, h) for h in ("int32_t llama_moe_cache::route_protect() {", "float llama_moe_cache::route_need() {"))
-    return '#define private public\n#include "llama-moe-cache.h"\n#undef private\n' + text + helpers
+              {"LLAMA_MOE_DIRECT_MAPS": "1"}, {"LLAMA_MOE_FOLLOW": "0"},
+              {"LLAMA_MOE_FAST_READ_KB": "16"}]                        # so that one expert takes more than one read
 
 
 class SplitWork(unittest.TestCase):
@@ -41,10 +30,8 @@ class SplitWork(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp(prefix="ggfat-split-"))
         cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         src = engine_code.patched_source(cls.tmp)
-        (cls.tmp / "moe_cache_impl.inc").write_text(cache_code(src))
-        (cls.tmp / "ggml-version.h").write_text(VERSION)
-        cls.program = engine_code.compile_program(src, "split_main.cpp", [
-            "ggml/src/ggml.c", "ggml/src/ggml-threading.cpp", "src/llama-mmap.cpp", "src/llama-impl.cpp"], cls.tmp, flags=["-fsanitize=address", "-g"])
+        moe_cache_code.write(src, cls.tmp)
+        cls.program = engine_code.compile_program(src, "split_main.cpp", moe_cache_code.FILES, cls.tmp, flags=["-fsanitize=address", "-g"])
         experts = bytearray()
         for il in range(LAYERS):
             for ip, size in enumerate(SIZES):

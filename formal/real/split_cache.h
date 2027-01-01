@@ -3,7 +3,7 @@
 #include "moe_cache_impl.inc"
 
 static constexpr int LAYERS = 5, EXPERTS = 12, USED = 3, TENSORS = 2, MAX_TOKENS = 4;
-static constexpr size_t SIZE[TENSORS] = { 5000, 300 };   // not whole pages, as in a model file
+static constexpr size_t SIZE[TENSORS] = { 20000, 300 };   // not whole pages, as in a model file
 
 static uint8_t byte_of(int il, int ip, int e, size_t i) { return (uint8_t) (i*7 + il*53 + ip*101 + e*29 + (i >> 8)*13); }
 

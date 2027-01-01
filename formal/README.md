@@ -30,7 +30,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split test_formal_reads -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -143,6 +143,18 @@ Pass B computes the rest when the reads are done, and the two are added.
 - `split_sum`: so the two passes add up to the result of one pass, for numbers
   where adding zero changes nothing.
 
+Reads (`NonosFormal/Reads.lean`). A range of the model file is read in pieces,
+several at a time, and each piece as whole blocks of the disk. For every size
+of range and piece:
+
+- `no_gap`: every byte of the range is in a piece. `no_overlap`: a piece ends
+  before the next one begins, so no byte is written by two reads.
+- `piece_inside` and `inside_the_file`: every piece has at least one byte and
+  ends inside the range, and inside the file if the range does.
+- `blocks_cover`: the blocks asked of the disk start and end at a block border,
+  hold the whole piece and are less than two blocks longer than it. So the
+  last request may reach past the end of the file, where the disk gives less.
+
 ## What is modeled and what is trusted
 
 The proofs are about the Lean functions. They say something about the
@@ -210,10 +222,17 @@ below. These are the gaps, stated plainly.
     the engine's own steps. Whether Metal, CUDA or Vulkan keep the order they
     promise is trusted, and so is the GPU code that does the computing. That
     two passes give the same bits as one on a real GPU is not tested here.
-11. The read-ahead for long prompts (`moe_prompt_reader`) is not covered.
-    The test also stops answers between the two passes and throws the cache
+11. The test of split work also stops answers between the two passes and throws the cache
     away, as the engine does then, and finds no read that still writes into
     it. The Lean model has no stops.
+12. The test of reads runs the engine's prompt reads
+    (`llama_moe_fast_upload`, `moe_prompt_reader::read`) word for word on Linux
+    and compares every request to the disk with the model. The theorems say
+    which bytes are asked for. That they arrive at the right place is tested, by
+    looking at every byte. The same loop for single experts (`fetch`) is tested
+    by its bytes in the test of split work, and its requests are not compared.
+    Not covered: reads on a Mac, which take another path, a disk that returns an
+    error, and the thread and the hand-over (`take`) of the read-ahead.
 
 ## Where the code goes beyond the brief
 
@@ -235,11 +254,14 @@ in three places. The theorems hold either way.
 - `NonosFormal/Cache.lean`, `CacheRoom.lean`, `CacheReads.lean`: the expert
   cache. `Split.lean`: the two passes. `CacheCase.lean` and `SplitCase.lean`
   run the models on test cases.
+- `NonosFormal/Reads.lean`: the pieces of a read. `ReadsCase.lean` runs it.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
 - `real/`: small programs that run the engine's real functions on the same
   cases.
 - `../tests/test_formal_diff.py`, `test_formal_guess.py`,
-  `test_formal_cache.py`, `test_formal_split.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp and the
-  patch, `lean_model.py` runs the model.
+  `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`: the
+  differential tests. `engine_code.py` takes the engine's code out of llama.cpp
+  and the patch, `moe_cache_code.py` its expert cache, `lean_model.py` runs the
+  model.

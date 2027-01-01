@@ -25,6 +25,7 @@
     G way - before guesses       passes over guessed tokens, see NonosFormal/GuessCase.lean
     C layers experts slots passes   slots the cache gave away, see NonosFormal/CacheCase.lean
     S slots passes               the two passes of split work, see NonosFormal/SplitCase.lean
+    D align piece part ranges    requests to the disk, see NonosFormal/ReadsCase.lean
 -/
 import NonosFormal.Path
 import NonosFormal.Approval
@@ -32,6 +33,7 @@ import NonosFormal.Network
 import NonosFormal.GuessCase
 import NonosFormal.CacheCase
 import NonosFormal.SplitCase
+import NonosFormal.ReadsCase
 
 open Nonos
 
@@ -147,6 +149,7 @@ def evalLine (line : String) : Option String :=
   | ["G", way, _, before, guesses] => GuessCase.eval way before guesses
   | ["C", layers, experts, slots, passes] => CacheCase.eval layers experts slots passes
   | ["S", slots, passes] => SplitCase.eval slots passes
+  | ["D", align, piece, part, ranges] => ReadsCase.eval align piece part ranges
   | _ => none
 
 def stripEol (s : String) : String :=
@@ -211,7 +214,8 @@ def selfCases : List (String × String × String) :=
     ("a slot is given away", "C 1 3 2 0/0,1/0:0,1:1;0/2,1/2:0", "0,1/0,1,-1;2,1/-1,1,0"),
     ("the slot of a picked expert is not", "C 1 3 2 0/0,1/0:0,1:1;0/2,1/2:1", "0,1/0,1,-1;refused"),
     ("cached in pass A, read in for pass B", "S 2 0/0/0:0;0/0,1/1:1", "-1/0;0,-1/-1,1"),
-    ("a pick in no pass", "S 2 0/0,1/0:0", "left out") ]
+    ("a pick in no pass", "S 2 0/0,1/0:0", "left out"),
+    ("two pieces in whole blocks", "D 8 10 0 3:15", "0:16,8:16") ]
 
 def main (args : List String) : IO UInt32 := do
   match args with
