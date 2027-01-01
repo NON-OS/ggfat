@@ -86,7 +86,7 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       - run: pip install cryptography
       - name: Differential test, Lean model against Python
-        run: python -m unittest tests.test_formal_diff -v
+        run: PYTHONPATH=tests python -m unittest test_formal_diff test_formal_saved -v
       - name: Fetch the engine's source, at the commit the patch is written for
         run: |
           commit=$(sed -n 's/^COMMIT=\([0-9a-f]*\).*/\1/p' engine/build.sh)
