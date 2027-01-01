@@ -76,18 +76,22 @@ SWITCHES = {f"early {n}": {"LLAMA_MOE_EARLY": str(n)} for n in (4, 8, 12)}
 SOON = {"LLAMA_METAL_CHUNK": "32", "LLAMA_MOE_QUEUE": "1"}
 BEST = {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}         # the fastest one of 31 December, see bench/2026-12-31
 RECORD = {"helper, lean 6.4, copies": BEST,
-          "helper while 30% sure of all, lean 6.4, copies": {**BEST, tuned.JOINT: "0.3"}}
+          "helper while 30% sure of all, lean 6.4, copies": {**BEST, tuned.JOINT: "0.3"},
+          "helper while 30% sure of all, lean 6.4, steady copies": {**BEST, tuned.JOINT: "0.3", tuned.COPY: "1"}}
 # the same for the 35B, which is whole in memory: there is nothing to lean toward, but the engine's other gains may serve it too.
 # These run on the NØNOS engine and not on the llama.cpp it uses now
 WHOLE = {"our engine": {"LLAMA_METAL_CHUNK": "32"},
          "our engine, helper": {"LLAMA_METAL_CHUNK": "32"},
-         "our engine, helper while 30% sure of all, copies": {"LLAMA_METAL_CHUNK": "32", tuned.JOINT: "0.3"}}
+         "our engine, helper while 30% sure of all": {"LLAMA_METAL_CHUNK": "32", tuned.JOINT: "0.3"},
+         "our engine, helper while 30% sure of all, steady copies": {"LLAMA_METAL_CHUNK": "32", tuned.JOINT: "0.3", tuned.COPY: "1"}}
 # how the GPU unpacks the 1 and 2-bit formats most of the 180B's experts are in. The sums are rounded in another order, so a word can differ
 IQ = {"0": "as it was", "1": "16 lanes a row, so that none idles", "2": "four weights at a time", "3": "both"}
 RECORD_REST = 120             # seconds before each setup: a chip that got hot stays slow for a while after it has cooled
 # text that repeats the prompt is taken over 12 tokens at a time: with the last one that makes 13 a pass, and the 130 experts they can
 # need in one layer fit in the expert cache of a computer with 24 GB. A copy starts after 8 tokens that match
 COPIES = ["--spec-ngram-simple-size-n", "8", "--spec-ngram-simple-size-m", "12"]
+# a model that is whole in memory has no such limit, so it copies as much at a time as llama.cpp does by itself
+LONG_COPIES = ["--spec-ngram-simple-size-n", "12", "--spec-ngram-simple-size-m", "48"]
 PROMPT_CHARS = 48_000
 # way, tokens per chunk, GB of expert cache while reading. A chunk reads every expert once however long it is, so a chunk
 # eight times as long reads the SSD an eighth as often. It needs room to work in, which the expert cache can lend: it hardly helps a prompt
@@ -177,8 +181,8 @@ def setups(key: str, helper: Path | None) -> dict[str, list[str]]:
     return ways
 
 
-def with_copies(command: list[str]) -> list[str]:
-    out = [*command, *COPIES]
+def with_copies(command: list[str], sizes: list[str] = COPIES) -> list[str]:
+    out = [*command, *sizes]
     kind = out.index("--spec-type") + 1
     if "ngram-simple" not in out[kind]:
         out[kind] += ",ngram-simple"
@@ -696,7 +700,8 @@ def main() -> None:
             if key not in STREAMED:
                 ours = engine.engine_binary({"engine": "nonos"})
                 ways = {way: command if way == NOW else [ours, *command[1:]] for way, command in ways.items()}
-            ways = {way: with_copies(command) if way.endswith("copies") else command for way, command in ways.items()}
+            sizes = COPIES if key in STREAMED else LONG_COPIES
+            ways = {way: with_copies(command, sizes) if way.endswith("copies") else command for way, command in ways.items()}
             unpack = {tuned.UNPACK: gpu(lambda line: print(f"  {line}", flush=True))}
             switches = {way: {**tuned.switches(key), **(tries[way] | unpack if way in tries else {})} for way in ways}
         if args.quick and len(short := [way for way in ways if way in QUICK]) > 1:
