@@ -81,6 +81,7 @@ RECORD = {"helper, lean 6.4, copies": BEST,
 # the same for the 35B, which is whole in memory: there is nothing to lean toward, but the engine's other gains may serve it too.
 # These run on the NØNOS engine and not on the llama.cpp it uses now
 WHOLE = {"our engine": {"LLAMA_METAL_CHUNK": "32"},
+         "our engine, guesses from 98,304 words": {"LLAMA_METAL_CHUNK": "32", tuned.WORDS: "98304"},
          "our engine, helper": {"LLAMA_METAL_CHUNK": "32"},
          "our engine, helper while 30% sure of all": {"LLAMA_METAL_CHUNK": "32", tuned.JOINT: "0.3"},
          "our engine, helper while 30% sure of all, steady copies": {"LLAMA_METAL_CHUNK": "32", tuned.JOINT: "0.3", tuned.COPY: "1"}}

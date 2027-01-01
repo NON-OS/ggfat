@@ -261,12 +261,13 @@ echo "every expert, one pass   $ms ms"
 
         def measure(key, command, extra, tokens, *, log, switches):
             self.assertEqual((key, tuned.LEAN in switches, tuned.COPY in switches), ("qwen4u", False, command[-4:] == speed.LONG_COPIES))
-            runs.append((command[0], "helper.gguf" in command, switches.get(tuned.JOINT), tuned.COPY in switches))
-            return self.rows(every=20.0 if len(runs) in (1, 6) else 30.0)
+            runs.append((command[0], "helper.gguf" in command, switches.get(tuned.JOINT), tuned.COPY in switches, switches.get(tuned.WORDS)))
+            return self.rows(every=20.0 if len(runs) in (1, 7) else 30.0)
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch.object(speed.engine, "engine_binary", return_value="ours"):
             self.measured(measure, asked=("--record", "qwen4u"))
-            self.assertEqual(runs, [("engine", False, None, False), ("ours", False, None, False), ("ours", True, None, False), ("ours", True, "0.3", False),
-                                    ("ours", True, "0.3", True), ("engine", False, None, False)])
+            now = ("engine", False, None, False, None)
+            self.assertEqual(runs, [now, ("ours", False, None, False, None), ("ours", False, None, False, "98304"), ("ours", True, None, False, None),
+                                    ("ours", True, "0.3", False, None), ("ours", True, "0.3", True, None), now])
             with mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
                 speed.use()
             self.assertFalse(tuned.FILE.exists())

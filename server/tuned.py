@@ -14,8 +14,9 @@ FILE = HOME / "tuned.json"
 UNPACK = "LLAMA_METAL_IQ"          # adds up in another order, so the last digits differ
 JOINT = "LLAMA_SPEC_JOINT"        # the helper stops guessing where the chance that all of its guess is right falls below this
 COPY = "LLAMA_SPEC_COPY"          # text of the prompt is copied on after a change, and a copy gets longer while it is right
+WORDS = "LLAMA_DRAFT_VOCAB"        # the model's own draft heads look for their guess among the first words of the vocabulary only
 SWITCHES = ("LLAMA_MOE_DIRECT_MAPS", "LLAMA_METAL_SPIN_US", "LLAMA_MOE_ALIGNED_READ", "LLAMA_MOE_FAST_READ_KB",
-            "LLAMA_MOE_ZERO_ONCE", "LLAMA_MOE_EARLY", "LLAMA_METAL_CHUNK", "LLAMA_MOE_QUEUE", UNPACK, JOINT, COPY)
+            "LLAMA_MOE_ZERO_ONCE", "LLAMA_MOE_EARLY", "LLAMA_METAL_CHUNK", "LLAMA_MOE_QUEUE", UNPACK, JOINT, COPY, WORDS)
 LEAN = "LLAMA_MOE_ROUTE_BIAS"      # leans toward experts already in memory. It changes some words, so only the user switches it on
 
 NEED = "LLAMA_MOE_ROUTE_NEED"      # the other way to lean: an expert is read only when the pass gives it this much weight in all
