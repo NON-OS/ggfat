@@ -123,7 +123,7 @@ class Tor:
             return False
 
     def fetch(self, url: str, timeout: float = 30, isolation: str = "nonos-misc",
-              via_tor: bool | None = None) -> bytes:
+              via_tor: bool | None = None, max_bytes: int = 4_000_000) -> bytes:
         """GET through Tor when enabled; refuse to go direct if Tor is down.
         Redirects are followed by hand so every hop is checked against
         url_host_refusal. Through Tor the hostname is never resolved here
@@ -138,7 +138,7 @@ class Tor:
             if why:
                 raise FetchRefused(why)
             cmd = ["curl", "-q", "-sS", "--max-time", str(int(timeout)), "-A", "Mozilla/5.0",
-                   "--max-filesize", "4000000", "--proto", "=http,https"]
+                   "--max-filesize", str(max_bytes), "--proto", "=http,https"]
             if via_tor:
                 cmd += ["--noproxy", "", "--proxy", tor_proxy_for(isolation)]   # NO_PROXY would go direct
             else:

@@ -34,9 +34,9 @@ class ScriptedAgent(ProjectFolder):
     TEST = ("import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n    def test_add(self):\n"
             "        self.assertEqual(add(2, 2), 4)\n")
 
-    def drive(self, replies, *, auto=True, task="fix add"):
+    def drive(self, replies, *, auto=True, task="fix add", net="off"):
         """Runs one job. A reply is text or (tool, arguments). Returns the job and the messages of every request."""
-        job = nl.AGENT.new_job(task, "driver", auto, self.dir)
+        job = nl.AGENT.new_job(task, "driver", auto, self.dir, net)
         self.addCleanup(nl.AGENT.jobs.pop, job["id"], None)
         self.addCleanup(lambda: (jobstore.DIR / (job["id"] + ".json")).unlink(missing_ok=True))
         seen, it = [], iter(replies)

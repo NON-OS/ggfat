@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+from collections.abc import Callable
 from pathlib import Path
 
 ROUNDS = 3                      # how often a failing check sends the model back to work
@@ -17,18 +18,46 @@ MAX_FOLDERS = 200               # a folder with more than this in it is not sear
 RAN_NONE = re.compile(r"^(?:Ran 0 tests|.*no tests ran)", re.M | re.I)
 TESTS_RAN = re.compile(r"^(?:Ran [1-9]\d* tests?\b|.*\b\d+ passed\b|test result: ok)", re.M)
 BROKEN = re.compile(r"^(?:FAIL|ERROR): (\w+)|^(?:FAILED|ERROR) \S*?::(\S+)|^test (\S+) \.\.\. FAILED|^\s*--- FAIL: (\S+)", re.M)
+NO_PACKAGES = re.compile(r"offline mode|--offline|failed to (?:download|fetch|get )|could not resolve|[Nn]o matching package|dial tcp|lookup .*: |"
+                         r"canceled due to missing packages|[Nn]o default toolchain|unable to access|not the tsc command", re.I)
 TESTS_BROKE = re.compile(r"\b(?:FAILED|FAIL|ERROR|Traceback|[1-9]\d* (?:failed|errors?))\b")
+
+
+def build_command(base: Path) -> str | None:
+    """What compiles this project without running it, or None. Found like the test command."""
+    return _found(base, _build_in)
 
 
 def check_command(base: Path) -> str | None:
     """The project's own test command, or None when it has no tests this can recognise. When the project is not in `base`
     itself but in the only folder of it that has tests, the command goes there first. OSError when a file cannot be read."""
-    if command := _command_in(base):
+    return _found(base, _command_in)
+
+
+def _found(base: Path, command_in: Callable[[Path], str | None]) -> str | None:
+    if command := command_in(base):
         return command
     folders = [f for f in base.iterdir() if f.is_dir() and not f.is_symlink() and not f.name.startswith(".")
                and f.name not in ("node_modules", "venv", "env", "target", "build", "dist")] if base.is_dir() else []
-    found = [(f, command) for f in sorted(folders) if (command := _command_in(f))] if len(folders) <= MAX_FOLDERS else []
+    found = [(f, command) for f in sorted(folders) if (command := command_in(f))] if len(folders) <= MAX_FOLDERS else []
     return f"cd {shlex.quote('./' + found[0][0].name)} && {{ {found[0][1]}; }}" if len(found) == 1 else None
+
+
+def _build_in(base: Path) -> str | None:
+    if (base / "Cargo.toml").is_file():
+        return "cargo check --quiet --all-targets"
+    if (base / "go.mod").is_file():
+        return "go build ./... && go vet ./..."
+    if (base / "tsconfig.json").is_file():
+        return "npx --no-install tsc --noEmit"
+    if (base / "Makefile").is_file():
+        return "make"
+    return None
+
+
+def cannot_build(output: str) -> bool:
+    """Whether the build stopped for a reason that is not in the code: no compiler, or a package it cannot download."""
+    return output.startswith((TIMED_OUT, *(f"exit {code}" for code in NOT_RUNNABLE))) or bool(NO_PACKAGES.search(output))
 
 
 def _command_in(base: Path) -> str | None:
@@ -60,6 +89,12 @@ def _command_in(base: Path) -> str | None:
     return None
 
 
+def no_tests_in(result: str) -> bool:
+    """Whether go or cargo built the project and found no test in it. They call that a success."""
+    cargo = re.findall(r"^test result: ok\. (\d+) passed", result, re.M)
+    return not any(map(int, cargo)) if cargo else "[no test files]" in result and not re.search(r"^ok\s", result, re.M)
+
+
 def outcome(result: str) -> str:
     """pass, fail, or none when nothing was actually tested."""
     m = re.match(r"exit (-?\d+)", result)
@@ -68,7 +103,7 @@ def outcome(result: str) -> str:
     if m[1] in NOT_RUNNABLE or (m[1] == NO_TESTS_FOUND and re.search(r"no tests ran|NO TESTS RAN|Ran 0 tests", result)):
         return "none"
     if m[1] == "0":
-        return "none" if re.search(r"Ran 0 tests", result) else "pass"
+        return "none" if re.search(r"Ran 0 tests", result) or no_tests_in(result) else "pass"
     return "fail"
 
 

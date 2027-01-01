@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import throwaway  # noqa: F401  first: it points the server at throwaway folders
+import naming
 import nonos_local as nl
 
 SANDBOX = os.environ["NONOS_LOCAL_SANDBOX"]
@@ -138,9 +139,9 @@ if __name__ == "__main__":
 
 class FreshFolderTest(unittest.TestCase):
     def test_folder_named_after_what_it_builds(self):
-        self.assertEqual(nl.project_name("Build a CLI that converts CSV to JSON, with tests"), "cli-csv-json")
-        self.assertEqual(nl.project_name("write a markdown link checker"), "markdown-link-checker")
-        self.assertEqual(nl.project_name("!!!"), "project")
+        self.assertEqual(naming.folder("Build a CLI that converts CSV to JSON, with tests"), "cli-csv-json")
+        self.assertEqual(naming.folder("write a markdown link checker"), "markdown-link-checker")
+        self.assertEqual(naming.folder("!!!"), "project")
 
     def test_each_task_gets_its_own_new_folder(self):
         a = nl.fresh_folder("Write a CLI that converts CSV to JSON!")

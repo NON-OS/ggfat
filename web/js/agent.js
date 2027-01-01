@@ -15,6 +15,7 @@ export const ACT = {
   write_file: (a) => ["CREATE", `${short(a.path)}  ${(a.content || "").split("\n").length} lines`],
   run: (a) => ["RUN", a.command],
   web_fetch: (a) => ["FETCH", a.url],
+  get_repo: (a) => ["GET REPO", a.url],
   find_symbol: (a) => ["FIND", a.name],
   outline: (a) => ["OUTLINE", short(a.path)],
   list_dir: (a) => ["LIST", short(a.path)],
@@ -36,7 +37,7 @@ export function argsText(name, a) {
   if (name === "write_file") return `${a.path}\n--- the whole file, ${(a.content || "").length} characters\n${a.content || ""}`;
   if (name === "edit_file") return `${a.path}\n--- old\n${a.old || ""}\n+++ new\n${a.new || ""}`;
   if (name === "read_file") return a.path;
-  if (name === "web_fetch") return a.url;
+  if (name === "web_fetch" || name === "get_repo") return a.url;
   return JSON.stringify(a, null, 2);
 }
 export function summarize(name, text) {
@@ -287,7 +288,7 @@ function watch(id, t0, folder, live = true, follow = true) {
       }
       case "taint":
         $("#taint").hidden = false;
-        $("#taintWhy").textContent = (x.reason ? `Step ${x.step} read something that looks like an instruction: "${x.reason}".` : "The agent read content from outside your folder.") + " Commands and edits need your click again for the rest of this task.";
+        $("#taintWhy").textContent = (x.reason ? `Step ${x.step}: ${x.reason}.` : "The agent read content from outside your folder.") + " Commands and edits need your click again for the rest of this task.";
         break;
       case "approve": {
         action = "waiting for you";
@@ -390,6 +391,9 @@ function watch(id, t0, folder, live = true, follow = true) {
         break;
       case "noundo":
         addCard("changes", `<div class="lbl">No undo for step ${x.step}</div>${esc(x.why)}`);
+        break;
+      case "leftovers":
+        addCard("changes", `<div class="lbl">Left over in the new code</div><pre>${esc(x.text)}</pre>`);
         break;
       case "stalled":
         addCard("changes", `<div class="lbl">Going in circles</div>it repeated itself without changing a file, so GGFAT stepped in`);

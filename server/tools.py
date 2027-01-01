@@ -19,8 +19,9 @@ from context import TRIM_MARK
 import codemap
 import edits
 import project_files
+import repo_fetch
 from search import SKIP_DIRS, search
-from sandbox import SHELL, _LOCAL, inside_sandbox, jailed, path_allowed, root
+from sandbox import SHELL, _LOCAL, inside_sandbox, jailed, path_allowed, root, write_refusal
 from tor import TOR, tor_proxy_for
 import x_posts
 
@@ -209,7 +210,7 @@ def run_tool(name: str, args: dict) -> str:
         code, shown, errors = run_group(jailed([SHELL, "-c", cmd], net), base, env, min(max(1, int(args.get("timeout", 300))), LONGEST_RUN))
         out = (shown + ("\n" + errors if errors else ""))[-20000:]
         return f"exit {code}\n{out}"
-    if name == "web_fetch":
+    if name in ("web_fetch", "get_repo"):
         if _job_local("net", "off") != "tor":
             raise FetchRefused("fetch refused: the internet is off for this task. Work from the files in the folder, "
                                "or ask the user to pick tor under INTERNET.")
@@ -217,6 +218,10 @@ def run_tool(name: str, args: dict) -> str:
         why = check_fetch_url(url, _job_local("seen", ""))
         if why:
             raise FetchRefused(f"fetch refused: {why}")
+        if name == "get_repo":
+            return repo_fetch.get(url, real, lambda address: TOR.fetch(
+                address, timeout=repo_fetch.SECONDS, isolation="nonos-" + _job_local("jid", "fetch"), via_tor=True,
+                max_bytes=repo_fetch.MAX_DOWNLOAD), write_refusal)
         raw = TOR.fetch(x_posts.address(url), isolation="nonos-" + _job_local("jid", "fetch"), via_tor=True)
         return x_posts.text_of(url, raw, strip_html)[:15000]
     raise ValueError(f"unknown tool {name}")

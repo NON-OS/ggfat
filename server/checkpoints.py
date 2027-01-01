@@ -69,5 +69,10 @@ class Checkpoints:
             self.snap("before undo")
         self.git("reset", "-q", "--hard", commit)
 
+    def lines(self, a: str) -> str:
+        """Every changed line since `a`, as a unified diff of the files as they are now."""
+        self.snap("before the review")
+        return self.git("diff", "--no-color", "--no-ext-diff", "--unified=4", a, "HEAD")
+
     def diff(self, a: str, b: str = "HEAD") -> str:
         return self.git("diff", "--stat", a, b)

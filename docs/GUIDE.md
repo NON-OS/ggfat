@@ -187,6 +187,12 @@ OPENAI_API_BASE=http://127.0.0.1:8801/v1 OPENAI_API_KEY=local \
   aider --model openai/qwen4 --no-auto-commits --analytics-disable
 ```
 
+**A repository on the web.** Give its link in the task and set the internet to Tor. The agent downloads all of it in one step with `get_repo` (GitHub and GitLab, public ones) and reads it on your computer. After that its edits and commands wait for your click, because text from the web can carry instructions.
+
+**Your own rules for code.** The agent follows the built-in skill `coding-rules`. To use yours, write them to `~/local-ai/skills/coding-rules/SKILL.md`, with the same first lines as [the built-in one](../server/skills/coding-rules/SKILL.md).
+
+**Old tasks.** "Clean up" above the list deletes every task that ended more than a day ago, and the folders GGFAT made for them if you tick that. Folders that were yours stay.
+
 ## 10. Troubleshooting
 
 | Symptom | Cause and fix |

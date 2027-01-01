@@ -7,13 +7,14 @@ import ipaddress
 import re
 import urllib.parse
 
-NEEDS_APPROVAL = {"run", "write_file", "edit_file", "web_fetch"}
+NEEDS_APPROVAL = {"run", "write_file", "edit_file", "web_fetch", "get_repo"}
+FROM_THE_WEB = frozenset({"web_fetch", "get_repo"})
 MUTATING = {"run", "write_file", "edit_file"}
 
 
 def is_tainting(tool: str) -> bool:
     """Tools whose output always counts as untrusted outside content."""
-    return tool == "web_fetch"
+    return tool in FROM_THE_WEB
 
 
 def needs_approval(tool: str, auto: bool, tainted: bool) -> bool:

@@ -15,7 +15,7 @@ import memory_store
 from checkpoints import Checkpoints
 from config import log, receipt
 from context import CHARS_PER_TOKEN
-from prompts import EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_NEXT, TESTS_RAN, TESTS_SAME, TESTS_STUCK, TESTS_STUCK_AGAIN
+from prompts import BUILD_FAILS, BUILD_WORKS, EMPTY_FOLDER, MEMORY, PROJECT_MAP, PYTHON_HERE, PYTHON_NO_PYTEST, TESTS_ARE, TESTS_FAIL, TESTS_NEXT, TESTS_RAN, TESTS_SAME, TESTS_STUCK, TESTS_STUCK_AGAIN
 from safety import fence, injection_reason, needs_approval, redact
 from tools import run_env, run_tool
 
@@ -26,6 +26,8 @@ MAX_TRACE_CHARS = 4000
 QUICK_SECONDS = 15            # tests that take longer run when the model asks for them and at the end, not after each edit
 SHOWN_CHARS = 2000            # of a failing run after an edit: the end, where the errors are
 CODE = frozenset({".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".go", ".c", ".h", ".cc", ".cpp", ".hpp", ".lean"})
+COMPILED = frozenset({".rs", ".go", ".ts", ".tsx", ".c", ".h", ".cc", ".cpp", ".hpp"})
+BUILD_SECONDS = 120            # the first build also compiles what the project depends on
 ASKS_TESTS = re.compile(r"\b(?:unit)?tests?\b", re.I)
 WORTH_TESTING = 20             # lines a file has when it is more than a start
 STUCK_TRIES = 3                # changes in a row that did not bring the number of failing tests down
@@ -111,10 +113,10 @@ def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
     except OSError as e:
         log(f"the new file cannot be checked: {e.strerror}")
         return ""
-    if not command:
-        return tests_next(job, path)
-    if job.get("slow_tests") or needs_approval("run", job["auto"], job["tainted"]):
+    if needs_approval("run", job["auto"], job["tainted"]):
         return ""
+    if not command or job.get("slow_tests"):
+        return _compiles(job, step, path, emit) + ("" if command else tests_next(job, path))
     emit(job, "verifying", command=command)
     started = time.monotonic()
     try:
@@ -127,7 +129,7 @@ def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
     output = _screened(job, output, emit, what="test output", tool="run", step=step)
     _record(job, step, command, output)
     if verdict == "none":
-        return ""
+        return "\n" + BUILD_WORKS.format(cmd=command) + tests_next(job, path, none_found=True) if gate.no_tests_in(output) else ""
     before, job["last_run"] = job.get("last_run"), TIMES.sub("", output)
     stuck = _stuck(job, verdict, output, emit)
     if verdict == "pass":
@@ -140,10 +142,32 @@ def after_edit(job: dict, step: int, path: Path, emit: Emit) -> str:
     return "\n" + TESTS_FAIL.format(cmd=command) + "\n" + shown + stuck
 
 
-def tests_next(job: dict, path: Path) -> str:
+def _compiles(job: dict, step: int, path: Path, emit: Emit) -> str:
+    """Compiles the project when its tests cannot say whether the code is right: there are none yet, or they are slow."""
+    command = None if job.get("no_build") or path.suffix not in COMPILED else gate.build_command(Path(job["root"]))
+    if not command:
+        return ""
+    emit(job, "verifying", command=command)
+    try:
+        output = run_tool("run", {"command": command, "timeout": BUILD_SECONDS})
+    except Exception as e:                       # as in baseline: a tool can fail in many ways
+        log(f"the project could not be compiled after an edit: {e}")
+        return ""
+    output = _screened(job, output, emit, what="build output", tool="run", step=step)
+    _record(job, step, command, output)
+    if gate.cannot_build(output):
+        job["no_build"] = True
+        return ""
+    if gate.outcome(output) != "fail":
+        return "\n" + BUILD_WORKS.format(cmd=command)
+    shown = output.strip()
+    return "\n" + BUILD_FAILS.format(cmd=command) + "\n" + (shown if len(shown) <= SHOWN_CHARS else shown[:SHOWN_CHARS].rsplit("\n", 1)[0] + "\n[more errors are left out: fix these first]")
+
+
+def tests_next(job: dict, path: Path, none_found: bool = False) -> str:
     """Asks for the tests the task wants, as long as there are none. Without them nothing tells the model what is really wrong:
     on 31 December it polished one file for 15 minutes, and its first test run came at minute 27."""
-    if path.suffix not in CODE or not ASKS_TESTS.search(job["task"]) or _test_command(job):
+    if path.suffix not in CODE or not ASKS_TESTS.search(job["task"]) or (not none_found and _test_command(job)):
         return ""
     try:
         if sum(1 for line in path.read_text(errors="replace").splitlines() if line.strip()) < WORTH_TESTING:
@@ -194,6 +218,11 @@ def _record(job: dict, step: int, command: str, output: str) -> None:
 def run_tests(job: dict, step: int, checkpoints: Checkpoints, emit: Emit) -> tuple[str, str, str]:
     """(pass, fail, none or skipped; the command; its output). Skipped when the user approves every command."""
     command = _test_command(job)
+    if not command and not job.get("no_build"):
+        try:
+            command = gate.build_command(Path(job["root"]))      # without tests it has to compile at least
+        except OSError as e:
+            log(f"the project's build command cannot be read: {e.strerror}")
     if not command:
         return "none", "", ""
     if needs_approval("run", job["auto"], job["tainted"]):
@@ -206,4 +235,13 @@ def run_tests(job: dict, step: int, checkpoints: Checkpoints, emit: Emit) -> tup
         output = f"ERROR: {e}"
     output = _screened(job, output, emit, what="test output", tool="run", step=step)
     _record(job, step, command, output)
+    if command == _build_or_none(job) and (gate.cannot_build(output) or gate.outcome(output) == "pass"):
+        return "none", command, output           # that it compiles is no proof that it works
     return gate.outcome(output), command, output
+
+
+def _build_or_none(job: dict) -> str | None:
+    try:
+        return gate.build_command(Path(job["root"]))
+    except OSError:
+        return None

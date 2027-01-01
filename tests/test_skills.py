@@ -15,7 +15,7 @@ import prompts
 import skills
 
 BUILTIN = {"code-audit", "code-review", "third-party-code", "patch-diff", "binary-triage", "debug", "evidence",
-           "tests", "performance"}
+           "tests", "performance", "coding-rules"}
 
 
 def write(root: Path, name: str, text: str) -> None:

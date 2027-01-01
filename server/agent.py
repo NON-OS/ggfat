@@ -13,22 +13,25 @@ from pathlib import Path
 
 import agent_checks
 import gate
+import leftovers
 import memory_store
+import naming
 import parking
 import power
 import project_memory
+import repo_fetch
 import skills
 from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND,
+from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
-                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, SAY_WHAT_YOU_FOUND,
+                     OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
                      USER_SAID, calls_in_text)
 import jobstore
-from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
+from safety import FROM_THE_WEB, MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, inside_sandbox, jail_description, project_folder
 from signing import SIGNER, model_record, sign_receipt
 from tools import run_tool
@@ -187,7 +190,7 @@ class Agent:
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
             del self.jobs[jid]   # out of memory after an hour; get() reads it back from disk if you open it again
         job = self.new_job(task, model, auto, work, net)
-        job["fresh"], job["milestone"] = fresh, milestone
+        job["fresh"], job["milestone"], job["title"] = fresh, milestone, naming.title(task)
         job["brain"] = brain if brain and brain in MODELS and brain != model else ""
         if prev:
             job["prior"] = self.summary(prev)
@@ -304,6 +307,27 @@ class Agent:
         notes = "\n".join(f"- {n}" for n in job["notes"]) if job["notes"] else "(none yet)"
         return PIN.format(plan=plan, notes=notes)
 
+    def _one_by_one(self, job: dict, name: str, args: dict) -> str:
+        """Refuses one more file of a repository on the web when it should take the whole repository."""
+        url = str(args.get("url", ""))
+        if name != "web_fetch" or not repo_fetch.is_single_file(url) or not (where := repo_fetch.locate(url)):
+            return ""
+        fetched, key = job.setdefault("single_files", {}), "/".join(where[:3]).lower()
+        fetched[key] = fetched.get(key, 0) + 1
+        return ONE_BY_ONE.format(n=repo_fetch.SINGLE_FILES, owner=where[1], name=where[2]) if fetched[key] > repo_fetch.SINGLE_FILES else ""
+
+    def _leftovers(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
+        """What GGFAT itself found in the lines this job added, for the review."""
+        try:
+            rows = leftovers.note(cps.lines(start_commit), Path(job["root"]))
+        except RuntimeError as e:
+            log(f"the changes cannot be read for the review: {e}")
+            return ""
+        if not rows:
+            return ""
+        self.emit(job, "leftovers", text=rows)
+        return LEFTOVERS + fence("review", "", redact(rows)[0])
+
     def _next_step(self, job: dict) -> str:
         """The first step of the plan that is not ticked, in words for the model."""
         step = next((text for text in job["plan"] if not DONE_STEP.match(text)), "")
@@ -341,7 +365,7 @@ class Agent:
         """Has `model` read a project ahead of any task. How many files it then knows."""
         root = project_folder(folder).resolve()
         system = AGENT_SYSTEM.format(sandbox=root, skills=skills.catalog())
-        tools = [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
+        tools = [t for t in TOOLS if t["function"]["name"] not in FROM_THE_WEB]
         return project_memory.learn(root, project_memory.Reader(model, BACKEND, BACKEND_PORT, system, tools), model_ctx(MODELS[model]), tell)
 
     def _run(self, job: dict, max_steps: int) -> None:
@@ -358,7 +382,7 @@ class Agent:
             job["gates"], job["verified"] = 0, "not run"
             nudges = 0
             # with the internet off the web tool is not even offered; run_tool refuses it as well
-            tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
+            tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] not in FROM_THE_WEB]
             offered = {t["function"]["name"] for t in tools}
             keep = 2 + self._known_project(job, msgs, tools)
             failed: dict[str, int] = {}
@@ -441,7 +465,7 @@ class Agent:
                     try:
                         # the hard moments (stuck, reviewing, tests failing again) get reasoning; plain steps stay fast
                         hard = bool(job["phase"]) and THINK.get(job["phase"], THINK_ELSE)
-                        for kind, piece in BACKEND.stream(active, msgs if active == job["model"] else [msgs[0], *msgs[keep - 1:]], max_tokens=8192 if hard else 4096, temperature=0.2,
+                        for kind, piece in BACKEND.stream(active, msgs if active == job["model"] else [msgs[0], *msgs[keep - 1:]], max_tokens=8192 if hard else max(4096, min(8192, ctx // 8)), temperature=0.2,
                                                           stop_flag=job["stop"], tools=tools, think=hard,
                                                           purpose="agent"):
                             if kind == "tool_calls":
@@ -485,7 +509,7 @@ class Agent:
                         job["reviewed"] = True          # one review pass before handing over, on the brain if set
                         job["phase"] = "review"
                         self.emit(job, "review")
-                        msgs.append({"role": "user", "content": REVIEW})
+                        msgs.append({"role": "user", "content": REVIEW + self._leftovers(job, cps, job.get("code_from") or start_commit)})
                         continue
                     if self._read_inbox(job, msgs):     # the user wrote while it was finishing: answer that first
                         continue
@@ -590,9 +614,11 @@ class Agent:
                 else:
                     try:
                         bare = name in SEARCHING and agent_checks.is_empty(job["root"])
-                        result = EMPTY_FOLDER if bare else run_tool(name, args)
+                        result = EMPTY_FOLDER if bare else self._one_by_one(job, name, args) or run_tool(name, args)
                     except Exception as e:
                         result = f"ERROR: {e}"
+                if name == "get_repo" and not result.startswith("ERROR"):
+                    job["code_from"] = cps.snap(f"step {step}: got a repository")      # its lines are not this job's own
                 if result.startswith("ERROR") or (name == "web_fetch" and result[:4].strip().isdigit()):
                     failed[key] = failed.get(key, 0) + 1
                 elif name in MUTATING:
@@ -649,12 +675,12 @@ class Agent:
                 result, hidden = redact(result)
                 if hidden:
                     self.emit(job, "redacted", name=name, count=hidden)
-                if name != "web_fetch":
+                if name not in FROM_THE_WEB:
                     job["seen"] = (job["seen"] + "\n" + result)[-2_000_000:]
                     _LOCAL.seen = job["seen"]
                 if not job["tainted"]:
                     marker = injection_reason(result)
-                    reason = (f"read a web page ({str(args.get('url', ''))[:200]})" if is_tainting(name)
+                    reason = (f"{'got a repository' if name == 'get_repo' else 'read a web page'} ({str(args.get('url', ''))[:200]})" if is_tainting(name)
                               else f"{name} output contains an instruction-like phrase: {marker!r}" if marker else "")
                     if reason:
                         job["tainted"], job["taint_reason"] = True, reason
@@ -664,7 +690,7 @@ class Agent:
                                      "output_sha256": receipt.sha256_text(result) if receipt else ""})
                 self.emit(job, "result", name=name, text=result[:4000])
                 label = {"read_file": "path", "write_file": "path", "edit_file": "path", "tree": "path", "list_dir": "path",
-                         "search": "pattern", "run": "command", "web_fetch": "url"}.get(name, "")
+                         "search": "pattern", "run": "command", "web_fetch": "url", "get_repo": "url"}.get(name, "")
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
                 msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, cut_result(name, result, result_cap(ctx)))})
                 if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):

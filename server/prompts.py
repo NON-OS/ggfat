@@ -45,6 +45,9 @@ First decide what kind of task this is:
   2. Layout. Python: a package folder named after the project with __init__.py and __main__.py for a CLI,
      tests/ with test_*.py, pyproject.toml, README.md. Node: package.json,
      src/, test/. Rust: Cargo.toml, src/, tests/. Other languages: their standard layout.
+     Name files and folders after what is in them, in the style of the language, never utils2, new or final.
+     When a project has several parts, give each part a folder of its own, with its tests in the same order under tests/.
+     Build output, downloads and test data that is made again each time go into .gitignore.
   3. Code: standard library first, no dependency you cannot install offline. Type hints and short docstrings in
      Python. Small functions with one job each. A CLI uses argparse (or the language's standard parser), has
      --help, prints errors to stderr with a non-zero exit code, and never shows a traceback for bad input.
@@ -54,8 +57,14 @@ First decide what kind of task this is:
   6. README: one line on what it does, how to install and run it, an example with real output, how to test.
 - Work on an existing project: follow the steps below.
 
-Work like a senior engineer: clear names, small functions, real error handling, no placeholders or TODOs left
-behind, no invented APIs. Match the style already in the project.
+Rules for all code, short. The skill coding-rules has them in full: load it before you write more than a few lines.
+- Read the file, its callers and its tests before you change it. Use what is there before you write something new.
+- The smallest change that solves the whole problem. Fix the cause: no retry, sleep or longer timeout as a cure.
+- Real code only: no stubs, fake data, TODOs, dead code, debug prints or invented APIs. No option nobody asked for.
+- One concern per file, short functions, early returns. Plain names with their units: free_pages, deadline_ms.
+- A number with a meaning is a named constant. Every error is handled or passed up, and says what failed with which value.
+- A comment says why, never what. A bug fix comes with a test that fails without it.
+- Match the style of the file you are in. Say "not run" for what you did not run.
 
 How you work:
 1. Understand: start from the map of the project you are given. Use find_symbol and outline to get to the right
@@ -107,7 +116,10 @@ TOOLS = [
     _tool("write_file", "Create a new file with the given content.", {"path": _S, "content": _S}, ["path", "content"]),
     _tool("run", "Run a shell command in the work folder: build, test, run. Returns exit code and output.",
           {"command": _S, "timeout": _I}, ["command"]),
-    _tool("web_fetch", "Fetch a web page as text, through Tor. For documentation.", {"url": _S}, ["url"]),
+    _tool("web_fetch", "Fetch a web page as text, through Tor. For documentation. Not for the code of a repository: that is get_repo.",
+          {"url": _S}, ["url"]),
+    _tool("get_repo", "Download a whole public repository from GitHub or GitLab into the work folder in one step, through Tor. "
+          "Always the first step when the task is about a repository on the web.", {"url": _S}, ["url"]),
     _tool("skill", "Load the full method of an installed skill by name (see the list in your instructions).",
           {"name": _S}, ["name"]),
     _tool("plan", "Write or update your checklist for this task. Send the whole list every time, each step one "
@@ -159,6 +171,7 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. The file
           "Fix everything you find, run the tests and the program again, then reply DONE: with what you built, how you "
           "verified it, and what you fixed in this review.")
 
+LEFTOVERS = ("\n\nGGFAT read the lines you added and found these. Fix each one, or say in your report why it has to stay:\n")
 PLAN_HELD = ("Your plan is saved and stays in view. You sent it {n} times without changing a file, so the plan tool is off "
              "until you do. Do the first open step now: write the file with write_file or edit_file, one file at a time, "
              "or run what has to be run.")
@@ -169,6 +182,11 @@ STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests}
            "reply DONE: with the report now.")
 SAME_CALL = ("NOTE: you already made this exact call since your last edit and got this same output. Nothing changed. Do not run "
              "it again: make the next change, or if the task is done, reply DONE: with the report.{next}\n")
+BUILD_WORKS = "GGFAT compiled the project after this change (`{cmd}`): no errors. Do not compile it again before your next change."
+BUILD_FAILS = ("GGFAT compiled the project after this change (`{cmd}`) and it does not compile. Fix the first error first; the others often "
+               "come from it:")
+ONE_BY_ONE = ("ERROR: not fetched. You already got {n} files of {owner}/{name} one by one. Call get_repo with its link: that downloads the "
+              "whole repository into the work folder in one step. Then read its files there.")
 TESTS_NEXT = ("The task asks for tests and there are none yet. Write the tests for {file} now, before you change it again. GGFAT then "
               "runs them after every edit, and you see what is really wrong with it.")
 NEXT_STEP = (" The first step of your plan that is not ticked: {step}. If it is done, send the plan with it ticked. If not, do it "

@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import tools
 from prompts import TOOLS
+from safety import FROM_THE_WEB
 from sandbox import _LOCAL
 
 
@@ -36,9 +37,18 @@ class NetOff(unittest.TestCase):
         self.assertTrue(fetch.call_args.kwargs.get("via_tor"))
 
     def test_tool_list_without_web_when_off(self):
-        names = [t["function"]["name"] for t in TOOLS if t["function"]["name"] != "web_fetch"]
-        self.assertNotIn("web_fetch", names)
-        self.assertIn("web_fetch", [t["function"]["name"] for t in TOOLS])
+        names = [t["function"]["name"] for t in TOOLS if t["function"]["name"] not in FROM_THE_WEB]
+        for tool in ("web_fetch", "get_repo"):
+            self.assertNotIn(tool, names)
+            self.assertIn(tool, [t["function"]["name"] for t in TOOLS])
+
+    def test_get_repo_goes_through_tor_or_not_at_all(self):
+        with mock.patch.object(tools.TOR, "fetch", return_value=b"404: Not Found") as fetch:
+            for net in ("off", "tor"):
+                _LOCAL.net = net
+                with self.assertRaises(ValueError):
+                    tools.run_tool("get_repo", {"url": "https://github.com/someone/something"})
+        self.assertEqual([c.kwargs.get("via_tor") for c in fetch.call_args_list], [True])
 
 
 if __name__ == "__main__":

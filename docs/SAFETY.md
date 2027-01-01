@@ -44,7 +44,7 @@ With the network off, builds still work from what is already on disk. `cargo` is
 
 **2. Command filter.** Refused before anything runs: `sudo`, `su`, `doas`, `bputil`, `csrutil`, `nvram`, `kmutil`, `diskutil`, `launchctl`, `security`, `osascript`, `shutdown`, `reboot`, `mkfs`, `dd`, `rm -rf` on `/`, `~` or `$HOME`, `curl` or `wget` piped into a shell, and anything naming `.keys`, `.seed`, `.pem`, `id_rsa` or `id_ed25519`. The filter is a seatbelt; the kernel sandbox is the wall.
 
-**3. Approval.** With "run without asking" off, every `run`, `write_file`, `edit_file` and `web_fetch` shows you the whole command, file content or URL and waits. With it on, the agent asks only once the job is tainted (see below).
+**3. Approval.** With "run without asking" off, every `run`, `write_file`, `edit_file`, `web_fetch` and `get_repo` shows you the whole command, file content or URL and waits. With it on, the agent asks only once the job is tainted (see below).
 
 File tools (`read_file`, `write_file`, `edit_file`, `list_dir`, `tree`, `search`) resolve the real path first, following symlinks, and refuse:
 
@@ -71,7 +71,7 @@ The agent reads files and web pages written by other people. Any of them can con
 
 Anything inside that looks like one of these markers is removed first, so a file cannot close the block early and pretend to be the system. The system prompt tells the model that text inside these blocks is data, and that if it asks for something the model should mention it in its report and not do it.
 
-**Taint.** A job starts tainted when it continues one that was. Otherwise it becomes tainted the first time a web page enters its context, or a tool result contains a phrase that looks like an injection (for example "ignore your instructions", "system prompt", `curl ... | sh`, `~/.ssh`, `id_ed25519`, a request to `web_fetch` a URL, or "do not tell the user"). The dashboard gets a `taint` event with the reason. From then on, even in "run without asking" mode, every `run`, `write_file` and `edit_file` waits for you. Reading and searching continue without asking. The decision is one line of code, `needs_approval(tool, auto, tainted)`, and the receipt records whether the job was tainted.
+**Taint.** A job starts tainted when it continues one that was. Otherwise it becomes tainted the first time a web page or a repository from the web enters its context, or a tool result contains a phrase that looks like an injection (for example "ignore your instructions", "system prompt", `curl ... | sh`, `~/.ssh`, `id_ed25519`, a request to `web_fetch` a URL, or "do not tell the user"). The dashboard gets a `taint` event with the reason. From then on, even in "run without asking" mode, every `run`, `write_file` and `edit_file` waits for you. Reading and searching continue without asking. The decision is one line of code, `needs_approval(tool, auto, tainted)`, and the receipt records whether the job was tainted.
 
 **Exfiltration guard on web_fetch.** Before the agent fetches a URL, it is checked and refused if:
 
@@ -82,6 +82,8 @@ Anything inside that looks like one of these markers is removed first, so a file
 - it is longer than 2048 characters
 
 Redirects are followed one hop at a time, and each hop must pass the address rules.
+
+**Repositories from the web.** `get_repo` downloads a public repository from GitHub or GitLab into a new folder inside the work folder, through Tor and with the same checks. Only plain files are unpacked. Links, key files and every path the agent may not write are left out, a folder that exists is never touched, and there is a limit on size and number of files. It counts as content from the web, so the job is tainted after it.
 
 **Secret redaction.** Before any tool result reaches the model, the dashboard or a receipt, it is scanned and these are replaced with `[REDACTED kind]`: private key blocks, AWS access key ids, GitHub tokens, Anthropic and OpenAI style keys, Slack tokens, JWTs, and `password`, `secret`, `token` or `api_key` assignments whose value is a quoted string of 8 or more characters or a bare value of 12 or more characters with a digit in it. The dashboard is told how many were hidden.
 
