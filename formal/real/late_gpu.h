@@ -4,12 +4,13 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <vector>
 
 #include "ggml.h"
 #include "ggml-backend.h"
 
 struct ggml_backend { int unused; };
-struct ggml_backend_buffer { bool host; };
+struct ggml_backend_buffer { bool host; std::vector<uint8_t> memory = {}; };
 struct ggml_backend_event { uint64_t at; };
 
 static std::deque<std::function<void()>> gpu_queue;
@@ -45,5 +46,13 @@ void ggml_backend_event_synchronize(ggml_backend_event_t e) { gpu_run_until(e->a
 bool ggml_backend_buffer_is_host(ggml_backend_buffer_t b) { return b->host; }
 const char * ggml_backend_buffer_name(ggml_backend_buffer_t) { return "late GPU"; }
 void * ggml_backend_buffer_get_base(ggml_backend_buffer_t) { return nullptr; }
-void ggml_backend_buffer_free(ggml_backend_buffer_t) {}
+void ggml_backend_buffer_free(ggml_backend_buffer_t b) { delete b; }
+enum ggml_status ggml_backend_view_init(ggml_tensor * t) {
+    t->buffer = t->view_src->buffer;
+    t->data = (uint8_t *) t->view_src->data + t->view_offs;
+    return GGML_STATUS_SUCCESS;
+}
+void ggml_backend_tensor_copy_async(ggml_backend_t, ggml_backend_t, const ggml_tensor * from, ggml_tensor * to) {
+    gpu_add([a = from->data, b = to->data, n = ggml_nbytes(from)] { memcpy(b, a, n); });     // the two views may be gone by then
+}
 }

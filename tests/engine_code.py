@@ -8,13 +8,13 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 REAL = REPO / "formal" / "real"
 PATCH = REPO / "engine" / "moe-fast-read.patch"
+ENGINE_NAMES = "llama|ggml|gguf|quantize|iq[23]xs|common|server|regex_escape"       # tells its functions from those of the system
 FOLDERS = ["common", "include", "src", "ggml/include", "ggml/src", "tools/server", "vendor"]
 
 
@@ -78,18 +78,19 @@ def compile_program(source: Path, main: str, files: list, out: Path, flags=()) -
 
 
 def link(command: list, out: Path):
-    """Links the program. A function of the engine that the program does not provide ends the test with its name when it is called."""
-    if sys.platform == "darwin":
-        subprocess.run([*command, "-Wl,-undefined,dynamic_lookup"], check=True)
-        return
-    first = subprocess.run([*command, "-Wl,--no-demangle"], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
-    missing = sorted(set(re.findall(r"undefined reference to `([^']+)'", first.stderr)))
-    if first.returncode != 0 and not missing:
-        raise AssertionError("the engine's code does not link:\n" + first.stderr[-3000:])
-    if missing:
-        stubs = ["#include <stdio.h>", "#include <stdlib.h>"]
-        stubs += [f'void missing_{i}(void) __asm__("{name}"); void missing_{i}(void) {{ fputs("not provided: {name}\\n", stderr); abort(); }}'
-                  for i, name in enumerate(missing)]
-        (out / "missing.c").write_text("\n".join(stubs) + "\n")
-        subprocess.run([command[0], "-x", "c", "-c", str(out / "missing.c"), "-o", str(out / "missing.o")], check=True)
-        subprocess.run([*command, str(out / "missing.o")], check=True)
+    """Links the program. A function of the engine that the program does not provide ends the test with its name when it is called.
+
+    Which ones are missing is read from the compiled files and not from the linker, so that it works the same on Linux and macOS."""
+    names = {"U": set(), "T": set()}
+    for line in subprocess.run(["nm", "-g", *(o for o in command if o.endswith(".o"))], capture_output=True, text=True, check=True).stdout.splitlines():
+        if found := re.search(r"(?:^|\s)([A-Za-z]) (\S+)$", line):
+            names["U" if found[1] in "Uw" else "T"].add(found[2])
+    missing = sorted(n for n in names["U"] - names["T"] if re.search(ENGINE_NAMES, n))
+    stubs = ["#include <stdio.h>", "#include <stdlib.h>"]
+    stubs += [f'void missing_{i}(void) __asm__("{name}"); void missing_{i}(void) {{ fputs("not provided: {name}\\n", stderr); abort(); }}'
+              for i, name in enumerate(missing)]
+    (out / "missing.c").write_text("\n".join(stubs) + "\n")
+    subprocess.run([command[0], "-x", "c", "-c", str(out / "missing.c"), "-o", str(out / "missing.o")], check=True)
+    done = subprocess.run([*command, str(out / "missing.o")], capture_output=True, text=True)
+    if done.returncode != 0:
+        raise AssertionError("the engine's code does not link:\n" + done.stderr[-3000:])

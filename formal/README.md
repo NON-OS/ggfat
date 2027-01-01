@@ -30,7 +30,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_agent test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_saved -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_agent test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_stops test_formal_saved -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -292,6 +292,16 @@ below. These are the gaps, stated plainly.
     files. The conversations kept while two models take turns (`parking.py`)
     have no description at all and are not covered.
 
+15. Stops are tested and not proved (`test_formal_stops.py`). The engine's whole
+    cache, its read-ahead and its early reads, `sched_copy_experts`,
+    `set_reading` and `new_moe_cache` run word for word, with a slow disk, and
+    are stopped at random before a piece of the graph, where the engine looks
+    for a stop. The address sanitizer and the thread sanitizer watch, and every
+    byte the GPU uses is looked at. Made up are the model, the graph, the
+    scheduler and the GPU. Such a test finds only what its random runs come
+    across. Not covered: a stop inside a Metal command, a pass that fails
+    instead of being stopped, and two models that read at the same time.
+
 ## Where the code goes beyond the brief
 
 The model follows the code as it landed, which is stricter than the brief
@@ -323,6 +333,6 @@ in three places. The theorems hold either way.
   cases.
 - `../tests/test_formal_diff.py`, `test_formal_agent.py`, `test_formal_guess.py`,
   `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`,
-  `test_formal_budget.py`, `test_formal_saved.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
+  `test_formal_budget.py`, `test_formal_stops.py`, `test_formal_saved.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
   and the patch, `moe_cache_code.py` its expert cache, `lean_model.py` runs the
   model.

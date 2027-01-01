@@ -21,6 +21,25 @@ def cache_code(source: Path, instead: str = "    impl() {}\n") -> str:
     return '#define private public\n#include "llama-moe-cache.h"\n' + text + "#undef private\n" + "".join(engine_code.function(path, h) for h in AFTER)
 
 
+def class_code(source: Path) -> str:
+    """What src/llama-moe-cache.cpp puts between the class and struct impl, as far as a graph that runs needs it."""
+    path = source / "src" / "llama-moe-cache.cpp"
+    heads = ["int32_t llama_moe_cache::early_top(", "bool llama_moe_cache::copy(", "bool llama_moe_cache::take_ahead(",
+             "void llama_moe_cache::read_ahead(", "int64_t llama_moe_cache::copy_experts("]
+    return "llama_moe_cache::~llama_moe_cache() = default;\n" + "".join(engine_code.function(path, h) for h in heads)
+
+
+def lending_code(source: Path) -> dict:
+    """The pieces of src/llama-context.cpp and .h that lend the memory of the cache to a long prompt."""
+    code, head = source / "src" / "llama-context.cpp", source / "src" / "llama-context.h"
+    return {"state": engine_code.passage(head, "    struct {\n        uint32_t chunk = 0; // 0: off", "} reading;"),
+            "start": engine_code.passage(code, "        if (cparams.moe_cache_size > 0) {\n            moe_cache = std::make_unique", "\n        }\n\n        sched_reserve();"),
+            "switch": engine_code.passage(code, "    if (cparams.moe_cache_size > 0 && !moe_cache) {", "\n    }\n")
+            + engine_code.passage(code, "    if (reading.chunk > 0) {\n        // the last chunks", "\n    }\n"),
+            "stopped": engine_code.passage(code, "            if (status == GGML_STATUS_ABORTED && moe_cache) {", "\n            }\n"),
+            "change": "".join(engine_code.function(code, f) for f in ("void llama_context::set_reading(bool on) {", "void llama_context::new_moe_cache(bool on) {"))}
+
+
 def write(source: Path, into: Path, **instead):
     (into / "moe_cache_impl.inc").write_text(cache_code(source, **instead))
     (into / "ggml-version.h").write_text(VERSION)

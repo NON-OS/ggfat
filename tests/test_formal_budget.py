@@ -25,17 +25,6 @@ MIB = 1 << 20
 SCALES = 2              # kinds of scale a tensor can have, LLAMA_MOE_CACHE_SCALE_COUNT
 
 
-def lending_code(source: Path) -> dict:
-    """The pieces of src/llama-context.cpp and .h that formal/real/lending_main.cpp includes."""
-    code, head = source / "src" / "llama-context.cpp", source / "src" / "llama-context.h"
-    return {"state": engine_code.passage(head, "    struct {\n        uint32_t chunk = 0; // 0: off", "} reading;"),
-            "start": engine_code.passage(code, "        if (cparams.moe_cache_size > 0) {\n            moe_cache = std::make_unique", "\n        }\n\n        sched_reserve();"),
-            "switch": engine_code.passage(code, "    if (cparams.moe_cache_size > 0 && !moe_cache) {", "\n    }\n")
-            + engine_code.passage(code, "    if (reading.chunk > 0) {\n        // the last chunks", "\n    }\n"),
-            "stopped": engine_code.passage(code, "            if (status == GGML_STATUS_ABORTED && moe_cache) {", "\n            }\n"),
-            "change": "".join(engine_code.function(code, f) for f in ("void llama_context::set_reading(bool on) {", "void llama_context::new_moe_cache(bool on) {"))}
-
-
 def sizing_code(source: Path) -> str:
     """The part of the cache's constructor that gives out the slots, as a function."""
     path = source / "src" / "llama-moe-cache.cpp"
@@ -50,7 +39,7 @@ class Budget(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp(prefix="ggfat-budget-"))
         cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)
         src = engine_code.patched_source(cls.tmp)
-        for name, code in lending_code(src).items():
+        for name, code in moe_cache_code.lending_code(src).items():
             (cls.tmp / f"reading_{name}.inc").write_text(code + "\n")
         moe_cache_code.write(src, cls.tmp, instead=sizing_code(src))
         cls.lending = engine_code.compile_program(src, "lending_main.cpp", [], cls.tmp)
