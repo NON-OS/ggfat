@@ -26,13 +26,20 @@ NOT_THERE = (44, 37)           # how `security` ends when the Keychain has no su
 ID_RE = re.compile(r"^[a-f0-9]{16}$")
 
 
+class KeyRefused(RuntimeError):
+    """The Keychain is locked, its question was denied or nobody answered it. The key is there all the same."""
+
+
 def _keychain_get() -> bytes | None:
-    r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"],
-                       capture_output=True, text=True, timeout=20)
-    if r.returncode in NOT_THERE:
+    try:
+        r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"],
+                           capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        r = None
+    if r and r.returncode in NOT_THERE:
         return None
-    if r.returncode or not r.stdout.strip():         # locked, or access was denied: the key is there all the same
-        raise RuntimeError("the Keychain did not give out the key of your chats. Unlock it, allow GGFAT to read the entry "
+    if not r or r.returncode or not r.stdout.strip():
+        raise KeyRefused("the Keychain did not give out the key of your chats. Unlock it, allow GGFAT to read the entry "
                            f"{SERVICE}, and try again. Nothing was changed")
     return bytes.fromhex(r.stdout.strip())
 

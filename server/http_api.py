@@ -109,7 +109,10 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         if path == "/api/tor/status":
             return self._json(TOR.full_status())
         if path == "/api/chats":
-            return self._json({"chats": chat_vault().list()})
+            try:
+                return self._json({"chats": chat_vault().list()})
+            except RuntimeError as e:                   # the key is not to be had now: the page says so, and nothing looks deleted
+                return self._json({"error": str(e)}, 500)
         if path.startswith("/api/chats/"):
             try:
                 return self._json(chat_vault().get(path.rsplit("/", 1)[1]))

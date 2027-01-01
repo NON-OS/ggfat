@@ -153,7 +153,7 @@ def _load(root: Path, model: str, setup: str) -> list[dict] | None:
     try:
         blob = what.read_bytes()
         kept = json.loads(AESGCM(_key()).decrypt(blob[:12], blob[12:], what.name.encode()))
-    except (OSError, ValueError, InvalidTag):
+    except (OSError, ValueError, InvalidTag, vault.KeyRefused):
         log("a project's memory cannot be opened and is not used")
         return None
     return kept["groups"] if kept["setup"] == setup else None
@@ -166,7 +166,7 @@ def _give(root: Path, model: str, port: int) -> int:
     try:
         _Sealed(_key(), state.name).open(state, plain)
         return parking.ask(port, "restore", STATE)
-    except (OSError, InvalidTag):
+    except (OSError, InvalidTag, vault.KeyRefused):
         log("a project's memory cannot be opened and is not used")
         return 0
     finally:
@@ -196,6 +196,7 @@ def learn(root: Path, reader: Reader, ctx: int, tell: Callable[[str], None]) -> 
     """Has the model read the project and keeps what it then knows. How many files it knows, 0 when that could not be kept."""
     if vault is None:
         raise RuntimeError("Keeping what a model read of a project needs the cryptography package. scripts/install.sh installs it.")
+    _key()                                      # a Keychain that refuses is told now, and not after the whole reading
     model, backend, port = reader.model, reader.backend, reader.port
     backend.ensure(model)
     setup = reader.setup()
