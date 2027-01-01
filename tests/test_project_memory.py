@@ -6,6 +6,8 @@ from unittest import mock
 
 from project_folder import ScriptedAgent, write  # first: it points the server at throwaway folders
 import agent
+import backend
+import engine
 import parking
 import project_memory as memory
 
@@ -20,6 +22,9 @@ class Engine:
 
     def command(self, key):
         return ["engine", *self.flags, "--port", "1", "--moe-cache-mib", "9"]
+
+    def environment(self, key):
+        return {}
 
     def stream(self, key, said, **kw):
         self.holds = str(said)
@@ -98,6 +103,29 @@ class ProjectMemory(ScriptedAgent):
         self.assertTrue(memory.recall(self.dir, self.reader)[0])
         self.engine.flags = ["-c", "8192"]
         self.assertFalse(memory.recall(self.dir, self.reader)[0])
+
+    def test_a_state_made_with_another_model_file_engine_or_switch_is_not_used(self):
+        """The command stays the same when a model file is replaced, the engine is built again or a switch changes. The state does not fit then."""
+        home = Path(self.enter(tempfile.TemporaryDirectory()))
+        for where in (backend, backend.parking, memory, engine):
+            self.enter(mock.patch.object(where, "HOME", home))
+        model, program = home / "models/m/m.gguf", home / "engine/bin/llama-server"
+        spec = {"kind": "llama", "engine": "nonos", "path": "models/m", "file": "m.gguf", "args": ["-c", "4096"]}
+        self.enter(mock.patch.dict(backend.MODELS, {"m": spec}))
+        for file in (model, program):
+            file.parent.mkdir(parents=True)
+            file.write_bytes(b"as it was")
+        reader = memory.Reader("m", backend.Backend(), 1, "system", [])
+        was = reader.setup()
+        self.assertEqual(reader.setup(), was)
+        for file in (model, program):
+            with self.subTest(file.name):
+                file.write_bytes(b"this is another one")
+                now = reader.setup()
+                self.assertNotEqual(now, was)
+                was = now
+        with self.subTest("a switch"), mock.patch.object(backend.tuned, "switches", return_value={"LLAMA_MOE_ROUTE_BIAS": "6.4"}):
+            self.assertNotEqual(reader.setup(), was)
 
     def test_forget_deletes_it(self):
         self.learn()

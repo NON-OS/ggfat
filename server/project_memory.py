@@ -45,11 +45,14 @@ class Reader(NamedTuple):
     tools: list
 
     def setup(self) -> str:
-        """A state fits only the same engine settings and the same start of the conversation."""
+        """A state fits only the same model file, engine, settings and start of the conversation. Any other would be loaded without an
+        error and give wrong answers."""
         own = ("--port", "--moe-cache-mib")
         command = self.backend.command(self.model)
         kept = [a for i, a in enumerate(command) if a not in own and (not i or command[i - 1] not in own)]
-        return _hash(json.dumps([kept, self.system, self.tools]))
+        files = [(f.st_size, f.st_mtime_ns) for f in (os.stat(a) for a in command if os.path.isfile(a))]
+        switches = {k: v for k, v in self.backend.environment(self.model).items() if k.startswith(("LLAMA_", "GGML_"))}
+        return _hash(json.dumps([kept, files, sorted(switches.items()), self.system, self.tools]))
 
 
 class _Sealed:
