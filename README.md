@@ -116,7 +116,7 @@ Measured on an Apple M5 with 24 GB (MacBook Air), macOS 26.6, on the charger. Sp
 
 The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
 
-Agent code edits are faster than chat: most of an edited file repeats the file the agent just read, so n-gram drafting copies those tokens instead of generating them. The 35B writes edits at **192 tok/s** (55 without it), with the same output. `scripts/bench.py` reproduces every number here and records the energy each token costs; `bench/results.jsonl` has our runs.
+Agent code edits are faster than chat: most of an edited file repeats the file the agent just read, so n-gram drafting copies those tokens instead of generating them. On a 24 GB M5 the 35B (IQ2_XS) gave back a 118-line file with one method renamed at **192 tok/s** (55 without the copying), with 32k of context, one run each on battery on 12 December. Both runs made the rename and wrote the same number of tokens. Their texts were not compared. `scripts/bench.py` reproduces every number here and records the energy each token costs; `bench/results.jsonl` has our runs.
 
 For scale: you read at about 5 words a second. Cloud models stream at 40 to 80. Groq and Cerebras chips do 500 and up.
 
@@ -173,15 +173,16 @@ Model files: only `.safetensors`, `.gguf` and raw tables that are memory-mapped,
 
 ### Proved in Lean 4
 
-The rules that keep the agent safe are written down and proved in [formal/](formal/), in plain Lean 4 with no `sorry` and an axiom audit in the build:
+The rules that keep the agent safe, and one rule of the engine, are written down and proved in [formal/](formal/), in plain Lean 4 with no `sorry` and an axiom audit in the build:
 
 | Rule | Theorems |
 |---|---|
 | A path the agent may touch stays inside its folder, never in `~/.ssh`, keychains or other protected places, never a `.key`, `.pem` or `.seed` file, and `..` cannot climb out | `allowed_inside_root`, `allowed_not_protected`, `allowed_not_secret`, `dotdot_cannot_escape`, `string_prefix_trick_refused` |
 | Once a task has read untrusted content, every command and edit needs your approval, whatever the auto setting | `taint_monotone`, `after_taint_mutating_needs_approval`, `manual_mode_needs_approval` |
 | Agent commands can reach nothing on the network, or only the local Tor port | `off_empty`, `tor_singleton`, `non_loopback_never_allowed` |
+| At temperature 0, guessing tokens ahead gives the answer of writing one token at a time, **if** computing several tokens together picks the same token at each place as computing them one by one. Rounding on a GPU can break that, and nothing here shows that it does not | `guessing_keeps_the_answer`, `answer_can_change_without_the_assumption` |
 
-A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,307 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. CI does both on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
+A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,307 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. `tests/test_formal_guess.py` does the same for guessing, with llama.cpp's own sampling code compiled from its source and 4,500 cases. CI runs them on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
 
 ```bash
 cd formal && lake build && lake exe check
