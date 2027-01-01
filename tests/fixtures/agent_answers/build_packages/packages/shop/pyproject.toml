@@ -1,0 +1,8 @@
+[project]
+name = "shop"
+version = "1.0"
+dependencies = ["money", "stock", "billing"]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
