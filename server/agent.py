@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 
 import agent_checks
+import circles
 import cut_write
 import gate
 import leftovers
@@ -27,7 +28,7 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT,
+from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
                      EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE,
                      OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
@@ -56,7 +57,6 @@ PIN_EVERY = 8                   # replies after which the plan and notes are sho
 LONG_EDIT = 400                 # characters. Writing 2,545 of them twice took the 180B over three minutes
 THINK_ELSE = 1500               # and in the others: the review and tests that fail again
 STALL = 5                       # repeated calls without a file change before GGFAT steps in
-DURATION = re.compile(r"\b\d+(?:\.\d+)? ?m?s\b")   # a test run says how long it took, so no two outputs are the same
 
 
 def _is_pin(m: dict) -> bool:
@@ -727,7 +727,7 @@ class Agent:
                         result = cut_write.told(args)           # half a file neither compiles nor passes a test
                     elif not result.startswith("ERROR"):
                         result += agent_checks.after_edit(job, step, inside_sandbox(str(args.get("path", ""))), self.emit)
-                elif since_edit.get(key) == (steady := DURATION.sub("", result)):
+                elif since_edit.get(key) == (steady := circles.lasting(result)):
                     # the same call, the same answer, nothing edited in between: it is going round in circles
                     repeats += 1
                     idle += 1
@@ -742,7 +742,8 @@ class Agent:
                             self.emit(job, "stalled", text=result)
                     else:
                         # without a next step it makes the same call again, on 31 December eight times in a row
-                        result = SAME_CALL.format(next=self._next_step(job)) + result
+                        error = circles.last_error(result)
+                        result = (SAME_FAILURE.format(error=error) if error else SAME_CALL.format(next=self._next_step(job))) + result
                         in_a_row += 1
                         if in_a_row > 1:
                             job["phase"] = "stuck"

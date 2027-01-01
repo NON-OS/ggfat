@@ -192,6 +192,8 @@ STALLED = ("For {n} calls you only repeated yourself and changed no file.{tests}
            "reply DONE: with the report now.")
 SAME_CALL = ("NOTE: you already made this exact call since your last edit and got this same output. Nothing changed. Do not run "
              "it again: make the next change, or if the task is done, reply DONE: with the report.{next}\n")
+SAME_FAILURE = ("NOTE: you ran this exact command before and it stopped at the same error:\n{error}\nIt will stop there again. What came "
+                "before the error did run, and that output counts. Take out or change the part that fails, or go on without it.\n")
 BUILD_WORKS = "GGFAT compiled the project after this change (`{cmd}`): no errors. Do not compile it again before your next change."
 BUILD_FAILS = ("GGFAT compiled the project after this change (`{cmd}`) and it does not compile. Fix the first error first; the others often "
                "come from it:")

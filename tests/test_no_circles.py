@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import throwaway  # noqa: F401  first: it points the server at throwaway folders
 import agent
+import circles
 import nonos_local as nl
 
 
@@ -56,6 +57,21 @@ class NoCircles(unittest.TestCase):
         self.assertNotIn("not ticked", out[1])
         self.assertIn("not ticked: write the command line.", out[2])
         self.assertEqual(self.thinks, [False, False, False, False, agent.THINK["stuck"], False])
+
+    def test_a_failing_command_is_recognised_though_its_temp_folder_has_a_new_name(self):
+        script = "echo worked; echo \"OSError: Read-only file system: '$(mktemp -u)/x.json'\"; exit 1"
+        msgs = self.drive([("run", {"command": script})] * 3)
+        out = [m["content"] for m in msgs if m["role"] == "tool"]
+        self.assertNotIn("NOTE", out[0])
+        for told in out[1:]:
+            self.assertIn("stopped at the same error", told)
+            self.assertIn("worked", told)
+
+    def test_only_what_is_new_in_every_run_is_ignored(self):
+        for a, b, same in (("ran in 0.31s", "ran in 2.1s", True), ("'/tmp/tmp_ei3bx0g/a.json'", "'/tmp/tmp6m0epojo/a.json'", True), ("<A at 0x7f11aa22>", "<A at 0x7f99bb33>", True),
+                           ("/var/folders/x1/abc/T/tmpq1w2e3r4/a", "/var/folders/x1/abc/T/tmpz9y8x7w6/a", True), ("2027-01-01 13:20:11 up", "2027-01-01 13:21:59 up", True),
+                           ("3 passed", "4 passed", False), ("line 12", "line 13", False), ("/tmp/out.txt", "/tmp/in.txt", False), ("total 2700", "total 900", False)):
+            self.assertEqual(circles.lasting(a) == circles.lasting(b), same, (a, b))
 
     def test_a_plan_that_is_never_ticked_does_not_send_it_back_to_the_first_step(self):
         plan = ("plan", {"steps": ["Read every file", "Write REVIEW.md"]})
