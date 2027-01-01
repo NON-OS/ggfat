@@ -10,7 +10,7 @@ import code_index
 MOST_FILES = 30
 MOST_PLACES = 12
 AROUND = 2                       # lines shown above and below a named line
-RUNS_BEFORE_REPORT = 6
+RUNS_BEFORE_REPORT = 3
 _REPORT = re.compile(r"(?i:\b(?:write|create|save|put|in|into|to))\s+(?:an?\s+|the\s+)?[`\"']?([\w./-]+\.(?:md|txt))\b")
 ROUNDS = 3                       # times the model is sent back for files it has not read
 _ASKED = re.compile(r"\b(?:review|audit)\b(?![- ](?:app|tool|site|page|system|form|board|service)\b)", re.I)
