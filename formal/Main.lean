@@ -27,6 +27,7 @@
     S slots passes               the two passes of split work, see NonosFormal/SplitCase.lean
     D align piece part ranges    requests to the disk, see NonosFormal/ReadsCase.lean
     M ..., B ...                 memory of the expert cache, see NonosFormal/BudgetCase.lean
+    K ..., U ...                 a saved reading, see NonosFormal/SavedCase.lean
 -/
 import NonosFormal.Path
 import NonosFormal.Approval
@@ -36,6 +37,7 @@ import NonosFormal.CacheCase
 import NonosFormal.SplitCase
 import NonosFormal.ReadsCase
 import NonosFormal.BudgetCase
+import NonosFormal.SavedCase
 
 open Nonos
 
@@ -154,6 +156,8 @@ def evalLine (line : String) : Option String :=
   | ["D", align, piece, part, ranges] => ReadsCase.eval align piece part ranges
   | ["M", chunk, mib, ubatch, size, usual, big, calls] => BudgetCase.evalCalls chunk mib ubatch size usual big calls
   | ["B", size, split, splits, align, used, zero, groups] => BudgetCase.evalSlots size split splits align used zero groups
+  | "K" :: now :: saves => SavedCase.evalSaves now saves
+  | ["U", known, now] => SavedCase.evalNews known now
   | _ => none
 
 def stripEol (s : String) : String :=
@@ -221,7 +225,10 @@ def selfCases : List (String × String × String) :=
     ("a pick in no pass", "S 2 0/0,1/0:0", "left out"),
     ("two pieces in whole blocks", "D 8 10 0 3:15", "0:16,8:16"),
     ("a long prompt and back", "M 1024 1 8192 5000000 10 80 5000,1", "1:1048576:80:2,0:5000000:10:3,5000010"),
-    ("slots for two groups", "B 1000 1 1 8 2 0 2/8/100/0/10/-;2/8/300/0/50/-", "16,13") ]
+    ("slots for two groups", "B 1000 1 1 8 2 0 2/8/100/0/10/-;2/8/300/0/50/-", "16,13"),
+    ("a saved reading for this setup", "K 1 1.5/1.5/1.5", "5"),
+    ("an old description beside a new state", "K 1 1.5/1.5/1.5 1.6/1.5/1.6", "refused"),
+    ("one file changed and one deleted", "U a:1,b:2,c:3 a:1,b:4", "b:4,c:-") ]
 
 def main (args : List String) : IO UInt32 := do
   match args with

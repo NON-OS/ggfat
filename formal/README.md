@@ -4,8 +4,8 @@ This folder is a Lean 4 project. It states rules of the program as small
 functions, proves properties of those functions, and builds an executable
 that Python tests use to check the models against the real code: the agent's
 safety policy in `server/sandbox.py` (`path_allowed`, `seatbelt_profile`) and
-`server/safety.py` (`needs_approval`, `is_tainting`), and two parts of the
-engine, the loop that checks guessed tokens (`common/sampling.cpp` of
+`server/safety.py` (`needs_approval`, `is_tainting`), what is kept of a project
+in `server/project_memory.py`, and two parts of the engine, the loop that checks guessed tokens (`common/sampling.cpp` of
 llama.cpp) and the expert cache (`src/llama-moe-cache.cpp`).
 
 The engine as a whole is not verified. Models of the parts named here are.
@@ -30,7 +30,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache test_formal_split test_formal_reads test_formal_budget test_formal_saved -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -172,6 +172,19 @@ theorems hold for any `W`.
 - `slots_fit`, `groups_fit`, `devices_fit`: the slots of a group of layers fit
   in its share, and all shares together in the budget of the cache.
 
+Saved reading (`NonosFormal/Saved.lean`). After a model has read a project, the
+state of the engine is kept beside a description of how it was made.
+
+- `description_is_true`: after any number of savings, each killed at any step,
+  a description that opens describes the state beside it. `order_matters`: with
+  the steps in another order that is false.
+- `used_fits`: a state is used only with the setup it was made with, and the
+  task goes on from the text it was made from.
+- `used_on_the_same`: so it is used only on the same model, engine and settings,
+  if the setup tells them apart. That is an assumption, see 14 below.
+- `nothing_stale`: every file the model knows is as it read it, or the task is
+  told what it is now.
+
 ## What is modeled and what is trusted
 
 The proofs are about the Lean functions. They say something about the
@@ -264,6 +277,14 @@ below. These are the gaps, stated plainly.
     reports that its memory is full. `reserve_gb`, what the server leaves for
     everything else, is a measured number, and a computer with less than that
     still gets a cache of 1 GB.
+14. The test of saved readings runs the real `_keep`, `learn` and `recall`, and
+    kills the program at lines of it. The engine is made up. That a file renamed
+    or written before a power cut is on the disk is trusted. The setup is made
+    from the command, the switches, and the size and time of the model file and
+    the engine, so a file that was replaced and given the same size and time
+    looks the same to it, and so does another later part of a model in several
+    files. The conversations kept while two models take turns (`parking.py`)
+    have no description at all and are not covered.
 
 ## Where the code goes beyond the brief
 
@@ -288,6 +309,7 @@ in three places. The theorems hold either way.
 - `NonosFormal/Reads.lean`: the pieces of a read. `ReadsCase.lean` runs it.
 - `NonosFormal/Budget.lean`, `Slots.lean`: the memory of the cache.
   `BudgetCase.lean` runs them.
+- `NonosFormal/Saved.lean`: a saved reading. `SavedCase.lean` runs it.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
@@ -295,6 +317,6 @@ in three places. The theorems hold either way.
   cases.
 - `../tests/test_formal_diff.py`, `test_formal_guess.py`,
   `test_formal_cache.py`, `test_formal_split.py`, `test_formal_reads.py`,
-  `test_formal_budget.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
+  `test_formal_budget.py`, `test_formal_saved.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp
   and the patch, `moe_cache_code.py` its expert cache, `lean_model.py` runs the
   model.

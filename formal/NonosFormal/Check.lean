@@ -13,6 +13,7 @@ import NonosFormal.Split
 import NonosFormal.Reads
 import NonosFormal.Budget
 import NonosFormal.Slots
+import NonosFormal.Saved
 
 open Lean Elab Command
 
@@ -99,6 +100,12 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Slots.slots_fit
 #assert_core_axioms Nonos.Slots.groups_fit
 #assert_core_axioms Nonos.Slots.devices_fit
+-- Saved
+#assert_core_axioms Nonos.Saved.description_is_true
+#assert_core_axioms Nonos.Saved.used_fits
+#assert_core_axioms Nonos.Saved.used_on_the_same
+#assert_core_axioms Nonos.Saved.order_matters
+#assert_core_axioms Nonos.Saved.nothing_stale
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root
@@ -116,3 +123,4 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #print axioms Nonos.Cache.split_is_exactly_once
 #print axioms Nonos.Reads.no_gap
 #print axioms Nonos.Budget.never_over
+#print axioms Nonos.Saved.used_fits
