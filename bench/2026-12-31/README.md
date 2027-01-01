@@ -22,8 +22,9 @@ and hand the GPU its work in smaller pieces. **None of them is on by default.**
 - **Not waiting for the CPU gained 1%** (31.4 to 31.8, the same text). We expected far more. The GPU did stand still a third of the
   time, but mostly for other reasons: with the queue, the reads that pass A used to hide are waited for in pass B instead
   (2.0 s hidden before, 0.03 s after).
-- **The SSD is half of what is left.** With lean 6.4, 95% of the experts were in memory. Per pass the GPU still stood still for about 62 ms,
-  and for about 31 ms of it a missing expert was being read. These two are averages over all passes, the prompt's included.
+- **The SSD is at most half of what is left.** With lean 6.4, 95% of the experts were in memory. Per pass the GPU still stood still for
+  about 62 ms. The processor waited about 31 ms for missing experts, and the GPU may have been computing the cached ones during a part of
+  that, so how much of the 62 ms the SSD costs is not known. Both are averages over all passes, the prompt's included.
 - "Waiting for the router" is not comparable with earlier logs. The wait used to happen just before that timer started, now inside it.
 - The new kernels take 7 to 8% off the experts' own time and compute right (`ggfat speed --gpu`: 41.0 ms before, 38.0 ms after).
 
