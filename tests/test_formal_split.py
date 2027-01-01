@@ -90,6 +90,10 @@ class SplitWork(unittest.TestCase):
         for job, printed in self.runs([{"LLAMA_MOE_SPLIT": "0"}, {"LLAMA_MOE_SPLIT": "0", "LLAMA_MOE_EARLY": "4"}]):
             self.assertEqual(len(printed), 60 * LAYERS, job)
 
+    def test_a_stop_between_the_passes_leaves_no_read_behind(self):
+        new = sum(printed.count("new") for _, printed in self.runs(SPLIT_WAYS, stops="1"))
+        self.assertGreater(new, 100, "hardly any answer was stopped")
+
 
 if __name__ == "__main__":
     unittest.main()

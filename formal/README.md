@@ -211,8 +211,9 @@ below. These are the gaps, stated plainly.
     promise is trusted, and so is the GPU code that does the computing. That
     two passes give the same bits as one on a real GPU is not tested here.
 11. The read-ahead for long prompts (`moe_prompt_reader`) is not covered.
-    Stopping an answer between the two passes is not covered by this test. The
-    Lean model has no stops.
+    The test also stops answers between the two passes and throws the cache
+    away, as the engine does then, and finds no read that still writes into
+    it. The Lean model has no stops.
 
 ## Where the code goes beyond the brief
 
