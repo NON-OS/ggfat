@@ -1,6 +1,7 @@
 """`ggfat heat`: what it notes while a model writes, what it makes of it, and when it ends by itself."""
 import http.server
 import json
+import socket
 import subprocess
 import sys
 import threading
@@ -82,6 +83,15 @@ class APart(unittest.TestCase):
         uses, swaps = iter(["", "", "error the model is in use"]), iter([0.2, 0.9, 1.4])
         self.assertEqual([(len(rows), why) for rows, why in (self.part(use=lambda: next(uses), seconds=20), self.part(swap=lambda: next(swaps), seconds=20))],
                          [(3, "you used GGFAT"), (3, "swap grew by more than 1 GB")])
+
+    def test_it_ends_when_the_model_stops_answering(self):
+        with socket.socket() as closed:
+            closed.bind(("127.0.0.1", 0))
+            port = closed.getsockname()[1]
+        with mock.patch.object(heat, "BACKEND_PORT", port):
+            rows, why = self.part(seconds=20)
+        self.assertTrue(why.startswith("the model stopped answering"), why)
+        self.assertLess(len(rows), 20)
 
     def test_it_does_not_start_beside_a_loaded_model(self):
         for status, task in (({"model": "qwen4u", "state": "ready"}, {}), ({"state": "idle"}, {"running": {"id": "x"}})):
