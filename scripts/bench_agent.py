@@ -37,11 +37,11 @@ CHECK_LIMIT_SECONDS = 60
 POLL_SECONDS = 1
 
 
-def check(task: Path, project: Path) -> str:
+def check(task: Path, project: Path, by: str = "check.py") -> str:
     """An empty string when the hidden check passes, else the last line it printed. It runs the agent's code, so it
     runs in the agent's sandbox. PermissionError when this machine has no sandbox."""
     passed = secrets.token_hex(16)          # said last, so code that ends the check early does not count as passing
-    program = (f"import sys\nsys.path.append({str(project)!r})\n{(task / 'check.py').read_text()}\nprint({passed!r})")
+    program = (f"import sys\nsys.path.append({str(project)!r})\n{(task / by).read_text()}\nprint({passed!r})")
     command = jailed(["python3", "-I", "-c", program], "off", project)
     try:
         r = subprocess.run(command, cwd=project, env=run_env("off", ""), capture_output=True, text=True,
@@ -72,11 +72,12 @@ def run(task: Path, model: str, brain: str, minutes: int = TASK_LIMIT_MINUTES) -
         time.sleep(POLL_SECONDS)
     seconds = round(time.time() - began)
     wrong = check(task, project)
+    strict = check(task, project, "strict.py") if (task / "strict.py").is_file() else None      # told beside the verdict, decides nothing
     broke = next((e["text"] for e in job["events"] if e["kind"] == "error"), "")
     if broke and not job["trace"]:
         raise SystemExit(f"the model never got to work: {broke}")
     claimed = jobstore.summarize({**job, "root": str(project)})["status"]
-    return {"task": task.name, "done": not wrong, "check": wrong, "agent_says": claimed, "seconds": seconds,
+    return {"task": task.name, "done": not wrong, "check": wrong, "strict": strict, "agent_says": claimed, "seconds": seconds,
             "steps": sum(e["kind"] == "step" for e in job["events"]), "writing_tok_s": round(BACKEND.last_tok_s, 1), **calls_made(job["trace"]),
             "log": [{k: v for k, v in e.items() if k != "t"} for e in job["events"] if e["kind"] != "token"]}
 
@@ -102,7 +103,8 @@ def main() -> None:
             row = run(TASKS / name, a.model, a.brain, a.minutes)
             rows.append(row)
             print(f"{name:12} {'DONE' if row['done'] else 'FAILED'}  {row['steps']} steps  {row['seconds']} s  {row['repeated']} repeated calls  "
-                  f"agent says: {row['agent_says']}  {row['check']}", flush=True)
+                  f"agent says: {row['agent_says']}  {row['check']}"
+                  f"{'  stricter check: ' + (row['strict'] or 'passes') if row['strict'] is not None else ''}", flush=True)
             out.write_text(json.dumps({"model": a.model, "brain": a.brain, "steady": a.steady, "memory": sysinfo.memory(), "tasks": rows}, indent=1))
     finally:
         BACKEND.stop()

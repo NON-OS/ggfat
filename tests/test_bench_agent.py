@@ -57,6 +57,20 @@ class HiddenChecks(ProjectFolder):
         write(self.dir, {"REVIEW.md": lines})
         self.assertIn("at most", bench_agent.check(task, self.dir))
 
+    def test_the_stricter_check_wants_the_cause_and_not_only_the_line(self):
+        task = self.start("review_vault")
+        right = ("pool/withdraw.py:11 never checks that the caller holds the shares\npool/admin.py:23 any caller can become admin\n"
+                 "pool/price.py:20 a stale price is accepted\n")
+        for last, passes in (("pool/transfer.py:11 never updates the total of the pool\n", False),
+                             ("pool/transfer.py:11 a transfer with sender == receiver makes shares\n", True)):
+            with self.subTest(last):
+                write(self.dir, {"REVIEW.md": right + last})
+                self.assertEqual(bench_agent.check(task, self.dir), "")
+                self.assertEqual(bench_agent.check(task, self.dir, "strict.py") == "", passes)
+        write(self.dir, {"REVIEW.md": right + last + "".join(f"pool/maths.py:{n} may be a string\n" for n in (4, 8, 12))})
+        self.assertEqual(bench_agent.check(task, self.dir), "")
+        self.assertIn("3 findings name no fault", bench_agent.check(task, self.dir, "strict.py"))
+
     def test_the_agents_code_cannot_write_outside_its_folder(self):
         outside = Path.home() / "written-by-a-benchmark-check"
         self.addCleanup(outside.unlink, True)
