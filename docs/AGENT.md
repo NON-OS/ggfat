@@ -58,9 +58,11 @@ sequenceDiagram
     Agent-->>You: report
 ```
 
+**Reviews.** When the task asks for a review or an audit, GGFAT keeps which lines the model has really seen. If it wants to hand over with files unread, it gets the list and goes back. Then GGFAT looks up every `file:line` in the report and shows the model the code that stands there, so a finding named from memory can be corrected or taken out. Tests are not on the list, and a large project is not read whole: the report says what was left out.
+
 ## Does it finish the job?
 
-`scripts/bench_agent.py` gives the agent four everyday jobs: fix a bug, add a feature, change a function used across files, build a small tool. A hidden check the agent never sees decides whether each one is done.
+`scripts/bench_agent.py` gives the agent eight jobs. Four are small: fix a bug, add a feature, change a function used across files, build a small tool. Four are larger and have no results yet: review code with six planted bugs, find the causes behind three complaints, turn a messy folder into a project, and build a key-value store that survives a crash. A hidden check the agent never sees decides whether each one is done.
 
 | Model | Machine | Job | Hidden check | Time |
 |---|---|---|---|---:|

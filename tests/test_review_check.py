@@ -1,0 +1,73 @@
+"""A review covers the code it was given, and its findings stand on lines that exist."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+from project_folder import ProjectFolder, ScriptedAgent, write  # first: it points the server at throwaway folders
+import review_check
+
+CODE = {"a.py": "x = 1\n\ny = 2\n", "sub/b.py": "z = 3\n", "tests/test_a.py": "t = 1\n"}
+
+
+class WhatIsAsked(unittest.TestCase):
+    def test_a_review_of_code(self):
+        for task, want in (("Review https://github.com/a/b for bugs", True), ("do a security audit of this", True),
+                           ("build a review app", False), ("fix the login", False), ("write a preview", False)):
+            self.assertEqual(review_check.asked(task), want, task)
+
+    def test_lines_named_in_a_report(self):
+        text = "`./src/a.rs:12` and src/a.rs:12, lib.rs:L7. Not http://localhost:80/x.html:3, 10:30 or 127.0.0.1:80"
+        self.assertEqual(review_check.places(text), [("src/a.rs", 12), ("lib.rs", 7)])
+
+
+class WhatStandsThere(ProjectFolder):
+    def test_the_named_line_is_shown_and_a_wrong_one_is_called_out(self):
+        write(self.dir, CODE)
+        text = review_check.quoted(self.dir, [("b.py", 1), ("a.py", 90), ("gone.py", 2), ("/etc/passwd.py", 1), ("v1.2", 3)])
+        self.assertIn("sub/b.py:1:\n>    1  z = 3", text)
+        self.assertIn("a.py:90: the file ends at line 3", text)
+        self.assertIn("gone.py:2: there is no such file", text)
+        self.assertNotIn("v1.2", text)
+
+
+class InAJob(ScriptedAgent):
+    def told(self, job):
+        return [e.get("why") for e in job["events"] if e["kind"] == "review"]
+
+    def test_it_goes_back_for_files_it_has_not_read(self):
+        write(self.dir, CODE)
+        job, seen = self.drive([("read_file", {"path": "a.py"}), "DONE: fine", ("read_file", {"path": "sub/b.py"}), "DONE: b.py:1 is wrong", "DONE: b.py:1"],
+                               task="Review this code")
+        self.assertEqual(self.told(job), ["files", "lines"])
+        sent = seen[2][-1]["content"]
+        self.assertIn("sub/b.py (1 lines)", sent)
+        self.assertNotIn("a.py", sent.replace("sub/b.py", ""))
+        self.assertIn("z = 3", seen[4][-1]["content"])
+
+    def test_a_file_read_in_part_is_not_read(self):
+        write(self.dir, {"a.py": CODE["a.py"]})
+        _, seen = self.drive([("read_file", {"path": "a.py", "end": 1}), "DONE: fine", "DONE: fine"], task="Review this code")
+        self.assertIn("a.py (3 lines, from line 3 on)", seen[2][-1]["content"])
+
+    def test_it_may_end_when_it_will_not_read_more(self):
+        write(self.dir, CODE)
+        job, _ = self.drive(["DONE: fine"] * 9, task="Review this code")
+        self.assertEqual(self.told(job), ["files"])
+        self.assertEqual([e["text"] for e in job["events"] if e["kind"] == "final"], ["fine"])
+
+    def test_the_report_file_is_checked_and_not_reviewed_as_code(self):
+        write(self.dir, {"a.py": "x = 1\n"})
+        job, seen = self.drive([("read_file", {"path": "a.py"}), ("write_file", {"path": "REVIEW.md", "content": "a.py:40 is wrong\n"}), "DONE: see REVIEW.md", "DONE: ok"],
+                               task="Review this code")
+        self.assertEqual(self.told(job), ["lines"])
+        self.assertIn("a.py:40: the file ends at line 1", seen[3][-1]["content"])
+
+    def test_other_tasks_are_left_alone(self):
+        write(self.dir, CODE)
+        job, _ = self.drive(["DONE: fine"])
+        self.assertEqual(self.told(job), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -20,13 +20,14 @@ import parking
 import power
 import project_memory
 import repo_fetch
+import review_check
 import skills
 from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT,
-                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NO_REPORT, NUDGE,
+                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NUDGE,
                      OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, TOOLS,
                      USER_SAID, calls_in_text)
@@ -339,6 +340,29 @@ class Agent:
         self.emit(job, "leftovers", text=rows)
         return LEFTOVERS + fence("review", "", redact(rows)[0])
 
+    def _review_gaps(self, job: dict, reply: str) -> str:
+        """For a task that asks for a review: what it has not read, then what stands on the lines it names. "" when it may end."""
+        if not review_check.asked(job["task"]):
+            return ""
+        root = Path(job["root"]).resolve()
+        left = review_check.not_read(job, root)
+        before = job.get("not_read")
+        if left and len(before or []) < review_check.ROUNDS and (not before or len(left) < before[-1]):
+            job["not_read"] = [*(before or []), len(left)]
+            rows = "\n".join(left[:review_check.MOST_FILES])
+            more = len(left) - review_check.MOST_FILES
+            self.emit(job, "review", why="files", text=rows, count=len(left))
+            return NOT_READ.format(files=fence("review", "", rows) + (f"\n... and {more} more files" if more > 0 else ""))
+        if job.get("lines_checked"):
+            return ""
+        job["lines_checked"] = True
+        job["reviewed"] = job.get("reviewed") or review_check.only_wrote_reports(job)     # the other review is for code it wrote
+        rows = review_check.quoted(root, review_check.places(review_check.reports(job, root, reply)))
+        if not rows:
+            return ""
+        self.emit(job, "review", why="lines")
+        return NAMED_LINES + fence("review", "", redact(rows)[0])
+
     def _next_step(self, job: dict) -> str:
         """The first step of the plan that is not ticked, in words for the model."""
         step = next((text for text in job["plan"] if not DONE_STEP.match(text)), "")
@@ -540,6 +564,10 @@ class Agent:
                 if not calls:
                     wrote = wrote_files(job)
                     tested = wrote or job.get("milestone") or self._ran_changes(job, cps, start_commit)
+                    if "DONE:" in reply and step <= max_steps - 4 and (told := self._review_gaps(job, reply)):
+                        job["phase"] = "review"
+                        msgs.append({"role": "user", "content": told})
+                        continue
                     if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4:
                         job["reviewed"] = True          # one review pass before handing over, on the brain if set
                         job["phase"] = "review"
@@ -730,7 +758,10 @@ class Agent:
                 label = {"read_file": "path", "write_file": "path", "edit_file": "path", "tree": "path", "list_dir": "path",
                          "search": "pattern", "run": "command", "web_fetch": "url", "get_repo": "url"}.get(name, "")
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
-                msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, cut_result(name, result, result_cap(ctx)))})
+                shown = cut_result(name, result, result_cap(ctx))
+                if name == "read_file":
+                    review_check.saw(job, shown)
+                msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, shown)})
                 if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):
                     told_pytest = True
                     msgs.append({"role": "user", "content": NO_PYTEST})

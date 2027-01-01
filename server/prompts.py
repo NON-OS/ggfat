@@ -172,6 +172,13 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. The file
           "verified it, and what you fixed in this review.")
 
 LEFTOVERS = ("\n\nGGFAT read the lines you added and found these. Fix each one, or say in your report why it has to stay:\n")
+NOT_READ = ("Not done yet: a review covers the code, and you have not read these files to the end. Read the ones the task is about now, "
+            "largest first, and follow what you find there to the code that calls it. Then bring your findings up to date. Reply DONE: "
+            "when you have read what matters, and name in the report what you left out.\n\n{files}")
+NAMED_LINES = ("GGFAT looked up the lines your findings name. This is what really stands there (`>` is the named line). Go through them one by "
+               "one: does this code do what your finding says, and can it really happen, or does a check before it stop it? Take out a "
+               "finding the code does not show, and correct a line that is wrong, in the report file too if you wrote one. Then reply DONE: "
+               "with the whole report, worst first, each with its file:line.\n\n")
 PLAN_HELD = ("Your plan is saved and stays in view. You sent it {n} times without changing a file, so the plan tool is off "
              "until you do. Do the first open step now: write the file with write_file or edit_file, one file at a time, "
              "or run what has to be run.")

@@ -386,7 +386,9 @@ function watch(id, t0, folder, live = true, follow = true) {
         addCard("task", `<div class="lbl">You, while it works</div><div>${esc(x.text)}</div>`);
         break;
       case "review":
-        addCard("changes", `<div class="lbl">Self-review</div>rereading everything it wrote against a senior engineer's checklist, then fixing and testing again`);
+        addCard("changes", x.why === "files" ? `<div class="lbl">${x.count} files not read yet</div>it wanted to hand over, so GGFAT sent it back to them<pre>${esc(x.text)}</pre>`
+          : x.why === "lines" ? `<div class="lbl">Checking its findings</div>GGFAT showed it the real code on every line it named`
+          : `<div class="lbl">Self-review</div>rereading everything it wrote against a senior engineer's checklist, then fixing and testing again`);
         action = "reviewing";
         break;
       case "noundo":
