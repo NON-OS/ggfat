@@ -7,6 +7,7 @@
 #   ggfat fit X      can this machine run model X, and how fast at best: a Hugging Face repo or a .gguf file
 #   ggfat learn X    the 180B reads the project in folder X once and remembers it for every later task
 #   ggfat speed      compare ways to make the big models faster on this machine; "ggfat speed --help" for more
+#   ggfat heat       what keeping this Mac cool costs in speed, and saves in battery
 #   ggfat test       run the safety tests
 #   ggfat browser X  open the dashboard in app X from now on (Firefox, Safari, ...); "default" resets
 set -euo pipefail
@@ -81,7 +82,10 @@ case "${1:-start}" in
   speed)
     shift; find_python
     exec "$PY" -I "$REPO/scripts/speed.py" "$@" ;;
+  heat)
+    shift; find_python
+    exec "$PY" -I "$REPO/scripts/heat.py" "$@" ;;
   test)
     cd "$REPO" && "$PY" -m unittest discover -s tests -v ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
