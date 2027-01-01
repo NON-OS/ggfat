@@ -34,6 +34,9 @@ python3 -c 'import ensurepip' 2>/dev/null || missing+=("python3-venv")
 if [ ${#missing[@]} -gt 0 ]; then
   say "Missing: ${missing[*]}. Installing: ${packages[*]}"
   sudo=(); [ "$(id -u)" = 0 ] || sudo=(sudo)
+  if [ "${install[0]}" = apt-get ]; then          # a fresh system has no list of packages yet
+    "${sudo[@]}" apt-get update -q || say "The list of packages could not be renewed. Trying with the one that is there."
+  fi
   "${sudo[@]}" "${install[@]}" "${packages[@]}"
 fi
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || die "Python 3.10 or newer is needed, this is $(python3 --version)"
