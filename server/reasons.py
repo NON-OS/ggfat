@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import signal
 
-FULL = ("No space left on device", "Disk quota exceeded")
+FULL = ("No space left on device", "Disk quota exceeded", "Disc quota exceeded")      # the last is how a Mac spells it
 DISK_FULL = "the disk is full, so this could not be saved. Make some room and try again. What was saved before is still there"
 
 

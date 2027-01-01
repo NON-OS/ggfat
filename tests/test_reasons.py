@@ -20,7 +20,7 @@ CUT = ("0.00.160.459 E llama_model_load: error loading model: tensor 'output.wei
 class Reasons(unittest.TestCase):
     def test_a_full_disk_is_named_wherever_it_shows(self):
         for error in (OSError(errno.ENOSPC, os.strerror(errno.ENOSPC)), OSError(errno.EDQUOT, os.strerror(errno.EDQUOT)),
-                      RuntimeError("fatal: cannot copy 'x': No space left on device")):
+                      RuntimeError("fatal: cannot copy 'x': No space left on device"), OSError("[Errno 69] Disc quota exceeded")):
             with self.subTest(error):
                 self.assertIn("the disk is full", reasons.why(error))
         self.assertEqual(reasons.why(ValueError("empty task")), "empty task")
