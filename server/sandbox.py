@@ -161,7 +161,7 @@ def jailed(script: list[str], net: str = "off", folder: Path | None = None, hist
         raise ValueError(f"net must be one of {NET_MODES}")
     where = folder or root()
     if sys.platform.startswith("linux"):
-        return bwrap_argv(where, script, FORBIDDEN_PATHS, Path.home(), SANDBOX, history=history)
+        return bwrap_argv(where, script, FORBIDDEN_PATHS, Path.home(), SANDBOX, history=history, cache=getattr(_LOCAL, "cache", None))
     return ["/usr/bin/sandbox-exec", "-p", seatbelt_profile(net, where, history), *script]
 
 

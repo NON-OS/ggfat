@@ -34,6 +34,7 @@ from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFO
                      OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
+import build_cache
 import jobstore
 import reasons
 from safety import FROM_THE_WEB, MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
@@ -437,6 +438,7 @@ class Agent:
         try:
             SANDBOX.mkdir(parents=True, exist_ok=True)
             _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen, _LOCAL.stop = job["root"], job["net"], job["id"], "", job["stop"]
+            _LOCAL.cache = build_cache.make()
             cps = Checkpoints(job["root"])
             job["start_commit"] = start_commit = cps.snap("agent start: " + job["task"][:60])
             ctx = model_ctx(MODELS.get(job["model"], {}))
@@ -832,7 +834,9 @@ class Agent:
             parking.clear()
             job["done"] = True
             self.emit(job, "done")
-            for k in ("root", "net", "jid", "seen", "stop"):
+            if cache := getattr(_LOCAL, "cache", None):
+                build_cache.drop(cache)
+            for k in ("root", "net", "jid", "seen", "stop", "cache"):
                 _LOCAL.__dict__.pop(k, None)
 
 

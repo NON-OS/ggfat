@@ -16,9 +16,9 @@ TOOLCHAINS = (".cargo/bin", ".rustup", ".local/bin", ".local/lib", ".local/share
 
 
 def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, workspace: Path, *,
-               history: Path | None = None) -> list[str]:
+               history: Path | None = None, cache: Path | None = None) -> list[str]:
     """cmd wrapped so that it can write only `folder` and see none of `hidden`. `history` is the undo history, which only
-    GGFAT's own git may write."""
+    GGFAT's own git may write, and `cache` what the compilers of this job keep."""
     bw = shutil.which("bwrap")
     if not bw:
         raise PermissionError("agent commands need bubblewrap on Linux: install the package named bubblewrap")
@@ -42,6 +42,8 @@ def bwrap_argv(folder: Path, cmd: list[str], hidden: list[Path], home: Path, wor
     # write to the home folder fails instead of seeming to work and vanishing
     if history:
         a += ["--bind", os.path.realpath(history), os.path.realpath(history)]
+    if cache:
+        a += ["--bind", str(cache), str(cache)]
     a += ["--bind", str(folder), str(folder)]
     git = folder / ".git"
     if git.is_dir() and not git.is_symlink():

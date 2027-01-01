@@ -75,6 +75,8 @@ def run_env(net: str, isolation: str) -> dict:
            "LANG": "en_US.UTF-8", "TERM": "dumb",
            # a .pyc is matched by size and whole seconds: a quick same-size fix would run the old code again
            "PYTHONDONTWRITEBYTECODE": "1"}
+    if cache := _job_local("cache", None):
+        env["GOCACHE"] = str(cache)
     if net == "tor":
         proxy = tor_proxy_for(isolation)
         for k in ("ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"):
