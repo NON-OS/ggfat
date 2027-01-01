@@ -1958,6 +1958,68 @@ index 39715bfc3..e61e17c0a 100644
  struct llama_mmap {
      // list of [first, last) byte ranges within a file
      using ranges = std::vector<std::pair<size_t, size_t>>;
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index ca75d5830..7ffd51a4b 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1,5 +1,7 @@
+ #include "llama-model-loader.h"
+ 
++#include "llama-nonos-lighter.h"
++
+ #include "ggml-alloc.h"
+ #include "ggml.h"
+ #include "gguf.h"
+@@ -683,6 +685,8 @@ llama_model_loader::llama_model_loader(
+             }
+ 
+             bool allow_override_tensor = false;
++            const int64_t lighter = gguf_find_key(ctx_gguf.get(), NONOS_LIGHTER_KEY); // NØNOS
++            uint64_t lighter_of = NONOS_LIGHTER_NONE;
+             if (idx < n_backbone) {
+                 const int kid = gguf_find_key(ctx_gguf.get(), kv_split_no.c_str());
+                 if (kid < 0) {
+@@ -702,8 +706,8 @@ llama_model_loader::llama_model_loader(
+                 }
+                 n_backbone_tensors += gguf_get_n_tensors(ctx_gguf.get());
+             } else {
+-                // an external PLE table replaces the one in the model, if any
+-                allow_override_tensor = is_ple_only(ctx_gguf.get());
++                // an external PLE table replaces the one in the model, if any, and so do lighter tables made from it
++                allow_override_tensor = is_ple_only(ctx_gguf.get()) || lighter >= 0;
+                 const bool numbered = gguf_find_key(ctx_gguf.get(), kv_split_no.c_str()) >= 0 ||
+                     gguf_find_key(ctx_gguf.get(), llm_kv(LLM_KV_SPLIT_COUNT).c_str()) >= 0 ||
+                     gguf_find_key(ctx_gguf.get(), llm_kv(LLM_KV_SPLIT_TENSORS_COUNT).c_str()) >= 0;
+@@ -727,7 +731,15 @@ llama_model_loader::llama_model_loader(
+                     if (!allow_override_tensor || it->second.idx >= n_backbone_files) {
+                         throw std::runtime_error(format("invalid model: tensor '%s' is duplicated", ggml_get_name(cur)));
+                     }
+-                    LLAMA_LOG_INFO("%s: tensor '%s' overridden by %s\n", __func__, tensor_name.c_str(), fname_split);
++                    if (lighter >= 0) {
++                        std::vector<uint8_t> begin(std::min(NONOS_LIGHTER_BEGIN, ggml_nbytes(it->second.tensor)));
++                        files.at(it->second.idx)->seek(it->second.offs, SEEK_SET);
++                        files.at(it->second.idx)->read_raw(begin.data(), begin.size());
++                        lighter_of = nonos_lighter_add(lighter_of, begin.data(), begin.size());
++                        LLAMA_LOG_DEBUG("%s: tensor '%s' overridden by %s\n", __func__, tensor_name.c_str(), fname_split);
++                    } else {
++                        LLAMA_LOG_INFO("%s: tensor '%s' overridden by %s\n", __func__, tensor_name.c_str(), fname_split);
++                    }
+                     n_elements -= ggml_nelements(it->second.tensor);
+                     n_bytes    -= ggml_nbytes(it->second.tensor);
+                     weights_map.erase(it);
+@@ -736,6 +748,12 @@ llama_model_loader::llama_model_loader(
+                 n_bytes    += ggml_nbytes(cur);
+                 weights_map.emplace(tensor_name, llama_tensor_weight(files.back().get(), file_idx, ctx_gguf.get(), cur));
+             }
++            if (lighter >= 0) {
++                if (gguf_get_kv_type(ctx_gguf.get(), lighter) != GGUF_TYPE_UINT64 || gguf_get_val_u64(ctx_gguf.get(), lighter) != lighter_of) {
++                    throw std::runtime_error(format("%s was made from another model", fname_split));
++                }
++                LLAMA_LOG_INFO("%s: nonos_lighter: %d tables taken from %s\n", __func__, (int) gguf_get_n_tensors(ctx_gguf.get()), fname_split);
++            }
+         }
+ 
+         if (n_skipped > 0) {
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
 index db30860ca..99252be44 100644
 --- a/src/llama-moe-cache.cpp
@@ -3721,6 +3783,31 @@ index 000000000..fc4939f76
 +        open(backend);
 +    }
 +};
+diff --git a/src/llama-nonos-lighter.h b/src/llama-nonos-lighter.h
+new file mode 100644
+index 000000000..13c9dcf22
+--- /dev/null
++++ b/src/llama-nonos-lighter.h
+@@ -0,0 +1,19 @@
++// NØNOS: a second file can hold some tables of a model in a lighter format (engine/lighter.cpp writes it, --shard loads it).
++// It names the model it belongs to by how the replaced tables begin, because two finetunes of one model differ in nothing else.
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++
++constexpr const char * NONOS_LIGHTER_KEY   = "nonos.lighter.of";
++constexpr size_t       NONOS_LIGHTER_BEGIN = 4096;
++constexpr uint64_t     NONOS_LIGHTER_NONE  = 0;
++
++// the sum does not depend on the order of the tables (FNV-1a for each of them)
++inline uint64_t nonos_lighter_add(uint64_t sum, const void * begin, size_t size) {
++    uint64_t hash = 14695981039346656037ull;
++    for (size_t i = 0; i < size; ++i) {
++        hash = (hash ^ ((const uint8_t *) begin)[i]) * 1099511628211ull;
++    }
++    return sum + hash;
++}
 diff --git a/src/llama-nonos-timing.h b/src/llama-nonos-timing.h
 new file mode 100644
 index 000000000..c3f46014e

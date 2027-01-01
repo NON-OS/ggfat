@@ -103,6 +103,11 @@ mkdir -p "$OUT"
 [[ ! -f $OUT/llama-server ]] || cp "$OUT/llama-server" "$OUT/llama-server.previous"
 cp build/bin/llama-server "$OUT/llama-server.new"
 mv -f "$OUT/llama-server.new" "$OUT/llama-server"      # a model that is running keeps the file it started from
+# writes the tables that stay in memory in a lighter format. ggml uses OpenMP where cmake found it
+openmp=$(sed -n 's/^OpenMP_CXX_FLAGS:STRING=//p' build/CMakeCache.txt)
+[[ $openmp == -* ]] || openmp=
+# shellcheck disable=SC2086
+c++ -std=c++17 -O2 $openmp "$HERE/lighter.cpp" -I ggml/include -I src "$(find build -name libggml-base.a)" -lpthread -o "$OUT/lighter"
 if [[ $OS == Darwin ]]; then      # for `ggfat speed --gpu`
   clang++ -std=c++17 -O2 "$HERE/skip_bench.cpp" -I ggml/include $(find build -name 'libggml*.a') \
     -framework Foundation -framework Metal -framework MetalKit -framework Accelerate -o "$OUT/skip_bench"
