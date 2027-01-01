@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import time
 from pathlib import Path
 
 import jobstore
@@ -82,6 +83,26 @@ def session(jid: str, *, files: bool = False) -> None:
         project_memory.forget(root)
         if files:
             shutil.rmtree(root)
+
+
+def old_sessions(days: float, *, files: bool = False, only_look: bool = False) -> dict:
+    """Deletes the finished sessions that ended more than `days` ago. `files` also deletes the folders GGFAT made for them,
+    when no newer session uses one. A folder that was the user's always stays. `only_look` says what would go."""
+    limit = time.time() - days * 86400
+    busy = {Path(j["root"]) for j in list(AGENT.jobs.values()) if not j["done"]}
+    if (project := PROJECTS.current() or {}).get("status") in OPEN:
+        busy.add(Path(project["root"]))
+    rows = AGENT.sessions()
+    old = [s for s in rows if s["status"] != "running" and s["ended"] < limit and Path(s["folder"]) not in busy]
+    kept_by = {s["folder"] for s in rows if s not in old}
+    folders = sorted({s["folder"] for s in old if s["folder"] not in kept_by and made_by_ggfat(Path(s["folder"])) and Path(s["folder"]).is_dir()})
+    if not only_look:
+        for s in old:
+            session(s["id"])
+        for folder in folders if files else []:
+            shutil.rmtree(folder)
+        log(f"deleted {len(old)} old sessions" + (f" and {len(folders)} folders" if files else ""))
+    return {"sessions": len(old), "folders": [Path(f).name for f in folders]}
 
 
 def all_sessions() -> int:

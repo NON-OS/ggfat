@@ -152,6 +152,33 @@ class Erase(ProjectFolder):
                 attempt()
         self.assertIn(jid, agent.AGENT.jobs)
 
+    def test_cleaning_up_takes_only_what_is_old(self):
+        made = {name: Path(tempfile.mkdtemp(prefix=f"nl-{name}-", dir=erase.SANDBOX)) for name in ("old", "shared", "busy")}
+        mine = self.home / "mine"
+        mine.mkdir()
+        for folder in (*made.values(), mine):
+            self.addCleanup(erase.shutil.rmtree, folder, True)
+            write(folder, {"work.txt": "work"})
+        for name, root in (*made.items(), ("mine", mine)):
+            self.session(name, root)
+        new = agent.AGENT.jobs[self.session("new one", made["shared"])]
+        new["events"][0]["t"] = erase.time.time()
+        running = agent.AGENT.new_job("still going", "m", True, made["busy"])
+        running["events"] = [{"kind": "step", "t": 1.0}]
+        seen = erase.old_sessions(1, only_look=True)
+        self.assertEqual(seen, {"sessions": 3, "folders": [made["old"].name]})
+        self.assertEqual(len(agent.AGENT.sessions()), 6)
+        erase.old_sessions(1, files=True)
+        self.assertEqual({s["task"] for s in agent.AGENT.sessions()}, {"new one", "busy", "still going"})
+        self.assertEqual([f.exists() for f in (made["old"], made["shared"], made["busy"], mine / "work.txt")], [False, True, True, True])
+
+    def test_cleaning_up_keeps_the_folders_unless_asked(self):
+        folder = Path(tempfile.mkdtemp(prefix="nl-old-", dir=erase.SANDBOX))
+        self.addCleanup(erase.shutil.rmtree, folder, True)
+        self.session("old", folder)
+        erase.old_sessions(1)
+        self.assertEqual((agent.AGENT.sessions(), folder.is_dir()), ([], True))
+
     def test_all_sessions(self):
         self.session(SECRET)
         project_store.save({"id": "a" * 12, "goal": SECRET, "status": "done", "milestones": []})

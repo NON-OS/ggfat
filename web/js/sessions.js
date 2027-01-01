@@ -62,5 +62,22 @@ function render() {
   $("#sessList").replaceChildren(...rows.map(row));
   if (!rows.length) $("#sessList").innerHTML = `<li class="none">${all.length ? "No match" : "Your tasks will be listed here"}</li>`;
 }
+const DAYS = 1;
+$("#sessClean").onclick = async () => {
+  const old = await api("/api/agent/clean", { days: DAYS, look: true });
+  if (old.error || !old.sessions) return void await ask({ title: "Nothing to clean up", text: old.error || "No task ended more than a day ago.", yes: "OK" });
+  const names = old.folders.slice(0, 12).join(", ") + (old.folders.length > 12 ? ` and ${old.folders.length - 12} more` : "");
+  const yes = await ask({
+    title: `Delete ${old.sessions} old ${old.sessions === 1 ? "task" : "tasks"}?`,
+    text: "Every task that ended more than a day ago goes for good, with its log, receipts, project memory and undo history. Folders that were yours before always stay.",
+    yes: "Delete",
+    more: old.folders.length ? `Also delete the folders GGFAT made for them, with everything in them: ${names}` : "",
+  });
+  if (!yes) return;
+  const gone = await api("/api/agent/clean", { days: DAYS, look: false, files: yes.more });
+  if (gone.error) await ask({ title: "Not deleted", text: gone.error, yes: "OK" });
+  await loadSessions();
+  if (state.lastJob && !all.some((s) => s.id === state.lastJob)) deleted(state.lastJob);
+};
 $("#sessFind").addEventListener("input", render);
 loadSessions();

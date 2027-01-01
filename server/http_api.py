@@ -196,6 +196,11 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 except (KeyError, ValueError) as e:
                     return self._json({"error": str(e) if isinstance(e, ValueError) else "no such session"}, 409)
                 return self._json({"ok": True})
+            if path == "/api/agent/clean":
+                try:
+                    return self._json(erase.old_sessions(max(0.0, float(body["days"])), files=body.get("files") is True, only_look=body.get("look") is not False))
+                except (KeyError, TypeError, ValueError) as e:
+                    return self._json({"error": f"not cleaned: {e}"}, 409)
             if path == "/api/agent/delete-all":
                 try:
                     return self._json({"ok": True, "sessions": erase.all_sessions()})

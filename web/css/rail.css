@@ -16,6 +16,7 @@
 #rail:not(:has(.list:not([hidden]))) #pulse { margin-top: auto; }
 .listhead { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 0 12px; }
 .listhead h2 { font-size: 13px; font-weight: 650; color: var(--rail-soft); }
+#sessClean { font-size: 13px; padding: 4px 9px; margin: 0 6px 0 auto; border-color: transparent; color: var(--rail-soft); background: none; }
 #rail .plus { font-size: 13px; padding: 4px 11px; background: var(--rail-on); color: var(--rail-on-ink); }
 .list input { border-color: transparent; background: var(--rail-fill); font-size: 13px; }
 .list ::placeholder { color: var(--rail-ink); opacity: .7; }
