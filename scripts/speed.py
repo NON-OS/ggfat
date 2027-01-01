@@ -8,6 +8,7 @@
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
+    ggfat speed --record --handover   only the first of those, with and without sending a layer to the GPU before its experts are in
     ggfat speed --record qwen4u the 35B on the NØNOS engine, with its helper, and stopping guesses in time
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
@@ -80,6 +81,9 @@ BEST = {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}         # the fastest one
 RECORD = {"helper, lean 6.4, copies": BEST,
           "helper while 30% sure of all, lean 6.4, copies": {**BEST, tuned.JOINT: "0.3"},
           "helper while 30% sure of all, lean 6.4, steady copies": {**BEST, tuned.JOINT: "0.3", tuned.COPY: "1"}}
+# `--record --handover`: the same setup with and without the rest of a layer waiting on the GPU for its experts
+HANDOVER = "LLAMA_MOE_HANDOVER"
+GATED = {"helper, lean 6.4, copies": BEST, "helper, lean 6.4, sent ahead, copies": {**BEST, HANDOVER: "1"}}
 # the same for the 35B, which is whole in memory: there is nothing to lean toward, but the engine's other gains may serve it too.
 # These run on the NØNOS engine and not on the llama.cpp it uses now
 WHOLE = {"our engine": {"LLAMA_METAL_CHUNK": "32"},
@@ -620,6 +624,7 @@ def main() -> None:
     parser.add_argument("--engine", action="store_true")
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--record", action="store_true")
+    parser.add_argument("--handover", action="store_true")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--after", action="store_true")
@@ -646,6 +651,8 @@ def main() -> None:
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
     if args.where and args.prompt and args.models == ["qwen4u"]:
         parser.error("--where --prompt is about the experts the 180B streams")
+    if args.handover and (not args.record or args.models == ["qwen4u"]):
+        raise SystemExit("--handover goes with --record, and is for the 180B.")
     if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot or args.models):
         parser.error("--context compares the 35B with itself, on its own")
     keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
@@ -701,7 +708,7 @@ def main() -> None:
         if args.record:
             if not helper:
                 raise SystemExit("This needs the helper model that belongs to it: give its file with --helper.")
-            alone, tries = f"helper, {max(AHEAD)} ahead", RECORD if key in STREAMED else WHOLE
+            alone, tries = f"helper, {max(AHEAD)} ahead", WHOLE if key not in STREAMED else GATED if args.handover else RECORD
             ways = {NOW: ways[NOW], **{way: ways[alone if "helper" in way else NOW] for way in tries}}
             if key not in STREAMED:
                 ours = engine.engine_binary({"engine": "nonos"})
@@ -735,6 +742,8 @@ def main() -> None:
                     print(f"      GPU clock {', '.join(clocks)} MHz" + (f", started at {starts_at:.0f} C" if starts_at else ""), flush=True)
                 if "LLAMA_MOE_EARLY" in (switches.get(way) or {}) and log.exists() and "read early:" not in log.read_text(errors="replace"):
                     raise SystemExit("This engine cannot read ahead yet. Build the new one with engine/build.sh, then run this again.")
+                if HANDOVER in (switches.get(way) or {}) and log.exists() and "hand-over:" not in log.read_text(errors="replace"):
+                    raise SystemExit("This engine cannot send a layer ahead of its experts. Build the new one with engine/build.sh, then run this again.")
                 if log.exists() and (why := where_time_goes(log.read_text(errors="replace"))):
                     whys[way] = why
                     print(f"      {why}", flush=True)
