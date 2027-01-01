@@ -30,13 +30,17 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   linux:
-    name: safety tests (Linux sandbox)
+    name: safety tests (Linux sandbox, Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]      # the oldest that scripts/install-linux.sh accepts, and the one of the Mac
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python }}
       - name: Install what scripts/install-linux.sh installs
         run: |
           sudo apt-get update -q
