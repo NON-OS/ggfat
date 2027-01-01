@@ -1,0 +1,38 @@
+diff --git a/common/speculative.cpp b/common/speculative.cpp
+index f0e015c1a..8bcf21421 100644
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -2255,6 +2255,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+     void draft(common_speculative_draft_params_vec & dparams) override {
+         auto & ctx_dft = params.ctx_dft;
+ 
++        static FILE * probe = getenv("SPEC_PROBE") ? fopen(getenv("SPEC_PROBE"), "w") : nullptr;
+         batch.clear();
+ 
+         // keep track of which sequences are still drafting
+@@ -2355,6 +2356,12 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+                     continue;
+                 }
+ 
++                if (probe != nullptr) {
++                    if (i == 0) {
++                        fprintf(probe, "%d %d", (int) dparams[seq_id].pos0, (int) dparams[seq_id].id_last);
++                    }
++                    fprintf(probe, " %d:%.5f:%d:%d", (int) id, cur_p->data[0].p, (int) cur_p->data[1].id, (int) cur_p->data[2].id);
++                }
+                 common_sampler_accept(smpl, id, true);
+ 
+                 auto & dp = dparams.at(seq_id);
+@@ -2413,6 +2420,12 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+                 continue;
+             }
+ 
++            // written down and thrown away: so the model writes one token a pass, and there is a guess from every position
++            if (probe != nullptr) {
++                fprintf(probe, "\n");
++                fflush(probe);
++                dp.result->clear();
++            }
+             if (dp.result->size() < (size_t) params.n_min) {
+                 dp.result->clear();
+             }
