@@ -78,15 +78,16 @@ class Temporary(unittest.TestCase):
         env = {**os.environ, "NONOS_LOCAL_HOME": str(home), "NONOS_LOCAL_PORT": str(port)}
         with mock.patch.dict(os.environ, env):
             left = self.killed("import temporary; folder = temporary.make('a-', sys.argv[2])")
-        with subprocess.Popen([sys.executable, str(Path(SERVER) / "nonos_local.py")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as server:
+        said = self.place / "said"
+        with said.open("wb") as out, subprocess.Popen([sys.executable, str(Path(SERVER) / "nonos_local.py")], env=env, stdout=out, stderr=out) as server:
             try:
                 until = time.monotonic() + 15
                 while (left.exists() or (home / "parked/project").exists()) and time.monotonic() < until:
                     time.sleep(0.05)
             finally:
                 server.terminate()
-        self.assertFalse(left.exists())
-        self.assertFalse((home / "parked/project").exists())
+        self.assertFalse(left.exists(), said.read_text())
+        self.assertFalse((home / "parked/project").exists(), said.read_text())
 
     def test_conversations_of_an_earlier_start_go_and_those_of_this_one_stay(self):
         old, new = parking.folder() / "project", parking.folder() / "now"

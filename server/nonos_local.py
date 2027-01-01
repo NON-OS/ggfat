@@ -17,6 +17,7 @@ import os
 import threading
 import time
 import signal
+import socketserver
 import sys
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: F401  kept as names of this module
@@ -101,6 +102,16 @@ def after_a_kill() -> None:
         log(f"what an earlier GGFAT left could not be deleted: {e.strerror}")
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        """Python's own asks a name server what this computer is called. On a Mac without an answer that took 35 seconds, and with Tor
+        only nothing may ask outside of Tor."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def main() -> None:
     SANDBOX.mkdir(parents=True, exist_ok=True)
     for private in ("dashboard.log", "backend.log", "checkpoints", "receipts"):
@@ -108,9 +119,8 @@ def main() -> None:
             os.chmod(HOME / private, 0o700 if (HOME / private).is_dir() else 0o600)
     signing.seal_old_receipts()
     threading.Thread(target=battery_watch, daemon=True).start()
-    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    srv = Server((HOST, PORT), Handler)
     threading.Thread(target=after_a_kill, daemon=True).start()
-    srv.daemon_threads = True
     log(f"GGFAT on http://{HOST}:{PORT}  (models in {HOME}, sandbox {SANDBOX})")
     if FINGERPRINTS:
         FINGERPRINTS.busy = BACKEND.busy

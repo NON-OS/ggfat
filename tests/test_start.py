@@ -30,6 +30,13 @@ class Start(unittest.TestCase):
         run = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60)
         self.assertEqual((run.returncode, run.stdout.splitlines()[-1:]), (0, ["([], '', '')"]), run.stderr[-500:])
 
+    def test_the_dashboard_starts_without_asking_a_name_server(self):
+        code = ("import sys; sys.path[:0] = ['tests', 'server']; import throwaway, nonos_local, socket; from unittest import mock\n"
+                "with mock.patch.object(socket, 'getfqdn', side_effect=AssertionError('asked')), nonos_local.Server(('127.0.0.1', 0), nonos_local.Handler) as server:\n"
+                "    print(server.server_name, server.server_port == server.server_address[1])")
+        run = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60)
+        self.assertEqual((run.returncode, run.stdout.splitlines()[-1:]), (0, ["127.0.0.1 True"]), run.stderr[-500:])
+
     def test_both_installers_ask_for_the_cryptography_package(self):
         for name in ("install.sh", "install-linux.sh"):
             self.assertRegex((REPO / "scripts" / name).read_text(), r'(?m)^[^#\n]*install .*-r "\$REPO/scripts/requirements\.txt"', name)
