@@ -77,6 +77,13 @@ class Limits(unittest.TestCase):
                 claims.append((f"{model['id']} on {chip}", speed - 0.5, gbs, SIZES[model["id"]]["pass_bytes"], guesses + 1))     # it is rounded
         self.below(claims)
 
+    def test_the_limit_ggfat_fit_shows_is_one(self):
+        """A token needs one row of the table of words, so that table does not make the limit lower."""
+        source = in_memory(gguf([("token_embd.weight", 3200), ("output.weight", 3200), ("blk.0.attn_q.weight", 3200)]))
+        fit = predict(anatomy(source), {"ram_gib": 24, "vram_gib": 0, "disk_gb": 500, "ssd_gbs": 5, "memory_gbs": 153})
+        limit, = verdicts([f"L {153 * 10**9} {model_sizes.least_moved(source)} 1"])
+        self.assertGreaterEqual(fit["memory_tok_s"] * 1000, int(limit))
+
     def test_ggfat_fit_does_the_arithmetic_of_the_model(self):
         rng = random.Random(20270111)
         cases, shown = [], []

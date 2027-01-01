@@ -51,8 +51,11 @@ def anatomy(sources: list[tuple[Reader, int]]) -> dict:
     count, used = _setting(settings, "expert_count"), _setting(settings, "expert_used_count")
     if experts and not 0 < used <= count:
         raise ValueError("the GGUF header has experts but not how many a token uses")
+    # A token needs one row of the table of words, unless the same table also picks the next word.
+    words = {t["name"]: t["bytes"] for t in tensors}
+    rows = words.get("token_embd.weight", 0) if "output.weight" in words else 0
     return {"name": str(settings.get("general.name", "")), "expert_layers": len(layers), "expert_count": count,
-            "total_gb": (dense + tables + experts) / GB, "dense_gb": dense / GB, "tables_gb": tables / GB,
+            "total_gb": (dense + tables + experts) / GB, "dense_gb": dense / GB, "rows_gb": rows / GB, "tables_gb": tables / GB,
             "experts_gb": experts / GB, "active_gb": experts / count * used / GB if experts else 0.0}
 
 
@@ -70,7 +73,7 @@ def predict(model: dict, machine: dict) -> dict:
         mode = "stream"
     else:
         mode = "no"
-    per_token = dense + active
+    per_token = dense - model.get("rows_gb", 0.0) + active
     return {"mode": mode, "budget_gb": budget, "cache_gb": cache,
             "fits_disk": model["total_gb"] + DISK_HEADROOM_GB <= machine["disk_gb"],
             "memory_tok_s": machine["memory_gbs"] / per_token if per_token else 0.0,
