@@ -7,16 +7,23 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import tarfile
 import tempfile
+import time
 import zlib
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
+from config import log
+
 MAX_DOWNLOAD = 60_000_000
 MAX_UNPACKED = 300_000_000
 MAX_FILES = 20_000
-SECONDS = 120                  # the download takes this long at most
+SECONDS = 240                  # one download takes this long at most
+CONNECT_SECONDS = 20           # a Tor route that has not got through by then rarely does
+ROUTES = 5                     # Tor routes tried: on 1 January two of three could not reach GitHub's archives
+ALL_SECONDS = 360              # no new route is tried after this
 SINGLE_FILES = 2               # files of one repository the agent may fetch by themselves before it has to take all of it
 
 _NAME = r"([\w.-]+)"
@@ -111,8 +118,27 @@ def unpack(raw: bytes, base: Path, name: str, refuse: Callable[[str, str], str |
     return files, size, left_out
 
 
-def get(url: str, base: Path, fetch: Callable[[str], bytes], refuse: Callable[[str, str], str | None]) -> str:
-    """Downloads the repository into the work folder and says what is there."""
+def _by_any_route(fetch: Callable[[str, int], bytes], address: str, stopped: Callable[[], bool]) -> bytes:
+    """The download, over a new Tor route each time one fails."""
+    began, failed = time.monotonic(), ""
+    for route in range(ROUTES):
+        if stopped() or (route and time.monotonic() - began > ALL_SECONDS):
+            break
+        try:
+            raw = fetch(address, route)
+            if raw[:2] != b"\x1f\x8b" or _is_whole(raw):        # an answer that is no archive is an answer: the repository is not there
+                return raw
+            failed = "the download broke off"
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            failed = str(e)[:200]
+        log(f"get_repo: route {route + 1} of {ROUTES} failed: {failed}")
+    raise ValueError(f"the repository could not be downloaded, over {route + 1} Tor routes. The last one said: {failed or 'stopped'}. Call get_repo once more, or "
+                     "tell the user that it cannot be reached now. Do not fetch its files one by one")
+
+
+def get(url: str, base: Path, fetch: Callable[[str, int], bytes], refuse: Callable[[str, str], str | None],
+        stopped: Callable[[], bool] = lambda: False) -> str:
+    """Downloads the repository into the work folder and says what is there. `fetch` gets the address and the number of the try."""
     found = locate(url)
     if not found:
         raise ValueError("give the link of a repository on github.com or gitlab.com, like https://github.com/OWNER/NAME")
@@ -124,7 +150,7 @@ def get(url: str, base: Path, fetch: Callable[[str], bytes], refuse: Callable[[s
         return f"{folder}/ is already in the work folder. Read it there, with find_symbol, search and read_file."
     if folder and (why := refuse(str(base), folder)):
         raise PermissionError(f"{folder} is {why}")
-    files, size, left_out = unpack(fetch(archive(site, owner, name, ref)), base, folder, refuse)
+    files, size, left_out = unpack(_by_any_route(fetch, archive(site, owner, name, ref), stopped), base, folder, refuse)
     return (f"{owner}/{name} ({'newest version' if ref == 'HEAD' else ref}) is in {folder + '/' if folder else 'the work folder'}: {files} files, {max(1, size // 1000)} KB"
             + (f". {left_out} links or key files were left out" if left_out else "")
             + ". It is all on this computer now: do not fetch its files from the web. Use tree, find_symbol, search and read_file.")

@@ -51,7 +51,7 @@ class Links(unittest.TestCase):
 
 class Unpacking(ProjectFolder):
     def get(self, raw, url=LINK):
-        return repo_fetch.get(url, self.dir, lambda address: raw, write_refusal)
+        return repo_fetch.get(url, self.dir, lambda address, route: raw, write_refusal)
 
     def test_the_files_arrive(self):
         told = self.get(packed({"tool-abc/README.md": "hello", "tool-abc/src/run.sh": "echo"}))
@@ -93,6 +93,30 @@ class Unpacking(ProjectFolder):
         self.assertEqual((self.dir / "tool/mine.txt").read_text(), "mine")
         self.get(packed({"t/a": "1"}), LINK + "/tree/v1.2")
         self.assertTrue((self.dir / "tool-v1.2/a").is_file())
+
+    def test_a_route_that_fails_is_left_for_a_new_one(self):
+        raw, tried = packed({"t/a": "1" * 500}), []
+
+        def fetch(address, route):
+            tried.append(route)
+            if route == 0:
+                raise RuntimeError("curl: (28) Connection timed out")
+            return raw[:60] if route == 1 else raw
+        self.assertIn("1 files", repo_fetch.get(LINK, self.dir, fetch, write_refusal))
+        self.assertEqual(tried, [0, 1, 2])
+
+    def test_it_ends_when_no_route_works_or_the_job_is_stopped(self):
+        tried = []
+
+        def fetch(address, route):
+            tried.append(route)
+            raise RuntimeError("no way through")
+        with self.assertRaisesRegex(ValueError, "no way through"):
+            repo_fetch.get(LINK, self.dir, fetch, write_refusal)
+        self.assertEqual(len(tried), repo_fetch.ROUTES)
+        with self.assertRaises(ValueError):
+            repo_fetch.get(LINK, self.dir, fetch, write_refusal, lambda: len(tried) > repo_fetch.ROUTES)
+        self.assertEqual(len(tried), repo_fetch.ROUTES + 1)
 
     def test_all_or_nothing(self):
         whole = packed({f"t/{n}": "x" * 500 for n in range(50)})

@@ -123,12 +123,13 @@ class Tor:
             return False
 
     def fetch(self, url: str, timeout: float = 30, isolation: str = "nonos-misc",
-              via_tor: bool | None = None, max_bytes: int = 4_000_000) -> bytes:
+              via_tor: bool | None = None, max_bytes: int = 4_000_000, *, connect: float | None = None) -> bytes:
         """GET through Tor when enabled; refuse to go direct if Tor is down.
         Redirects are followed by hand so every hop is checked against
         url_host_refusal. Through Tor the hostname is never resolved here
         (socks5h); direct mode resolves it once, refuses private addresses
-        and pins curl to that address."""
+        and pins curl to that address. `connect` gives up on a route that does not get through in that many seconds,
+        or then stands still."""
         via_tor = True if tor_only() else (self.enabled if via_tor is None else via_tor)
         if via_tor and not self.running():
             raise RuntimeError("Tor is on but not running (brew services start tor); refusing to go direct")
@@ -139,6 +140,8 @@ class Tor:
                 raise FetchRefused(why)
             cmd = ["curl", "-q", "-sS", "--max-time", str(int(timeout)), "-A", "Mozilla/5.0",
                    "--max-filesize", str(max_bytes), "--proto", "=http,https"]
+            if connect:
+                cmd += ["--connect-timeout", str(int(connect)), "--speed-limit", "200", "--speed-time", str(int(connect))]
             if via_tor:
                 cmd += ["--noproxy", "", "--proxy", tor_proxy_for(isolation)]   # NO_PROXY would go direct
             else:

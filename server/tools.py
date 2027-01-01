@@ -243,9 +243,10 @@ def run_tool(name: str, args: dict) -> str:
         if why:
             raise FetchRefused(f"fetch refused: {why}")
         if name == "get_repo":
-            return repo_fetch.get(url, real, lambda address: TOR.fetch(
-                address, timeout=repo_fetch.SECONDS, isolation="nonos-" + _job_local("jid", "fetch"), via_tor=True,
-                max_bytes=repo_fetch.MAX_DOWNLOAD), write_refusal)
+            stop = _job_local("stop", None)
+            return repo_fetch.get(url, real, lambda address, route: TOR.fetch(
+                address, timeout=repo_fetch.SECONDS, isolation=f"nonos-{_job_local('jid', 'fetch')}-{route}", via_tor=True,
+                max_bytes=repo_fetch.MAX_DOWNLOAD, connect=repo_fetch.CONNECT_SECONDS), write_refusal, lambda: bool(stop and stop.is_set()))
         raw = TOR.fetch(x_posts.address(url), isolation="nonos-" + _job_local("jid", "fetch"), via_tor=True)
         return x_posts.text_of(url, raw, strip_html)[:15000]
     raise ValueError(f"unknown tool {name}")
