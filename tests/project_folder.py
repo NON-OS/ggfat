@@ -28,6 +28,12 @@ class ProjectFolder(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp(prefix="nl-project-", dir=nl.SANDBOX)).resolve()
         self.addCleanup(shutil.rmtree, self.dir, True)
 
+    def enter(self, manager):
+        """Enters a context until the test ends, as enterContext does from Python 3.11 on."""
+        value = manager.__enter__()
+        self.addCleanup(manager.__exit__, None, None, None)
+        return value
+
 
 class ScriptedAgent(ProjectFolder):
     BAD, GOOD = "def add(a, b):\n    return a - b\n", "def add(a, b):\n    return a + b\n"

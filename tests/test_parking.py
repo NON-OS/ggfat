@@ -37,8 +37,8 @@ class Engine(http.server.BaseHTTPRequestHandler):
 class Parking(ScriptedAgent):
     def setUp(self):
         super().setUp()
-        self.enterContext(mock.patch.object(parking, "FOLDER", Path(self.enterContext(tempfile.TemporaryDirectory())) / "parked"))
-        self.enterContext(mock.patch.object(Engine, "refuses", False))
+        self.enter(mock.patch.object(parking, "FOLDER", Path(self.enter(tempfile.TemporaryDirectory())) / "parked"))
+        self.enter(mock.patch.object(Engine, "refuses", False))
         server = http.server.HTTPServer(("127.0.0.1", 0), Engine)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)

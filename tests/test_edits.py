@@ -1,4 +1,5 @@
 """The agent's edits: land despite wrong indentation, never guess, and report a file that no longer parses."""
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -37,6 +38,12 @@ class Edits(ProjectFolder):
         self.assertNotIn("WARNING", nl.run_tool("write_file", {"path": "a.py", "content": self.SRC}))
         self.assertIn("indentation adjusted", nl.run_tool("edit_file", {"path": "a.py", "old": "x = 1\nreturn x", "new": "return 1"}))
         self.assertIn("no longer parses", nl.run_tool("write_file", {"path": "a.json", "content": "{,}"}))
+
+    def test_a_python_that_cannot_read_toml_still_starts(self):
+        code = ("import sys; sys.modules['tomllib'] = None; sys.path.insert(0, sys.argv[1])\n"      # None: as if it was not there
+                "import edits; from pathlib import Path; print(edits.syntax_note(Path('a.toml'), 'x = ') == '')")
+        said = subprocess.run([sys.executable, "-c", code, str(Path(edits.__file__).parent)], capture_output=True, text=True, check=False)
+        self.assertEqual((said.stdout, said.stderr), ("True\n", ""))
 
 
 if __name__ == "__main__":

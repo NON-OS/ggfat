@@ -4,8 +4,12 @@ from __future__ import annotations
 import ast
 import difflib
 import json
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:      # Python 3.10 cannot read TOML, so there a broken .toml goes unnoticed
+    tomllib = None
 
 
 MAX_LINES_COMPARED = 20_000
@@ -77,7 +81,7 @@ def syntax_note(path: Path, text: str) -> str:
             ast.parse(text)
         elif path.suffix == ".json":
             json.loads(text)
-        elif path.suffix == ".toml":
+        elif path.suffix == ".toml" and tomllib:
             tomllib.loads(text)
     except SyntaxError as e:
         return f"\nWARNING: the file no longer parses: {e.msg}, line {e.lineno}. Fix this before anything else."

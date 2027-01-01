@@ -39,11 +39,11 @@ class ProjectMemory(ScriptedAgent):
     def setUp(self):
         super().setUp()
         self.engine = Engine()
-        self.enterContext(mock.patch.object(memory, "FOLDER", Path(self.enterContext(tempfile.TemporaryDirectory())) / "learned"))
-        self.enterContext(mock.patch.object(memory, "_key", lambda: b"k" * 32))
-        self.enterContext(mock.patch.object(memory, "GROUP_CHARS", 60))
-        self.enterContext(mock.patch.object(memory, "CHUNK", 50))
-        self.enterContext(mock.patch.object(parking, "ask", self.engine.ask))
+        self.enter(mock.patch.object(memory, "FOLDER", Path(self.enter(tempfile.TemporaryDirectory())) / "learned"))
+        self.enter(mock.patch.object(memory, "_key", lambda: b"k" * 32))
+        self.enter(mock.patch.object(memory, "GROUP_CHARS", 60))
+        self.enter(mock.patch.object(memory, "CHUNK", 50))
+        self.enter(mock.patch.object(parking, "ask", self.engine.ask))
         for n, name in enumerate(("a", "b", "c")):
             write(self.dir, {f"{name}.py": f"def {name}():\n    return '{name * 30}'\n"})
             memory.os.utime(self.dir / f"{name}.py", (n + 1, n + 1))
