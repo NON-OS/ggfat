@@ -22,18 +22,25 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 import safe_write
 
 SERVICE, ACCOUNT = "nonos-local-chats", "vault"
+NOT_THERE = (44, 37)           # how `security` ends when the Keychain has no such entry, and when there is no Keychain
 ID_RE = re.compile(r"^[a-f0-9]{16}$")
 
 
 def _keychain_get() -> bytes | None:
     r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"],
                        capture_output=True, text=True, timeout=20)
-    return bytes.fromhex(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+    if r.returncode in NOT_THERE:
+        return None
+    if r.returncode or not r.stdout.strip():         # locked, or access was denied: the key is there all the same
+        raise RuntimeError("the Keychain did not give out the key of your chats. Unlock it, allow GGFAT to read the entry "
+                           f"{SERVICE}, and try again. Nothing was changed")
+    return bytes.fromhex(r.stdout.strip())
 
 
 def _keychain_put(key: bytes) -> bool:
     # `security -i` reads the command from stdin, so the key never appears in the process list.
-    cmd = f"add-generic-password -U -s {SERVICE} -a {ACCOUNT} -l \"GGFAT chat history\" -w {key.hex()}\n"
+    # Without -U, so an entry that is there is never replaced: every chat would be lost with its key.
+    cmd = f"add-generic-password -s {SERVICE} -a {ACCOUNT} -l \"GGFAT chat history\" -w {key.hex()}\n"
     r = subprocess.run(["security", "-i"], input=cmd, capture_output=True, text=True, timeout=20)
     return r.returncode == 0 and _keychain_get() == key
 
@@ -46,14 +53,13 @@ def load_key(home: Path, use_keychain: bool | None = None) -> tuple[bytes, str]:
         key = _keychain_get()
         if key:
             return key, "keychain"
-        key = secrets.token_bytes(32)
-        if _keychain_put(key):
-            return key, "keychain"
     path = home / "chats.key"
     if path.exists() and (kept := path.read_text().strip()):       # empty: made on a full disk, and it never sealed anything
         return bytes.fromhex(kept), "file"
     path.unlink(missing_ok=True)
     key = secrets.token_bytes(32)
+    if use_keychain and _keychain_put(key):
+        return key, "keychain"
     safe_write.write(path, key.hex(), new=True)
     return key, "file"
 
