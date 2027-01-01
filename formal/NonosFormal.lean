@@ -4,4 +4,8 @@ import NonosFormal.Network
 import NonosFormal.Guess
 import NonosFormal.GuessRun
 import NonosFormal.GuessCase
+import NonosFormal.Cache
+import NonosFormal.CacheRoom
+import NonosFormal.CacheReads
+import NonosFormal.CacheCase
 import NonosFormal.Check

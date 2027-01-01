@@ -4,8 +4,10 @@ This folder is a Lean 4 project. It states rules of the program as small
 functions, proves properties of those functions, and builds an executable
 that Python tests use to check the models against the real code: the agent's
 safety policy in `server/sandbox.py` (`path_allowed`, `seatbelt_profile`) and
-`server/safety.py` (`needs_approval`, `is_tainting`), and the loop of the
-engine that checks guessed tokens (`common/sampling.cpp` of llama.cpp).
+`server/safety.py` (`needs_approval`, `is_tainting`), and two parts of the
+engine, the loop that checks guessed tokens (`common/sampling.cpp` of
+llama.cpp) and the tables of the expert cache (`moe_cache_lru` in
+`src/llama-moe-cache.cpp`).
 
 The engine as a whole is not verified. Models of the parts named here are.
 
@@ -29,7 +31,7 @@ each verdict is the expected one.
 
 The differential tests, from the repository root:
 
-    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess -v
+    PYTHONPATH=tests python3 -m unittest test_formal_diff test_formal_guess test_formal_cache -v
 
 The tests of the engine compile its real C++, so they need a C++ compiler and
 the llama.cpp folder that `engine/build.sh` clones, or `LLAMA_SRC=folder` with
@@ -117,6 +119,27 @@ text, so samplers that remember and grammars are covered.
   position the same choice as computing the tokens before it one at a time.
   `answer_can_change_without_the_assumption` shows it is needed.
 
+The expert cache (`NonosFormal/Cache.lean`, `CacheRoom.lean`). The cache has
+fewer slots than the model has experts, and a pass gives slots away to read in
+what it is missing. The theorems take the choice of the slot as given and hold
+for every rule of choice, so for the stock rule and the NØNOS rule.
+
+- `fill_good` and `slots_differ`: after any number of passes the two tables
+  agree. A slot holds the expert the table says, and no two experts share one.
+- `fill` refuses a choice that would give away the slot of an expert this pass
+  picked. `picks_are_there`: then every picked expert has its slot when the
+  pass is planned, if each missing one was filled.
+- `a_slot_is_free`: when a pass picks no more experts than there are slots,
+  there is always a slot to give away.
+
+Reads that are still running (`NonosFormal/CacheReads.lean`). These theorems
+are about the plan only and are NOT yet compared with the code that starts the
+reads and waits for them, so they do not count for the engine.
+
+- `pass_a_reads_right`: while the reads of a pass finish in any order, every
+  expert that was cached before it is whole in its slot.
+- `all_reads_done`: when all have finished, every expert in the table is.
+
 ## What is modeled and what is trusted
 
 The proofs are about the Lean functions. They say something about the
@@ -172,6 +195,11 @@ below. These are the gaps, stated plainly.
    server builds a pass, goes back to a checkpoint and stops at the end of an
    answer is not run here. Temperatures above 0 use another function
    (`common_sampler_sample_and_accept_n_rejection`), which is not covered.
+9. The test of the cache copies `moe_cache_lru` word for word out of the
+   engine. Lean is given the slots it chose and checks them. Which choice is
+   good for speed is not modeled. That its lists hold every slot exactly once
+   is tested after each pass, not proved. The experts left to the processor
+   are tested, not modeled.
 
 ## Where the code goes beyond the brief
 
@@ -190,11 +218,13 @@ in three places. The theorems hold either way.
   the proofs.
 - `NonosFormal/Guess.lean`, `GuessRun.lean`: one pass over guesses, and
   whole answers. `GuessCase.lean` runs the model on test cases.
+- `NonosFormal/Cache.lean`, `CacheRoom.lean`, `CacheReads.lean`: the expert
+  cache. `CacheCase.lean` runs the model on test cases.
 - `NonosFormal/Check.lean`: the axiom audit.
 - `Main.lean`: the `check` executable. `check diff` reads one case per line
   on stdin (fields are hex-encoded UTF-8) and prints one verdict per line.
 - `real/`: small programs that run the engine's real functions on the same
   cases.
-- `../tests/test_formal_diff.py`, `test_formal_guess.py`: the differential
-  tests. `engine_code.py` takes the engine's code out of llama.cpp and the
+- `../tests/test_formal_diff.py`, `test_formal_guess.py`,
+  `test_formal_cache.py`: the differential tests. `engine_code.py` takes the engine's code out of llama.cpp and the
   patch, `lean_model.py` runs the model.

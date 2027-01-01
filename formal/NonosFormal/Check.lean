@@ -9,6 +9,7 @@ import NonosFormal.Path
 import NonosFormal.Approval
 import NonosFormal.Network
 import NonosFormal.GuessRun
+import NonosFormal.CacheReads
 
 open Lean Elab Command
 
@@ -69,6 +70,15 @@ open Nonos.Path Nonos.Approval Nonos.Network
 #assert_core_axioms Nonos.Guess.run_is_greedy
 #assert_core_axioms Nonos.Guess.guessing_keeps_the_answer
 #assert_core_axioms Nonos.Guess.answer_can_change_without_the_assumption
+-- The expert cache
+#assert_core_axioms Nonos.Cache.start_good
+#assert_core_axioms Nonos.Cache.fill_good
+#assert_core_axioms Nonos.Cache.picks_are_there
+#assert_core_axioms Nonos.Cache.slots_differ
+#assert_core_axioms Nonos.Cache.a_slot_is_free
+#assert_core_axioms Nonos.Cache.fill_old
+#assert_core_axioms Nonos.Cache.pass_a_reads_right
+#assert_core_axioms Nonos.Cache.all_reads_done
 
 -- The plain listing, for a reader who wants to see it.
 #print axioms Nonos.Path.allowed_inside_root

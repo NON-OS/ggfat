@@ -23,11 +23,13 @@
     I tool                       is_tainting
     N mode host port             port in decimal (not hex)
     G way - before guesses       passes over guessed tokens, see NonosFormal/GuessCase.lean
+    C layers experts slots passes   slots the cache gave away, see NonosFormal/CacheCase.lean
 -/
 import NonosFormal.Path
 import NonosFormal.Approval
 import NonosFormal.Network
 import NonosFormal.GuessCase
+import NonosFormal.CacheCase
 
 open Nonos
 
@@ -141,6 +143,7 @@ def evalLine (line : String) : Option String :=
     | some m, some (a, b, c, d) => pure (bit (Network.netAllowed m ⟨a, b, c, d, port⟩))
     | _, _ => pure "0"   -- unknown mode or not an address: closed
   | ["G", way, _, before, guesses] => GuessCase.eval way before guesses
+  | ["C", layers, experts, slots, passes] => CacheCase.eval layers experts slots passes
   | _ => none
 
 def stripEol (s : String) : String :=
@@ -201,7 +204,9 @@ def selfCases : List (String × String × String) :=
     ("tor remote", s!"N {hex "tor"} {hex "8.8.8.8"} 9050", "0"),
     ("one by one", "G one - 1,2,3 4", "2;5;2;0"),
     ("right, wrong and no guess", "G guess - 1,2,3 2,1;-;4,4", "2,5;2;0"),
-    ("end of answer inside a guess", "G guess - 1,2,3,2,5,2,0,4,4,4 11,11,5", "11") ]
+    ("end of answer inside a guess", "G guess - 1,2,3,2,5,2,0,4,4,4 11,11,5", "11"),
+    ("a slot is given away", "C 1 3 2 0/0,1/0:0,1:1;0/2,1/2:0", "0,1/0,1,-1;2,1/-1,1,0"),
+    ("the slot of a picked expert is not", "C 1 3 2 0/0,1/0:0,1:1;0/2,1/2:1", "0,1/0,1,-1;refused") ]
 
 def main (args : List String) : IO UInt32 := do
   match args with

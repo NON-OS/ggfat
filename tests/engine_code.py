@@ -42,8 +42,8 @@ def patched_source(into: Path) -> Path:
 
 
 def function(path: Path, first_line: str) -> str:
-    """A function of the engine, word for word, from its first line to the brace that closes it."""
-    found = re.search("^" + re.escape(first_line) + r".*?^}\n", path.read_text(), re.M | re.S)
+    """A function or a struct of the engine, word for word, from its first line to the brace that closes it."""
+    found = re.search("^" + re.escape(first_line) + r".*?^};?\n", path.read_text(), re.M | re.S)
     if not found:
         raise AssertionError(f"{path.name} has no '{first_line}' any more: the proof has to follow the code")
     return found[0]
@@ -56,7 +56,8 @@ def compile_program(source: Path, main: str, files: list, out: Path, flags=()) -
     jobs = []
     for f in [REAL / main, *(source / f for f in files)]:
         obj = out / (Path(f).stem + ".o")
-        jobs.append((obj, subprocess.Popen([cxx, "-std=c++17", "-O1", "-c", *flags, *inc, str(f), "-o", str(obj)],
+        language = ["-x", "c", "-std=gnu11"] if str(f).endswith(".c") else ["-std=c++17"]
+        jobs.append((obj, subprocess.Popen([cxx, *language, "-O1", "-c", *flags, *inc, str(f), "-o", str(obj)],
                                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)))
     logs = [(job.communicate()[0], job.returncode) for _, job in jobs]
     for log, code in logs:
