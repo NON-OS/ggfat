@@ -19,6 +19,7 @@ HARMLESS = re.compile(
     r"|extensions\.(objectformat|refstorage|worktreeconfig)|user\.(name|email)|init\.defaultbranch|pull\.rebase|commit\.gpgsign"
     r"|branch\..*\.(remote|merge|rebase)|remote\..*\.(url|fetch)|submodule\..*\.(url|active)", re.S)
 ONLY_READ = re.compile(r"alias\..*|core\.(worktree|attributesfile|excludesfile)|blame\.ignorerevsfile|commit\.template|mailmap\.file", re.S)
+RUNS = re.compile(r"[a-z0-9][a-z0-9+.-]*::", re.I)        # an address like ext::<command>. A branch may hold one in place of a remote's name
 HOOKS = re.compile(r"(pre|post|p4|prepare|commit|applypatch|update|push|proc|reference|sendemail|fsmonitor)[a-z-]*")
 
 Settings = tuple[tuple[str, str], ...]
@@ -57,7 +58,7 @@ def everywhere() -> Settings:
 def harmless(found: Settings | None, git: Path, work: Path) -> bool:
     """Whether none of the settings can name a program. Files of a repository may lie elsewhere only inside the work folder."""
     def one(key: str, value: str) -> bool:
-        return bool(HARMLESS.fullmatch(key)) or (key == "core.worktree" and inside(git / value, work))
+        return (bool(HARMLESS.fullmatch(key)) and not RUNS.match(value)) or (key == "core.worktree" and inside(git / value, work))
     return found is not None and all(one(*pair) for pair in found)
 
 

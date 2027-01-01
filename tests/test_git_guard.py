@@ -39,6 +39,20 @@ class GitGuard(GitProject):
         self.assertNothingRuns()
         self.assertIn("GGFAT took back", out)
 
+    def test_a_nested_repository_cannot_hold_an_address_that_is_a_command(self):
+        self.repository()
+        for key in ("remote.o.url", "submodule.o.url", "branch.main.remote"):
+            out = self.run_command(f"rm -rf s; {INNER}; git -C s config {key} 'ext::sh -c ./x'")
+            self.assertIn("GGFAT took back", out, key)
+            self.assertNotIn("ext::", "".join(f.read_text() for f in (self.dir / "s").rglob("config")), key)
+
+    def test_a_nested_repository_may_have_an_ordinary_remote(self):
+        self.repository()
+        for url in ("https://example.org/x.git", "git@example.org:x/y.git", "ssh://git@[::1]/x", "../other"):
+            out = self.run_command(f"rm -rf s; {INNER}; git -C s remote add o '{url}'; git -C s config branch.main.remote o")
+            self.assertNotIn("GGFAT took back", out, url)
+            self.assertIn(url, (self.dir / "s/.git/config").read_text())
+
     def test_a_nested_repository_cannot_live_in_a_folder_of_another_name(self):
         self.repository()
         self.run_command(f"{INNER}; mv s/.git g; {self.settings_that_start_a_program('g/config')}; echo 'gitdir: ../g' > s/.git")
