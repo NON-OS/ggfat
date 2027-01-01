@@ -9,8 +9,9 @@ import threading
 from pathlib import Path
 
 from config import FORBIDDEN_PATHS, HOME, SANDBOX
-import made_folders
+from file_names import fold
 from linux_sandbox import GIT_PROGRAMS, bwrap_argv
+import made_folders
 import naming
 from tor import _tor_endpoint
 
@@ -31,9 +32,9 @@ def project_folder(p: str) -> Path:
         raise ValueError(f"{p} is not a folder")
     if path == home or home not in path.parents:
         raise PermissionError("pick a project folder inside your home folder, not the home folder itself")
-    low = Path(str(path).lower())                     # a Mac opens ~/.ssh under the name ~/.SSH as well
+    low = Path(fold(str(path)))                     # a Mac opens ~/.ssh under the name ~/.SSH as well
     for folder in [*FORBIDDEN_PATHS, home / "Library", home / "local-ai" / "models", HOME / "skills"]:
-        bad = Path(str(folder).lower())
+        bad = Path(fold(str(folder)))
         if low == bad or bad in low.parents or low in bad.parents:
             raise PermissionError(f"{p} is or contains a protected path")
     return path
@@ -57,11 +58,11 @@ PROTECTED_SUFFIXES = (".key", ".pem", ".seed")
 
 
 def _protected_dirs() -> list[str]:
-    """Real paths of the protected folders, lowercased (APFS ignores case)."""
+    """Real paths of the protected folders, in one spelling (a Mac disk opens a file under many)."""
     out = []
     for p in FORBIDDEN_PATHS:
-        out.append(os.path.realpath(p).lower())
-        out.append(os.path.abspath(p).lower())
+        out.append(fold(os.path.realpath(p)))
+        out.append(fold(os.path.abspath(p)))
     return out
 
 
@@ -76,13 +77,13 @@ def path_refusal(root: str, path: str) -> str | None:
     full = os.path.realpath(os.path.join(base, path))
     if not (full == base or full.startswith(base.rstrip(os.sep) + os.sep)):
         return f"outside the work folder {base}"
-    low = full.lower()
+    low = fold(full)
     for bad in _protected_dirs():
         if low == bad or low.startswith(bad.rstrip(os.sep) + os.sep):
             return "a protected path"
     rel = full[len(base):]
     names = [n for n in rel.split(os.sep) + path.replace("\\", "/").split("/") if n]
-    if any(n.lower().endswith(PROTECTED_SUFFIXES) for n in names):
+    if any(fold(n).endswith(PROTECTED_SUFFIXES) for n in names):
         return "a key file (.key, .pem, .seed)"
     return None
 
@@ -93,7 +94,7 @@ def write_refusal(root: str, path: str) -> str | None:
     if why := path_refusal(root, path):
         return why
     base = os.path.realpath(root)
-    parts = os.path.realpath(os.path.join(base, path))[len(base):].lower().split(os.sep)
+    parts = [fold(part) for part in os.path.realpath(os.path.join(base, path))[len(base):].split(os.sep)]
     inside_git = parts[parts.index(".git") + 1:] if ".git" in parts else None
     if inside_git is not None and (not inside_git or set(GIT_PROGRAMS) & set(inside_git)):
         return "a git hook or git setting"
@@ -133,7 +134,7 @@ def seatbelt_profile(net: str = "off", folder: Path | None = None, history: Path
     work = Path(os.path.realpath(folder or root()))
     writable = " ".join(f"(subpath {q(p)})" for p in [work, *tmp, *([Path(os.path.realpath(history))] if history else [])])
     private = " ".join(f"(subpath {q(p.resolve() if p.exists() else p)})" for p in FORBIDDEN_PATHS)
-    any_case = "|".join("".join(f"[{c}{c.upper()}]" for c in name) for name in ("hooks", "config", "commondir"))      # a Mac opens .git/Hooks as hooks
+    any_case = "|".join("".join(f"[{c}{c.upper()}]" for c in name) for name in ("hooks", "config", "commondir", "info/attributes", "objects/info/alternates"))      # a Mac opens .git/Hooks as hooks
     prof = ("(version 1)\n(allow default)\n"
             f"(deny file-write* (require-not (require-any {writable})))\n"
             f"(deny file-read* {private})\n"

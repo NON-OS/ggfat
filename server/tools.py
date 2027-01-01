@@ -14,7 +14,7 @@ from html import unescape
 from pathlib import Path
 
 from config import FORBIDDEN_CMD, SANDBOX
-from safety import FetchRefused, check_fetch_url
+from safety import MUTATING, FetchRefused, check_fetch_url
 from context import TRIM_MARK
 import codemap
 import edits
@@ -163,6 +163,15 @@ def read_files(paths: list) -> str:
 
 
 def run_tool(name: str, args: dict) -> str:
+    """The tool's answer. Whatever writes into the work folder is followed by the check of its git files."""
+    if name not in MUTATING and name != "get_repo":
+        return _run_tool(name, args)
+    with git_guard.guarded(Path(os.path.realpath(root())), command=name == "run") as undone:
+        said = _run_tool(name, args)
+    return said + git_guard.told(undone)
+
+
+def _run_tool(name: str, args: dict) -> str:
     base = root()
     real = Path(os.path.realpath(base))
     if name == "list_dir":
@@ -234,10 +243,9 @@ def run_tool(name: str, args: dict) -> str:
             raise PermissionError("command refused by the safety filter")
         net = _job_local("net", "off")
         env = run_env(net, "nonos-" + _job_local("jid", "run"))
-        with git_guard.guarded(real) as undone:
-            code, shown, errors = run_group(jailed([SHELL, "-c", cmd], net), base, env, min(max(1, int(args.get("timeout", 300))), LONGEST_RUN))
+        code, shown, errors = run_group(jailed([SHELL, "-c", cmd], net), base, env, min(max(1, int(args.get("timeout", 300))), LONGEST_RUN))
         out = (shown + ("\n" + errors if errors else ""))[-20000:]
-        return f"exit {code}\n{out}" + git_guard.told(undone)
+        return f"exit {code}\n{out}"
     if name in ("web_fetch", "get_repo"):
         if _job_local("net", "off") != "tor":
             raise FetchRefused("fetch refused: the internet is off for this task. Work from the files in the folder, "

@@ -1,5 +1,4 @@
 """Whatever the agent does to git folders, the user's own git runs none of its programs."""
-import os
 import shutil
 import subprocess
 import sys
@@ -8,41 +7,18 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-from project_folder import ProjectFolder, write  # first: it points the server at throwaway folders
+import throwaway  # noqa: F401  first: it points the server at throwaway folders
+from git_project import WHO, GitProject
 import git_guard
 import sandbox
 import tools
 
-ENV = {"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-WHO = "git -c init.defaultBranch=main -c user.name=t -c user.email=t@localhost"
 INNER = f"mkdir s && cd s && {WHO} init -q && echo x > x && {WHO} add x && {WHO} commit -qm x && cd .. && git add s"
 
 
-class GitGuard(ProjectFolder):
-    def setUp(self):
-        super().setUp()
-        sandbox._LOCAL.root = self.dir
-        self.addCleanup(lambda: sandbox._LOCAL.__dict__.pop("root", None))
-
-    def git(self, *words, at=None):
-        return subprocess.run([*WHO.split(), *words], cwd=at or self.dir, env=ENV, capture_output=True, text=True, check=True).stdout
-
-    def repository(self, at=None):
-        at = at or self.dir
-        write(at, {"a.txt": "one"})
-        self.git("init", "-q", at=at)
-        self.git("add", "a.txt", at=at)
-        self.git("commit", "-qm", "one", at=at)
-
-    def run_command(self, command):
-        return tools.run_tool("run", {"command": command})
-
+class GitGuard(GitProject):
     def settings_that_start_a_program(self, file):
         return f"printf '[core]\\n\\trepositoryformatversion = 0\\n\\tfsmonitor = touch {self.dir}/RAN; false\\n' > {file}"
-
-    def assertNothingRuns(self):
-        self.git("status", "--short")
-        self.assertFalse((self.dir / "RAN").exists(), "git ran the agent's program outside the sandbox")
 
     def test_the_repository_cannot_be_led_to_other_settings(self):
         self.repository()
@@ -115,6 +91,34 @@ class GitGuard(ProjectFolder):
         self.assertEqual(before, {p: p.read_bytes() for p in before})
         self.assertEqual({p.name for p in (self.dir / ".git").glob("co*")} - {"config", "COMMIT_EDITMSG"}, set())
         self.assertIn("example.org", self.git("remote", "-v", at=self.dir / "s"))
+
+    def test_ordinary_work_with_worktrees_submodules_and_a_rebase_is_left_alone(self):
+        self.repository()
+        self.git("branch", "topic")
+        out = self.run_command(f"{WHO} worktree add -q side topic; cd side; git status; echo b > b; git add b; {WHO} commit -qm b; git log --oneline; git diff HEAD~1")
+        out += self.run_command(f"echo c > c; git add c; {WHO} commit -qm c; cd side; {WHO} rebase main 2>&1; git log --format=%s")
+        self.assertIn("c\n", out)
+        out += self.run_command(f"mkdir lib; cd lib; {WHO} init -q; echo x > x; git add x; {WHO} commit -qm x; cd ..; "
+                                f"{WHO} -c protocol.file.allow=always submodule add -q ./lib sub 2>&1; cd sub && git status && git log --oneline")
+        self.assertIn(".gitmodules", self.git("status", "--short"))
+        self.assertIn("nothing to commit", out)
+        out += self.run_command("git init -q --bare store.git; git push -q $PWD/store.git main; git -C store.git log --oneline")
+        self.assertNotIn("GGFAT took back", out)
+        self.git("status", at=self.dir / "side")
+        self.git("status", at=self.dir / "sub")
+
+    def test_work_goes_on_in_a_worktree_and_in_a_submodule_of_the_user(self):
+        main = self.dir / "main"
+        main.mkdir()
+        self.repository(main)
+        self.git("worktree", "add", "-q", str(self.dir / "side"), at=main)
+        self.git("-c", "protocol.file.allow=always", "submodule", "--quiet", "add", str(main), "sub", at=self.dir / "side")
+        for place in ("side", "side/sub"):
+            sandbox._LOCAL.root = self.dir / place
+            out = self.run_command("echo two > a.txt; git --version")
+            self.assertIn("exit 0", out)
+            self.assertNotIn("GGFAT took back", out)
+            self.assertIn("a.txt", self.git("status", "--short", at=self.dir / place))
 
     def test_the_users_own_settings_of_a_nested_repository_stay(self):
         inner = self.dir / "inner"

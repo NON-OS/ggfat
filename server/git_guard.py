@@ -1,55 +1,76 @@
-"""Keeps the agent's commands from naming a program that the user's own git runs later, outside the sandbox.
+"""Keeps the agent's work from naming a program that the user's own git runs later, outside the sandbox.
 
-git runs what a repository's settings and hooks name, also on `git status`, and it goes into repositories inside the one it
-was started in. The kernel holds these files of a repository that was there before. It cannot do that for one a command makes,
-so after each command every repository in the work folder is looked at, and what could start a program is taken back."""
+git runs what a repository's settings and hooks name, also on `git status`, and it knows a repository by what lies in it. The
+kernel holds these files of a repository that was there before. It cannot do that for one the agent makes, so after every tool
+that writes each repository in the work folder is looked at, and what could start a program is taken back. When that look
+cannot finish, the task stops."""
 from __future__ import annotations
 
 import contextlib
 import os
 import re
-import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import git_turns
 from config import log
-from git_state import NOT_PLAIN, State, git_folders, put_back, state
+from git_files import ASIDE, NOT_PLAIN, put_back
+from git_names import harmless, inside, settings
+from git_state import Look
 from linux_sandbox import GIT_PROGRAMS
-from sandbox import jailed
 
-SETTINGS = ("config", "config.worktree")
 OWN_FOLDER = b".\n"              # a commondir that says what git does without one
-GIT_SECONDS = 20
-HARMLESS = re.compile(
-    r"core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|autocrlf|eol|quotepath)"
-    r"|extensions\.(objectformat|refstorage|worktreeconfig)|user\.(name|email)|init\.defaultbranch|pull\.rebase|commit\.gpgsign"
-    r"|branch\..*\.(remote|merge|rebase)|remote\..*\.(url|fetch)|submodule\..*\.(url|active)", re.S)
-TAKEN_BACK = ("\n[GGFAT took back what this command did to {files}: git would run programs named there outside the sandbox. "
+ROUNDS = 5                       # one file taken back can leave another that led to it. A program still running could go on for ever
+STEPS = re.compile(rb"\s*(#.*|(pick|reword|edit|squash|fixup|drop|label|reset|merge|noop|break|update-ref|revert|[presdfltmbu])(\s.*)?)?")
+TAKEN_BACK = ("\n[GGFAT took back what this did to {files}: git would run programs named there outside the sandbox. "
+              "Your version lies beside it with {aside} in its name. "
               "Work without git hooks, git settings that name a program, and links to another git folder.]")
+STOPPED = ("GGFAT could not finish its check of the git files in this folder, so the task stops here. Do not use git in the folder "
+           "before you have looked at: {what}")
+
+KILLED = ("GGFAT was ended in the middle of a command in this folder. Since then these files are new or changed, and git runs what "
+          "they name: {what}. Look at them before you use git here, and remove what is not yours. Then start the task again.")
 
 
-def _only_harmless(work: Path, file: Path) -> bool:
-    """Whether git itself reads only settings in this file that cannot name a program."""
-    ask = ["git", "config", "--file", str(file), "--no-includes", "--list", "--name-only", "-z"]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
-    try:
-        said = subprocess.run(jailed(ask, "off", work), cwd=work, env=env, capture_output=True, text=True, timeout=GIT_SECONDS, check=True)
-    except (OSError, ValueError, subprocess.SubprocessError):
+class NotChecked(BaseException):
+    """The work folder may hold something that git would run. Not an Exception, so that no step on the way carries on after it."""
+
+
+def _allowed(look: Look, file: Path, known: set[bytes]) -> bool:
+    """Whether a file that is new or changed may stay. `known`: what files in the folder said before."""
+    text, role = look.files[file][0], look.role[file]
+    if text.startswith(NOT_PLAIN):
         return False
-    return all(HARMLESS.fullmatch(name) for name in said.stdout.split("\0") if name)
+    if role == "settings":              # a repository that moved keeps its settings; a program they name in the project is held by itself
+        try:
+            return text in known or harmless(settings(text, look.work), file.parent, look.work)
+        except OSError:
+            return False
+    if role == "link":
+        return Path(look.leads[file]) in look.places
+    if role == "commondir":
+        return file.parent.parent.name == "worktrees" and text in (b"../..", b"../..\n") and file.parent.parent.parent in look.places
+    if role == "gitdir":
+        return b"\0" not in text and inside(file.parent / os.fsdecode(text.rstrip(b"\n")), look.work)
+    return role == "steps" and all(STEPS.fullmatch(line) for line in text.split(b"\n"))
 
 
-def _allowed(work: Path, file: Path, said: bytes, before: State, places: set[Path]) -> bool:
-    """Whether a file that is new or changed may stay."""
-    if said.startswith(NOT_PLAIN):
-        return False
-    if file.name.lower() in SETTINGS:
-        return said in before.values() or _only_harmless(work, file)      # a repository that moved keeps its settings
-    if file.name.lower() == ".git":
-        target = said.removeprefix(b"gitdir:").strip().decode("utf-8", "replace")
-        return Path(os.path.realpath(file.parent / target)) in places
-    return file.name.lower() == "commondir" and file.parent.parent.name == "worktrees" and said.strip() == b"../.."
+def _changed(look: Look, before: Look) -> list[Path]:
+    """What may not stay."""
+    known = {text for text, _ in before.files.values()}
+    return [file for file in look.files if look.sign(file) != before.sign(file) and not _allowed(look, file, known)]
+
+
+def after_a_kill(work: Path, look: Look | None = None) -> str:
+    """What to tell the user when GGFAT ended in the middle of a command, so that nothing was checked, else "". What changed
+    since may be their own work by now, so it is named and not touched."""
+    if (marks := git_turns.never_ended(work)) is None or not work.is_dir():
+        return ""
+    look = look or Look(work)
+    now = git_turns.marks(look)
+    found = [str(file) for file in look.files if marks.get(key := ascii(str(file))) != now[key] and not _allowed(look, file, set())]
+    return KILLED.format(what=_readable(found + look.unchecked)) if found or look.unchecked else ""
 
 
 def _stand_ins(work: Path) -> list[Path]:
@@ -58,37 +79,70 @@ def _stand_ins(work: Path) -> list[Path]:
     if not sys.platform.startswith("linux") or git.is_symlink() or not git.is_dir():
         return made
     for name in GIT_PROGRAMS:
-        path = git / name
+        path, text = git / name, OWN_FOLDER if name == "commondir" else b""
         with contextlib.suppress(OSError):
-            if name == "commondir" and path.is_file() and path.read_bytes() == OWN_FOLDER:
+            if name != "config" and path.is_file() and path.read_bytes() == text:
                 made.append(path)                # left by a GGFAT that was killed
             elif not os.path.lexists(path):
-                path.mkdir() if name == "hooks" else path.write_bytes(OWN_FOLDER if name == "commondir" else b"")
+                path.mkdir() if name == "hooks" else path.write_bytes(text)
                 made.append(path)
     return made
 
 
+def _take_back(work: Path, before: Look, undone: list[str]) -> None:
+    left: list[str] = []
+    for _ in range(ROUNDS):
+        look = Look(work, frozenset(before.closed))
+        if not (changed := _changed(look, before)):
+            break
+        for file in changed:
+            undone.append(str(file.relative_to(work)))
+            old = before.files.get(file)
+            try:
+                put_back(file, None if old and old[0] == look.files[file][0] and file in look.leads else old)     # only its way changed
+            except OSError as e:                 # the others are still put back
+                left.append(f"{file} ({e.strerror})")
+    else:
+        left += map(str, changed)
+    if left := [what for what in [*left, *look.unchecked] if what not in before.unchecked]:
+        raise NotChecked(STOPPED.format(what=_readable(left)))
+
+
 @contextlib.contextmanager
-def guarded(work: Path) -> Iterator[list[str]]:
-    """Runs a command's block. The list then holds the files that were put back or taken out."""
-    before, undone, made = state(work), [], _stand_ins(work)
-    for path in made:
-        before.pop(path, None)
+def guarded(work: Path, command: bool = True) -> Iterator[list[str]]:
+    """Runs a tool's block. The list then holds the files that were put back or moved aside."""
+    undone: list[str] = []
+    with git_turns.turn(work):
+        yield from _checked(work, _stand_ins(work) if command else [], undone)
+
+
+def _checked(work: Path, made: list[Path], undone: list[str]) -> Iterator[list[str]]:
     try:
+        before = Look(work)
+        for path in made:
+            before.files.pop(path, None)
+        if told_once := after_a_kill(work, before):
+            raise NotChecked(told_once)          # the next task starts from what is there then
+        git_turns.begin(before)
         yield undone
     finally:
         for path in made:
             with contextlib.suppress(OSError):
                 path.rmdir() if path.is_dir() else path.unlink()
-        places = {Path(os.path.realpath(p)) for p in git_folders(work) if p.is_dir() and not p.is_symlink()}
-        for file, said in state(work).items():
-            if before.get(file) != said and not _allowed(work, file, said, before, places):
-                undone.append(str(file.relative_to(work)))
-                try:
-                    put_back(file, before.get(file))
-                except OSError as e:             # the others are still put back
-                    log(f"{file} names a program git would run, and it cannot be taken back: {e.strerror}")
+        try:
+            _take_back(work, before, undone)
+            if undone:
+                log(f"git files taken back in {work}: {_readable(undone)}")     # a tool that failed says nothing of it
+        except Exception as e:
+            log(f"the check of the git files failed: {type(e).__name__}: {e}")
+            raise NotChecked(STOPPED.format(what=_readable([str(work)]))) from e
+        finally:
+            git_turns.end(work)                  # also when it could not finish: the user reads it now
+
+
+def _readable(files: list[str]) -> str:
+    return ", ".join(f.encode("utf-8", "backslashreplace").decode()[-300:] for f in files[:5])
 
 
 def told(undone: list[str]) -> str:
-    return TAKEN_BACK.format(files=", ".join(undone[:5])) if undone else ""
+    return TAKEN_BACK.format(files=_readable(undone), aside=ASIDE) if undone else ""

@@ -37,6 +37,7 @@ from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFO
 import build_cache
 import jobstore
 import reasons
+from git_guard import NotChecked, after_a_kill
 from safety import FROM_THE_WEB, MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, inside_sandbox, jail_description, project_folder
 from signing import SIGNER, model_record, sign_receipt
@@ -111,7 +112,8 @@ class Agent:
         events = rec.get("events", [])
         if not any(e["kind"] == "done" for e in events):       # the page waits for an end, so it gets one
             at = events[-1]["t"] if events else rec.get("started", 0)
-            events = [*events, {"kind": "error", "t": at, "text": "GGFAT was closed while this task ran. Start a follow-up to go on."},
+            left = after_a_kill(Path(rec["root"]))
+            events = [*events, {"kind": "error", "t": at, "text": left or "GGFAT was closed while this task ran. Start a follow-up to go on."},
                       {"kind": "done", "t": at}]
         return {**rec, "root": Path(rec["root"]), "done": True, "events": events,
                 "cond": threading.Condition(), "stop": threading.Event(), "inbox": [],
@@ -821,7 +823,7 @@ class Agent:
                     self.emit(job, "changes", text=changed)
             except Exception as e:
                 log(f"diff failed: {e}")
-        except Exception as e:
+        except (Exception, NotChecked) as e:
             self.emit(job, "error", text=reasons.why(e))
         finally:
             finals = [e["text"] for e in job["events"] if e["kind"] == "final"]

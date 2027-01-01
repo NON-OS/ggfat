@@ -1,81 +1,157 @@
 """What git follows in a work folder: for every repository in it, the files that name programs or another git folder."""
 from __future__ import annotations
 
-import contextlib
 import os
 import stat
-from collections.abc import Iterator
 from pathlib import Path
 
-from linux_sandbox import GIT_PROGRAMS
+from file_names import fold
+from git_files import ASIDE, LINK, OTHER, SHARED, read, target
+from git_names import MOST_INCLUDES, Settings, around, everywhere, included, inside, named, settings
 
-NOT_PLAIN = b"\0"                          # a config or hook holds no zero byte in front, so this cannot be one's text
-LINK, SHARED, OTHER = (NOT_PLAIN + kind for kind in (b"link ", b"shared ", b"other "))
-
-State = dict[Path, bytes]
-
-
-def git_folders(work: Path) -> Iterator[Path]:
-    """Every entry named .git below `work`, and inside each the git folders of its submodules and worktrees."""
-    for at, folders, files in os.walk(work):
-        for folder in folders:
-            _listable(Path(at, folder))
-        for name in [n for n in [*folders, *files] if n.lower() == ".git"]:
-            yield Path(at, name)
-            if name in folders:
-                folders.remove(name)
-                for kind in ("modules", "worktrees"):
-                    yield from (Path(deep) for deep, _, names in os.walk(Path(at, name, kind)) if "HEAD" in names)
+BELOW = {"info": ("attributes",), "objects": ("alternates",), "rebase-merge": ("git-rebase-todo",), "sequencer": ("todo",)}
 
 
-def _listable(folder: Path) -> None:
-    """git opens a file by its name also in a folder that may not be listed, so such a folder is made one that can be."""
-    mode = folder.lstat().st_mode
-    if stat.S_ISDIR(mode) and mode & stat.S_IXUSR and not mode & stat.S_IRUSR:
-        with contextlib.suppress(OSError):
-            folder.chmod(stat.S_IMODE(mode) | stat.S_IRUSR)
+class Look:
+    """One look at the work folder. What cannot be looked at is kept in `unchecked`, and everything else is still looked at."""
 
+    def __init__(self, work: Path, closed: frozenset[str] | None = None):
+        """`closed`: the folders without rights at the look before. One that is new since then is opened and looked into."""
+        self.work, self.known, self.closed = work, closed, set()
+        self.files: dict[Path, tuple[bytes, int]] = {}
+        self.role: dict[Path, str] = {}
+        self.leads: dict[Path, str] = {}        # where a .git file really ends up, so that a link on the way cannot change it
+        self.places: set[Path] = set()          # the git folders
+        self.tops: set[Path] = set()            # where their programs start
+        self.unchecked: list[str] = []
+        self._walk()
+        try:
+            self._named_by_settings()
+        except OSError as e:
+            self.unchecked.append(f"{work} ({e})")
 
-def read(path: Path) -> bytes:
-    """What the file says. One that is a link, or has a second name to change it by, never reads like a plain one."""
-    found = path.lstat()
-    if stat.S_ISLNK(found.st_mode):
-        return LINK + os.readlink(path).encode()
-    if not stat.S_ISREG(found.st_mode):
-        return OTHER
-    try:
-        return (SHARED if found.st_nlink > 1 else b"") + path.read_bytes()
-    except OSError:                         # it may be made readable again later
-        return OTHER
+    def sign(self, file: Path) -> tuple[bytes | None, int, str | None]:
+        """What must stay the same about a file. A right to be run counts, a right to read does not."""
+        text, mode = self.files.get(file, (None, 0))
+        return text, mode & 0o111, self.leads.get(file)
 
+    def _entries(self, folder: str | Path) -> list[os.DirEntry]:
+        try:
+            try:
+                return list(os.scandir(folder))
+            except PermissionError:
+                return list(os.scandir(folder)) if self._open(folder) else []
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+        except OSError as e:
+            self.unchecked.append(f"{folder} ({e.strerror})")
+            return []
 
-def state(work: Path) -> State:
-    seen: State = {}
-    for place in git_folders(work):
-        if place.is_symlink() or not place.is_dir():
-            seen[place] = read(place)
-            continue
-        for entry in place.iterdir():
-            if entry.name.lower() == "hooks" and entry.is_dir() and not entry.is_symlink():
-                seen |= {hook: read(hook) for hook in entry.iterdir() if not hook.name.endswith(".sample")}
-            elif entry.name.lower() in GIT_PROGRAMS:
-                seen[entry] = read(entry)
-    return seen
+    def _open(self, folder: str | Path) -> bool:
+        """Whether a folder that could not be listed is open now. git opens a file by its name also in one that cannot be listed."""
+        found = os.stat(folder)
+        if found.st_uid != os.geteuid():        # made by another user, so not by a command of ours
+            return False
+        if not found.st_mode & stat.S_IXUSR and (self.known is None or str(folder) in self.known):
+            self.closed.add(str(folder))        # the user's own, and git cannot enter it either
+            return False
+        os.chmod(folder, stat.S_IMODE(found.st_mode) | stat.S_IRUSR | stat.S_IXUSR)
+        return True
 
+    def _walk(self) -> None:
+        left = [str(self.work)]
+        while left:
+            at = left.pop()
+            entries = self._entries(at)
+            names = {fold(entry.name) for entry in entries}
+            # git knows a repository by what lies in it, under any name; the shared one of a worktree needs no HEAD
+            if fold(os.path.basename(at)) == ".git" or {"objects", "refs"} <= names or {"head", "commondir"} <= names:
+                self._git_folder(Path(at), entries, "commondir" in names)
+            for entry in entries:
+                try:
+                    folder = entry.is_dir(follow_symlinks=False)
+                except OSError as e:
+                    self.unchecked.append(f"{entry.path} ({e.strerror})")
+                    continue
+                if folder:
+                    left.append(entry.path)
+                elif fold(entry.name) == ".git":
+                    self._link(Path(entry.path))
 
-def put_back(file: Path, old: bytes | None) -> None:
-    """Gives the file its old text, or removes it. Always as a new file: the one there may have a second name."""
-    with contextlib.suppress(OSError):
-        file.parent.chmod(stat.S_IMODE(file.parent.stat().st_mode) | stat.S_IRWXU)
-        if hasattr(os, "lchflags"):
-            os.lchflags(file, 0)            # a Mac can lock a file against its own owner
-    if file.is_dir() and not file.is_symlink():
-        file.rename(file.with_name(f"{file.name}.taken-back-{os.urandom(4).hex()}"))
-    else:
-        file.unlink(missing_ok=True)
-    if old is None or old == OTHER:
-        return
-    if old.startswith(LINK):
-        file.symlink_to(os.fsdecode(old.removeprefix(LINK)))
-    else:
-        file.write_bytes(old.removeprefix(SHARED))
+    def _link(self, file: Path) -> None:
+        self._see(file, "link")
+        self.tops.add(file.parent)
+        path = target(self.files[file][0].removeprefix(SHARED)) if file in self.files else None
+        self.leads[file] = os.path.realpath(file.parent / path) if path else ""
+
+    def _git_folder(self, git: Path, entries: list[os.DirEntry], worktree: bool) -> None:
+        self.places.add(Path(os.path.realpath(git)))
+        self.tops |= {git, git.parent}
+        for entry in entries:
+            name, path = fold(entry.name), Path(entry.path)
+            if name in ("config", "config.worktree"):
+                self._see(path, "settings")
+            elif name == "commondir" or (name == "gitdir" and worktree):
+                self._see(path, name)
+            elif name == "hooks":
+                self._hooks(path)
+            for deep in BELOW.get(name, ()):
+                inner = self._entries(path / "info") if name == "objects" else self._entries(path)
+                for found in inner:
+                    if fold(found.name) == deep:
+                        self._see(Path(found.path), "steps" if "todo" in deep else "program")
+
+    def _hooks(self, folder: Path) -> None:
+        if folder.is_symlink() or not folder.is_dir():
+            self._see(folder, "program")
+        if folder.is_dir() and inside(folder, self.work):
+            for entry in self._entries(os.path.realpath(folder)):
+                if entry.is_dir(follow_symlinks=False):
+                    self._hooks(Path(entry.path))
+                elif not entry.name.endswith(".sample") and ASIDE not in entry.name:
+                    self._see(Path(entry.path), "program")
+
+    def _see(self, file: Path, role: str) -> None:
+        """Keeps what the file says, and when it is a link what the file behind it says."""
+        if file in self.files:
+            return
+        try:
+            self.files[file], self.role[file] = read(file), role
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            self.unchecked.append(f"{file} ({e.strerror})")
+            return
+        behind = Path(os.path.realpath(file))
+        if role in ("program", "settings") and file.is_symlink() and behind.is_file() and inside(behind, self.work):
+            self._see(behind, role)
+
+    def _named_by_settings(self) -> None:
+        """The user's own settings may name hooks, programs and more settings that lie in the project."""
+        all_found: list[Settings] = [everywhere()]
+        for file in included(all_found[0], Path.home()):
+            if inside(file, self.work):
+                self._see(Path(os.path.realpath(file)), "settings")
+        outer, top = around(self.work)
+        tops = self.tops | ({top} if top else set())
+        left = [(file, said[0]) for file, said in self.files.items() if self.role[file] == "settings"]
+        left += [(file, file.read_bytes()) for file in outer]
+        seen: set[Path] = set()
+        while left:
+            file, text = left.pop()
+            if file in seen or text.startswith((LINK, OTHER)):
+                continue
+            seen.add(file)
+            found = settings(text.removeprefix(SHARED), self.work) or ()
+            tops |= {file.parent / value for key, value in found if key == "core.worktree"}
+            all_found.append(found)
+            for more in included(found, file.parent):
+                real = Path(os.path.realpath(more))
+                if real.is_file() and len(seen) < MOST_INCLUDES:
+                    if inside(real, self.work):
+                        self._see(real, "settings")
+                    left.append((real, real.read_bytes()))
+        for found in all_found:
+            for file in named(found, tops):
+                if inside(file, self.work):
+                    self._see(Path(os.path.realpath(file)), "program")
