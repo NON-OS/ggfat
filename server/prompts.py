@@ -274,6 +274,10 @@ OLD_TESTS = ("GGFAT compared the tests with how they were before you started. Th
              "A test that was there before you says what must stay as it is, and a change that breaks it is wrong even when it does what the "
              "task asks. Only if the task itself asks for the new behaviour, in its own words, leave them so and name those words in your "
              "DONE: report. If it does not, put the tests back as they were, and change the code until they pass together with your own tests.")
+FEWER_TESTS = ("GGFAT ran the tests (`{cmd}`). They pass, but only {now} ran. Before your first change {before} did. Find out which ones do not run "
+               "any more and why: a skip mark, a setting, a renamed file or function, a file taken away. Make them run again. Only if the task itself "
+               "asks for it, leave them out and name them in your DONE: report.")
+FEWER_TESTS_STAY = "\n\nGGFAT: {now} tests ran at the end, and {before} before this task. Look at which ones are missing before you trust the result."
 OLD_TESTS_STAY = "\n\nGGFAT: lines of tests that were there before this task were changed, taken out or switched off, in {files}. Look at them before you trust the tests."
 GATE_BEFORE = {"pass": "It passed before your first change, so something you changed broke it. ",
                "fail": "It was already failing before your first change. ", "none": ""}

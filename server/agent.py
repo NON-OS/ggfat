@@ -34,7 +34,7 @@ from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
-                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE, OLD_TESTS, OLD_TESTS_STAY,
+                     EMPTY_FOLDER, FEWER_TESTS, FEWER_TESTS_STAY, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE, OLD_TESTS, OLD_TESTS_STAY,
                      NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, SAY_AGAIN, SECOND_LOOK, WRITE_AGAIN, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
@@ -293,6 +293,11 @@ class Agent:
         job["gates"] += retry
         job["verified"] = {"pass": "passed", "fail": "failed"}.get(verdict, "not run")
         self.emit(job, "gate", verdict=verdict, command=cmd, text=out[-4000:], round=job["gates"])
+        now, before = gate.how_many(out), job.get("tests_before")
+        job["fewer"] = {"now": now, "before": before} if verdict == "pass" and None not in (now, before) and now < before else {}
+        if job["fewer"] and may_retry and not job.get("told_fewer"):
+            job["told_fewer"] = True
+            return FEWER_TESTS.format(cmd=cmd, **job["fewer"])
         if not retry:
             return ""
         job["phase"] = "stuck" if job["gates"] > 1 else None    # a second failure goes to the brain
@@ -307,6 +312,11 @@ class Agent:
         told = OLD_TESTS.format(lines=fence("diff", "", redact(old_tests.shown(found))[0]))
         self.emit(job, "stalled", text=told[-600:])
         return told
+
+    def _doubts(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
+        """What the user should know before trusting tests that pass."""
+        left = self._changed_tests(job, cps, start_commit)
+        return (OLD_TESTS_STAY.format(files=", ".join(left)) if left else "") + (FEWER_TESTS_STAY.format(**job["fewer"]) if job.get("fewer") else "")
 
     def _changes(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
         try:
@@ -572,7 +582,7 @@ class Agent:
                             job["gave_up"] = True
                             self.emit(job, "final", text=GAVE_UP.format(text=said))
                             break
-                        self.emit(job, "final", text=NO_PROGRESS)
+                        self.emit(job, "final", text=NO_PROGRESS + self._doubts(job, cps, start_commit))
                         break
                     if not told:
                         stalled = True
@@ -701,8 +711,7 @@ class Agent:
                         continue
                     if ending:
                         said = reply.split("DONE:", 1)[-1].strip() or NO_REPORT
-                        left = self._changed_tests(job, cps, start_commit) if tested else {}
-                        self.emit(job, "final", text=said + (OLD_TESTS_STAY.format(files=", ".join(left)) if left else ""))
+                        self.emit(job, "final", text=said + (self._doubts(job, cps, start_commit) if tested else ""))
                         break
                     nudges += 1
                     msgs.append({"role": "user", "content": CUT_OFF if BACKEND.cut else NUDGE})

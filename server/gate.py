@@ -107,6 +107,16 @@ def outcome(result: str) -> str:
     return "fail"
 
 
+def how_many(result: str) -> int | None:
+    """How many tests really ran, as unittest, pytest and cargo count them: skipped ones did not. None when the output does not say."""
+    if ran := re.findall(r"^Ran (\d+) tests?\b", result, re.M):
+        return sum(map(int, ran)) - sum(map(int, re.findall(r"^(?:OK|FAILED) \(.*?\bskipped=(\d+)", result, re.M)))
+    if cargo := re.findall(r"^test result: \w+\. (\d+) passed; (\d+) failed", result, re.M):
+        return sum(int(n) for pair in cargo for n in pair)
+    last = next((line for line in reversed(result.splitlines()) if re.search(r"\b\d+ (?:passed|failed|skipped|deselected)\b.* in [\d.]+s", line)), "")
+    return sum(map(int, re.findall(r"(\d+) (?:passed|failed|xfailed|xpassed)\b", last))) if last else None
+
+
 def broken_tests(result: str) -> frozenset[str]:
     """The names of the tests that failed, as unittest, pytest, cargo and go print them."""
     return frozenset(name for found in BROKEN.findall(result) for name in found if name)

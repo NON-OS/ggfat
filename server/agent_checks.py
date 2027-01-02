@@ -206,6 +206,7 @@ def baseline(job: dict, emit: Emit) -> str:
         started = time.monotonic()
         shown = run_tool("run", {"command": command, "timeout": gate.BASELINE_TIMEOUT_SECONDS})
         job["slow_tests"] = time.monotonic() - started > QUICK_SECONDS / 2
+        job["tests_before"] = None if shown.startswith(gate.TIMED_OUT) else gate.how_many(shown)
         return "none" if shown.startswith(gate.TIMED_OUT) else gate.outcome(shown)      # slow is not the same as failing
     except Exception as e:                       # a tool can fail in many ways, and none of them ends the job
         log(f"the tests could not run before the first change: {e}")

@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from project_folder import ScriptedAgent, write  # first: it points the server at throwaway folders
+import gate
 import old_tests
 
 OLD = "import unittest\nfrom names import label\n\n\nclass Names(unittest.TestCase):\n    def test_label(self):\n        self.assertEqual(label(' Bo'), 'Bo')\n"
@@ -28,6 +29,11 @@ class OldTests(ScriptedAgent):
         self.assertEqual(len(sent), 1)
         self.assertIn("self.assertEqual(label(' Bo'), 'Bo')", sent[0])
         self.assertIn("test_names.py", final.split("GGFAT:")[1])
+
+    def test_the_user_is_told_also_when_the_model_never_ends(self):
+        write(self.dir, {"names.py": CODE, "test_names.py": OLD})
+        job, _ = self.drive([WRONG, BENT, *[("plan", {"steps": ["[ ] go on"]})] * 50])
+        self.assertIn("test_names.py", next(e["text"] for e in job["events"] if e["kind"] == "final").split("GGFAT:")[-1])
 
     def test_new_tests_and_an_old_one_put_back_are_no_change(self):
         for steps in ([RIGHT, ADDED], [WRONG, BENT, BACK, RIGHT]):
@@ -62,6 +68,19 @@ class OldTests(ScriptedAgent):
                            (["+    if fast:", "+        return", "     assert f() == 1"], None)):
             with self.subTest(rows=rows):
                 self.assertEqual(old_tests.changed(diff(*rows)).get("tests/test_a.py"), want)
+
+    def test_fewer_tests_than_before_are_sent_back_once_and_told_to_the_user(self):
+        write(self.dir, {"names.py": CODE, "test_names.py": OLD, "test_more.py": OLD})
+        away = ("run", {"command": "mv test_more.py more.py"})
+        job, seen = self.drive([RIGHT, away, *["DONE: fixed"] * 9])
+        self.assertEqual(sum("only 1 ran" in str(m["content"]) for m in seen[-1] if m["role"] == "user"), 1)
+        self.assertIn("1 tests ran at the end, and 2 before", next(e["text"] for e in job["events"] if e["kind"] == "final"))
+
+    def test_only_tests_that_ran_are_counted(self):
+        for output, want in (("Ran 5 tests in 0.1s\n\nOK (skipped=2)", 3), ("Ran 4 tests in 0.1s\n\nFAILED (failures=1)", 4), ("..\n3 passed, 2 skipped, 1 warning in 0.10s", 3),
+                             ("=== 1 failed, 2 passed, 4 deselected in 1.20s ===", 3), ("4 deselected in 0.01s", 0), ("test result: ok. 3 passed; 0 failed; 1 ignored", 3), ("ok  \tpkg\t0.1s", None)):
+            with self.subTest(output):
+                self.assertEqual(gate.how_many(output), want)
 
     def test_a_test_file_taken_away_counts(self):
         gone = "diff --git a/test_a.py b/test_a.py\ndeleted file mode 100644\n--- a/test_a.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-assert f() == 1\n"
