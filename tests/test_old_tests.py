@@ -35,6 +35,11 @@ class OldTests(ScriptedAgent):
                 sent, final = self.job(*steps)
                 self.assertEqual((sent, final), ([], "fixed"))
 
+    def test_a_name_outside_ascii_is_a_test_too(self):
+        write(self.dir, {"names.py": CODE, "test_größe.py": "x = 1\nassert x == 1\n"})
+        job, _ = self.drive([("edit_file", {"path": "test_größe.py", "old": "x == 1", "new": "x == 2"}), *["DONE: fixed"] * 9])
+        self.assertIn("test_größe.py", next(e["text"] for e in job["events"] if e["kind"] == "final").split("GGFAT:")[-1])
+
     def test_only_lines_that_say_what_a_test_expects_count(self):
         def diff(name, *rows):
             return f"diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n@@ -1,3 +1,3 @@\n" + "\n".join(rows) + "\n"

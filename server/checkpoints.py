@@ -48,7 +48,7 @@ class Checkpoints:
 
     def git(self, *a: str) -> str:
         command = ["git", f"--git-dir={self.git_dir}", f"--work-tree={self.folder}", "-c", "user.name=nonos-local",
-                   "-c", "user.email=agent@localhost", "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=false", *a]
+                   "-c", "user.email=agent@localhost", "-c", "commit.gpgsign=false", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false", *a]
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.git_dir),
                "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"}
         with _LOCKS.setdefault(self.git_dir, threading.Lock()):
