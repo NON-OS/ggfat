@@ -91,16 +91,16 @@ RECORD = {"helper, lean 6.4, copies": BEST,
           "helper while 30% sure of all, lean 6.4, steady copies": {**BEST, tuned.JOINT: "0.3", tuned.COPY: "1"}}
 # `--record --handover`: the fast mode with and without the rest of a layer waiting on the GPU for its experts
 HANDOVER = "LLAMA_MOE_HANDOVER"
-SURE = {**BEST, tuned.JOINT: "0.3"}
-GATED = {"helper while 30% sure of all, lean 6.4, copies": SURE,
-         "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**SURE, HANDOVER: "1"}}
+GATE = {**BEST, tuned.JOINT: "0.3"}
+GATED = {"helper while 30% sure of all, lean 6.4, copies": GATE,
+         "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**GATE, HANDOVER: "1"}}
 # `--record --pauses`: each thing that shortens the time the GPU waits for the processor, with and without, in the setup that guesses
 # while it is sure. A pass there has another size nearly every time, and the graph of another size has to be built first
 KEPT = "LLAMA_GRAPH_KEEP"     # how many graphs of small passes stay built. 16 hold every size up to the 13 tokens of a copy
-PAUSES = {"helper while 30% sure of all, lean 6.4, copies": SURE,
-          "helper while 30% sure of all, lean 6.4, graphs kept, copies": {**SURE, KEPT: "16"},
-          "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**SURE, HANDOVER: "1"},
-          "helper while 30% sure of all, lean 6.4, graphs kept, sent ahead, copies": {**SURE, KEPT: "16", HANDOVER: "1"}}
+PAUSES = {"helper while 30% sure of all, lean 6.4, copies": GATE,
+          "helper while 30% sure of all, lean 6.4, graphs kept, copies": {**GATE, KEPT: "16"},
+          "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**GATE, HANDOVER: "1"},
+          "helper while 30% sure of all, lean 6.4, graphs kept, sent ahead, copies": {**GATE, KEPT: "16", HANDOVER: "1"}}
 # `--record qwen4u --lighter FILE`: the 35B with some of its tables in a lighter format, see research/lighter-tables
 OURS, LIGHTER = "our engine", "our engine, lighter tables"
 # what an engine that knows a switch says in its log
@@ -125,7 +125,7 @@ PROMPT_CHARS = 48_000
 # way, tokens per chunk, GB of expert cache while reading. A chunk reads every expert once however long it is, so a chunk
 # eight times as long reads the SSD an eighth as often. It needs room to work in, which the expert cache can lend: it hardly helps a prompt
 # The engine takes the room when a long prompt comes and gives it back before it writes, so writing keeps the whole cache
-SMALL = 1024                  # tokens a chunk everything but a long prompt is read in
+SMALL = 1024                  # tokens a chunk, to compare the big ones with
 READING = (("chunks of 1024", 0, 0), ("chunks of 8192", 8192, 3))
 # With 128k of context the biggest of these would need 3.5 GB more without groups, see research/chunk-memory
 GROUP, IN_GROUPS = "LLAMA_QSA_GROUP", 1024
@@ -253,6 +253,12 @@ def fastest(results: dict[str, list[dict]]) -> str:
         if (speed := statistics.mean(here.values())) > best_speed:
             best, best_speed = way, speed
     return best
+
+
+def usual_chunk(key: str) -> int:
+    """The chunk the model reads everything but a long prompt in: a smaller one with a longer context, whose memory is tighter."""
+    args = MODELS[key]["args"]
+    return int(args[args.index("-ub") + 1])
 
 
 def in_turn(ways: list[str], runs: int) -> list[str]:
@@ -524,7 +530,7 @@ def prompts(key: str, folder: Path, ways: tuple = READING, runs: int | None = No
         command = BACKEND.command(key)
         command[command.index("--port") + 1] = str(PORT)
         command = engine.in_big_chunks(command, chunk or SMALL)
-        big = engine.big_reads(SMALL, cache * 1024) if chunk else {engine.READ: "", "LLAMA_MOE_PROMPT_AHEAD": "0"}      # the present setup may have them on
+        big = engine.big_reads(usual_chunk(key), cache * 1024) if chunk else {engine.READ: "", "LLAMA_MOE_PROMPT_AHEAD": "0"}      # the present setup may have them on
         if ways is GROUPED:
             big[GROUP] = str(IN_GROUPS if way.endswith("in groups") else 0)
         log = folder / f"{key}-prompt-{n}.log"
@@ -565,7 +571,7 @@ def where(key: str, helper: Path | None, folder: Path, reading: bool = False) ->
     if reading:
         _, chunk, cache = READING[-1]
         command, ask = engine.in_big_chunks(command, chunk), as_chat(key, long_question(), 1)
-        lean = engine.big_reads(SMALL, cache * 1024)        # a prompt never leans, and one token keeps writing out of the shares
+        lean = engine.big_reads(usual_chunk(key), cache * 1024)        # a prompt never leans, and one token keeps writing out of the shares
     log = folder / f"{key}-where.log"
     cool_down()
     with started(key, command, log, {**tuned.switches(key), **lean, "LLAMA_METAL_PROFILE": "1"}):
