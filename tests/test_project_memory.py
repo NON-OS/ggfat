@@ -129,7 +129,7 @@ class ProjectMemory(ScriptedAgent):
 
     def test_forget_deletes_it(self):
         self.learn()
-        with mock.patch.object(memory.json, "loads", lambda _: {"m": {}}):
+        with mock.patch.object(memory, "registry", lambda: {"m": {}}):
             self.assertEqual(memory.forget(self.dir), 2)
         self.assertEqual(list(memory.FOLDER.iterdir()), [])
 
