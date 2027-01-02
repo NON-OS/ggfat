@@ -294,6 +294,13 @@ class VerifyAndRegister(unittest.TestCase):
         self.assertEqual(next(iter(found)), "deepseek4b")
         self.assertTrue(all(found[k]["args"] == ["--new"] for k in shipped))
 
+    def test_a_model_added_before_an_update_learns_how_its_template_thinks(self):
+        old = {key: value for key, value in sp.registry_entry(sp.by_id(CATALOG)["qwen4u-q4km"]).items() if key != "steady_effort"}
+        (self.home / "models.json").write_text(json.dumps({"qwen4u-q4km": {**old, "args": ["--mine"]}, "qwen4u-q8": {**old, "steady_effort": "off"}, "own": old}))
+        found = config.registry(mine=self.home / "models.json")
+        self.assertEqual([found[k].get("steady_effort") for k in ("qwen4u-q4km", "qwen4u-q8", "own")], ["high", "off", None])
+        self.assertEqual(found["qwen4u-q4km"]["args"], ["--mine"])
+
     def test_an_interrupted_download_counts(self):
         m = next(m for m in CATALOG["models"] if m["id"] == "deepseek4b")
         begun = self.home / m["dir"] / ".cache/huggingface/download"

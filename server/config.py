@@ -61,16 +61,18 @@ def _replaced(args: list[str], pairs: list[str]) -> list[str]:
     return args
 
 
-def registry(shipped: Path = ROOT / "server" / "models.json", mine: Path = HOME / "models.json") -> dict:
+def registry(shipped: Path = ROOT / "server" / "models.json", mine: Path = HOME / "models.json", catalog: Path = ROOT / "server" / "catalog.json") -> dict:
     """The models GGFAT knows: those it comes with, and in front, in their order, those setup put into the user's own
-    models.json. An update brings new settings for the first kind, so for those the user's file only says the order."""
+    models.json. An update brings new settings for the first kind, so for those the user's file only says the order.
+    The others keep their entry, and get from the catalog what was found out about their template since."""
     known = json.loads(shipped.read_text())
+    facts = {m["id"]: {k: m[k] for k in ("always_thinks", "steady_effort") if k in m} for m in json.loads(catalog.read_text())["models"]}
     try:
         own = json.loads(mine.read_text())
     except (OSError, ValueError):
         own = {}
     own = own if isinstance(own, dict) else {}
-    return {**{key: known.get(key, spec) for key, spec in own.items() if isinstance(spec, dict)},
+    return {**{key: known.get(key, {**facts.get(key, {}), **spec}) for key, spec in own.items() if isinstance(spec, dict)},
             **{key: spec for key, spec in known.items() if key not in own}}
 
 
