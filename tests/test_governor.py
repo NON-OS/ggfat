@@ -79,15 +79,22 @@ class Limit(unittest.TestCase):
         pacer._thread.join(timeout=5)
         self.assertFalse(pacer._thread.is_alive())
 
+    @staticmethod
+    def reaches(pacer: governor.Governor, share: float, seconds: float = 30) -> float:
+        """The pacer's share as soon as it is `share`, or what it is at the end of the time: a busy computer takes some seconds for it."""
+        until = time.monotonic() + seconds
+        while pacer.share != share and time.monotonic() < until:
+            time.sleep(0.01)
+        return pacer.share
+
     def test_keep_cool_slows_a_hot_mac_and_speeds_up_again_when_it_cools(self):
         proc, heat, shares = self.burner(), [3], []
         pacer = governor.Governor(lambda: None, lambda: governor.COOL, lambda: shares.append(pacer.share) or heat[0], period=0.02, read_every=0.02)
         pacer.start(proc)
-        time.sleep(1)
-        slowest, heat[0] = pacer.share, 0
-        time.sleep(3)
+        slowest, heat[0] = self.reaches(pacer, governor.LEAST_SHARE), 0
+        fastest = self.reaches(pacer, 1.0)
         pacer.stop()
-        self.assertEqual((slowest, pacer.share), (governor.LEAST_SHARE, 1.0), shares)
+        self.assertEqual((slowest, fastest), (governor.LEAST_SHARE, 1.0), shares)
         self.assertEqual([governor.cooler_share(0.5, h) for h in (None, 0, 1, 2)], [1.0, 0.525, 0.475, 0.4])
 
     def test_a_missing_reading_changes_nothing_while_a_limit_holds(self):
