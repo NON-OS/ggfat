@@ -14,6 +14,7 @@
     ggfat speed --record qwen4u --lighter FILE   the 35B with and without some tables in a lighter format, a file that engine/lighter.cpp writes
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --prompt --groups   the same in chunks that only fit a long context when its sparse attention works through them in groups
+    ggfat speed --short         how long the 180B needs for short prompts and the answers to them, with and without their experts kept in memory
     ggfat speed --after         why the 180B writes slowly after a long prompt: the heat of reading it, the length, or wasted guesses
     ggfat speed --where         which operations of the 180B the GPU spends its time on
     ggfat speed --where qwen4u  the same for the 35B
@@ -67,6 +68,7 @@ import cool_start
 import engine
 import power
 import run_facts
+import speed_short
 import tuned
 from backend import BACKEND
 from config import HOME, MODELS
@@ -658,6 +660,7 @@ def main() -> None:
     parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--groups", action="store_true")
     parser.add_argument("--after", action="store_true")
+    parser.add_argument("--short", action="store_true")
     parser.add_argument("--where", action="store_true")
     parser.add_argument("--hot", action="store_true")
     parser.add_argument("--swings", action="store_true")
@@ -677,7 +680,7 @@ def main() -> None:
         return use(args.lean)
     if (args.record or args.where) and args.models == ["qwen4u"]:
         pass
-    elif (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot) and args.models not in ([], *([k] for k in STREAMED)):
+    elif (args.engine or args.swings or args.record or args.prompt or args.after or args.short or args.where or args.hot) and args.models not in ([], *([k] for k in STREAMED)):
         parser.error(f"only one of {' and '.join(STREAMED)}, which the engine streams")
     if args.where and args.prompt and args.models == ["qwen4u"]:
         parser.error("--where --prompt is about the experts the 180B streams")
@@ -688,9 +691,9 @@ def main() -> None:
         raise SystemExit("--lighter goes with --record qwen4u, and names a file that `lighter` wrote.")
     if args.groups and (not args.prompt or args.where):
         parser.error("--groups goes with --prompt")
-    if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot or args.models):
+    if args.context and (args.engine or args.swings or args.record or args.prompt or args.after or args.short or args.where or args.hot or args.models):
         parser.error("--context compares the 35B with itself, on its own")
-    keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.where or args.hot else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
+    keys = ["qwen4u"] if args.context else args.models or ["qwen38fn"] if args.engine or args.swings or args.record or args.prompt or args.after or args.short or args.where or args.hot else args.models or [k for k in HELPERS if k in MODELS and (HOME / MODELS[k]["path"]).exists()]
     if unknown := [k for k in keys if k not in HELPERS or k not in MODELS]:
         parser.error(f"not a model this can test: {', '.join(unknown)}")
     if not keys:
@@ -717,6 +720,11 @@ def main() -> None:
     if args.hot:
         print(f"\n{MODELS[keys[0]]['label']}: writing on a warm computer, after reading a page", flush=True)
         text = hot_table(hot(keys[0], args.helper or find_helper(keys[0]), folder))
+        (folder / "table.txt").write_text(text + "\n")
+        return print(f"\n{text}\n\nKept in {folder}")
+    if args.short:
+        print(f"\n{MODELS[keys[0]]['label']}: short prompts", flush=True)
+        text = speed_short.table(speed_short.measure(sys.modules[__name__], keys[0], folder, args.runs or 3))
         (folder / "table.txt").write_text(text + "\n")
         return print(f"\n{text}\n\nKept in {folder}")
     if args.after:
