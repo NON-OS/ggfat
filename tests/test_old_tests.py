@@ -64,6 +64,9 @@ class OldTests(ScriptedAgent):
                            (["     def test_a(self):", "+        return", "         self.assertEqual(f(), 1)"], ["(new)         return"]),
                            (["-    assert f() == 1", "+    assert f() == 2", "+    # assert f() == 1"], ["    assert f() == 1"]),
                            ([" it('adds', () => {", "+it.skip('b', () => {"], ["(new) it.skip('b', () => {"]),
+                           (["+        if False:", "-        assert f() == 1", "+            assert f() == 1"], ["(new)         if False:"]),
+                           (["+    if (false) {"], ["(new)     if (false) {"]),
+                           (["+        while 0 < left:", "+        if None is found:"], None),
                            (["+def made():", "+    return 1", " ", " def test_a():"], None),                   # a new helper
                            (["+    if fast:", "+        return", "     assert f() == 1"], None)):
             with self.subTest(rows=rows):

@@ -9,7 +9,8 @@ import re
 A_TEST = re.compile(r"(?:^|/)(?:tests?|__tests__|specs?)/|(?:^|/)test_[^/]*$|[._-](?:test|spec)s?\.\w+$|(?:^|/)[^/]*Tests?\.\w+$")
 TELLS_NOTHING = re.compile(r"\W*$|\s*(?:import|from|use|using|#include|package)\b|\s*(?:#|//)")
 SWITCHED_OFF = re.compile(r"@(?:\w+\.)*(?:skip\w*|xfail|expectedFailure|Ignore|Disabled)\b|\b(?:pytest\.(?:skip|xfail)|skipTest|SkipTest)\b|"
-                          r"\b(?:it|test|describe)\.(?:skip|only|todo|fixme)\b|\bx(?:it|test|describe)\(|#\[ignore|\bt\.Skip(?:Now|f)?\(")
+                          r"\b(?:it|test|describe)\.(?:skip|only|todo|fixme)\b|\bx(?:it|test|describe)\(|#\[ignore|\bt\.Skip(?:Now|f)?\(|"
+                          r"^\s*(?:if|while)\s*\(?\s*(?:False|false|0|None|not True)\s*\)?\s*(?::|\{)")
 LEAVES = re.compile(r"(\s*)return\b[^(]*$")
 MOST_CHARS = 2000
 
