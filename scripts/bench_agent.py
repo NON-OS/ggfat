@@ -25,10 +25,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
 from agent import AGENT
 from backend import BACKEND
-from config import MODELS, SANDBOX
+from config import HOME, MODELS, SANDBOX
 import jobstore
 import sysinfo
 import bench_sources
+import engine_log
 from sandbox import jailed
 from tools import run_env
 
@@ -65,7 +66,7 @@ def run(task: Path, model: str, brain: str, minutes: int = TASK_LIMIT_MINUTES) -
     """One task from a clean copy: whether it is really done, what the agent claimed, and what it took."""
     project = Path(tempfile.mkdtemp(prefix=f"bench-{task.name}-", dir=SANDBOX)).resolve()
     bench_sources.start(task, project)
-    began = time.time()
+    began, before = time.time(), engine_log.size(HOME / "backend.log")
     jid = AGENT.start((task / "task.md").read_text().strip(), model, auto=True, work=project, brain=brain)
     job = AGENT.get(jid)
     while not job["done"]:
@@ -73,6 +74,7 @@ def run(task: Path, model: str, brain: str, minutes: int = TASK_LIMIT_MINUTES) -
             job["stop"].set()
         time.sleep(POLL_SECONDS)
     seconds = round(time.time() - began)
+    tokens = engine_log.since(HOME / "backend.log", before)
     wrong = check(task, project)
     strict = check(task, project, "strict.py") if (task / "strict.py").is_file() else None      # told beside the verdict, decides nothing
     broke = next((e["text"] for e in job["events"] if e["kind"] == "error"), "")
@@ -80,8 +82,18 @@ def run(task: Path, model: str, brain: str, minutes: int = TASK_LIMIT_MINUTES) -
         raise SystemExit(f"the model never got to work: {broke}")
     claimed = jobstore.summarize({**job, "root": str(project)})["status"]
     return {"task": task.name, "done": not wrong, "check": wrong, "strict": strict, "agent_says": claimed, "seconds": seconds,
-            "steps": sum(e["kind"] == "step" for e in job["events"]), "writing_tok_s": round(BACKEND.last_tok_s, 1), **calls_made(job["trace"]),
+            "steps": sum(e["kind"] == "step" for e in job["events"]), "writing_tok_s": round(BACKEND.last_tok_s, 1), "tokens": tokens, **calls_made(job["trace"]),
             "log": [{k: v for k, v in e.items() if k != "t"} for e in job["events"] if e["kind"] != "token"]}
+
+
+def table(rows: list[dict]) -> str:
+    """One line for each run, with the reason of a failed one at its end."""
+    out = [f"{'run':>3}  {'task':15} {'result':7}{'steps':>6}{'seconds':>9}{'read':>9}{'again':>8}{'written':>9}  why"]
+    for n, r in enumerate(rows, 1):
+        t = r["tokens"]
+        out.append(f"{n:3}  {r['task']:15} {'passed' if r['done'] else 'FAILED':7}{r['steps']:6}{r['seconds']:9}{t['read']:9}{t['read_again']:8}"
+                   f"{t['written']:9}  {r['check']}")
+    return "\n".join(out)
 
 
 def _told_to_end(*_: object) -> None:
@@ -125,6 +137,7 @@ def main() -> None:
             out.write_text(json.dumps({"model": a.model, "brain": a.brain, "steady": a.steady, "memory": sysinfo.memory(), "tasks": rows}, indent=1))
     finally:
         _end()
+    print(table(rows))
     print(f"{sum(r['done'] for r in rows)} of {len(rows)} done, details in {out.relative_to(ROOT)}")
 
 
