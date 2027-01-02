@@ -36,6 +36,17 @@ class SeveralCalls(ScriptedAgent):
         self.assertIn("run", sent.split("only the first")[1])
         self.assertFalse((self.dir / "made").exists())
 
+    def test_each_file_read_together_is_checked_as_if_it_were_alone(self):
+        outside = self.dir.parent / "outside.txt"
+        outside.write_text("kept secret")
+        self.addCleanup(outside.unlink)
+        (self.dir / "link.py").symlink_to(outside)
+        for path in (str(outside), "../outside.txt", "link.py"):
+            with self.subTest(path):
+                sent = self.replies(call("read_file", path=path), call("read_file", path="b.py"))
+                self.assertNotIn("kept secret", sent)
+                self.assertIn("B = 2", sent)
+
     def test_what_is_not_only_a_path_stays_as_it_is(self):
         some = call("read_file", path="a.py", start=3)
         for calls, want in (([some], (some, [])), ([some, call("read_file", path="b.py")], (some, ["read_file"])), ([some, some], (some, [])),
