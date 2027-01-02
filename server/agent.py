@@ -63,6 +63,7 @@ SAME_LOOKS = 2                  # old looks repeated this often switch that tool
 LOOKS_BACK = 2                  # new results from other tools that switch it on again, the first time
 THINK = {"stuck": 700}          # tokens it may think in this kind of hard moment. Thinking ran at 5 tok/s on a hot MacBook Air
 PIN_START = PIN.split(" (", 1)[0]
+READING_SECONDS = 2             # between two notes about how much of the prompt is read
 PIN_EVERY = 8                   # replies after which the plan and notes are shown again
 LONG_EDIT = 400                 # characters. Writing 2,545 of them twice took the 180B over three minutes
 THINK_ELSE = 1500               # and in the others: the review and tests that fail again
@@ -235,6 +236,16 @@ class Agent:
         if jobstore.should_save(kind, job.get("saved", 0.0)):
             job["saved"] = time.time()
             jobstore.save(job)
+
+    def _reading(self, job: dict):
+        """Tells the page how far the model is with its prompt, every two seconds at most."""
+        last = [time.monotonic()]
+
+        def told(done: int, total: int, _seconds: float) -> None:
+            if total > 0 and time.monotonic() - last[0] >= READING_SECONDS:
+                last[0] = time.monotonic()
+                self.emit(job, "reading", done=done, total=total)
+        return told
 
     def approve(self, jid: str, aid: str, ok: bool) -> None:
         job = self.jobs[jid]
@@ -647,7 +658,7 @@ class Agent:
                         hard = bool(job["phase"]) and not aloud and THINK.get(job["phase"], THINK_ELSE)
                         for kind, piece in BACKEND.stream(active, msgs if active == job["model"] else [msgs[0], *msgs[keep - 1:]], max_tokens=8192 if hard else max(4096, min(8192, ctx // 8)), temperature=0.2,
                                                           stop_flag=job["stop"], tools=tools, think=hard,
-                                                          purpose="agent"):
+                                                          purpose="agent", on_read=self._reading(job)):
                             if kind == "tool_calls":
                                 native = piece
                                 continue
