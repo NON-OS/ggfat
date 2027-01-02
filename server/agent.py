@@ -28,6 +28,7 @@ import repo_fetch
 import review_check
 import same_reply
 import second_look
+import several_calls
 import skills
 from backend import BACKEND, ContextOverflow, ModelDied
 from checkpoints import Checkpoints
@@ -35,7 +36,7 @@ from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_b
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
                      EMPTY_FOLDER, FEWER_TESTS, FEWER_TESTS_STAY, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE, OLD_TESTS, OLD_TESTS_STAY,
-                     NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REPORT_MADE, REVIEW, SAME_CALL, SAME_LOOK, SAY_AGAIN, SECOND_LOOK, WRITE_AGAIN, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
+                     NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REPORT_MADE, REVIEW, SAME_CALL, SAME_LOOK, SAY_AGAIN, SECOND_LOOK, WRITE_AGAIN, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, ONLY_FIRST, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
 import build_cache
@@ -546,6 +547,7 @@ class Agent:
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
             repeats, empty, told_pytest = 0, 0, False      # empty: searches in a row without a match
             in_a_row = 0                      # the same call again and again, with nothing new in between
+            left_out: list[str] = []          # calls of the last reply that were not carried out
             plans: set[str] = set()           # plans sent since the last file change
             states: set[str] = set()          # every text the edited files have had in this job
             again = 0                         # how many of them it had sent before
@@ -615,6 +617,9 @@ class Agent:
                     if job["stop"].wait(rest):
                         continue
                 self.emit(job, "step", n=step)
+                if left_out:
+                    msgs.append({"role": "user", "content": ONLY_FIRST.format(names=", ".join(left_out))})
+                    left_out = []
                 self._read_inbox(job, msgs)
                 if step == cap - 2:
                     msgs.append({"role": "user", "content": LAST_STEPS})
@@ -686,7 +691,7 @@ class Agent:
                 kept = {"reasoning_content": thought} if thought and active == job["model"] and MODELS.get(active, {}).get("steady_effort") else {}
                 calls = native or calls_in_text(reply)
                 if calls:
-                    c0 = calls[0]
+                    c0, left_out = several_calls.as_one(calls)
                     c0["id"] = c0["id"] or f"call_{step}"
                     args, refused = read_arguments(c0["arguments"])
                     part = self._part_of_a_file(c0) if refused and BACKEND.cut else {}
