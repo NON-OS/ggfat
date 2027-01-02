@@ -258,16 +258,16 @@ echo "every expert, one pass   $ms ms"
         self.assertEqual((switches[speed.engine.READ], switches["LLAMA_METAL_PROFILE"], tuned.LEAN in switches), ("1024,3072", "1", False))
         self.assertEqual((asked[0]["max_tokens"], asked[0]["messages"][0]["content"]), (1, speed.long_question()))
 
-    def test_handover_is_measured_against_the_same_setup_and_never_kept_by_use(self):
+    def test_handover_is_measured_against_the_fast_mode_and_never_kept_by_use(self):
         runs = []
 
         def measure(key, command, extra, tokens, *, log, switches):
-            runs.append((switches.get(tuned.LEAN), switches.get(speed.HANDOVER)))
+            runs.append((switches.get(tuned.LEAN), switches.get(tuned.JOINT), switches.get(speed.HANDOVER)))
             log.write_text("llama_moe_cache: hand-over: 9 of 9 passes B were sent ahead of their experts\n" if engine_knows else "")
             return self.rows(every=40.0 if speed.HANDOVER in switches else 20.0)
         engine_knows = True
         self.measured(measure, asked=("--record", "--handover", "--runs", "1"))
-        self.assertEqual(sorted(runs, key=str), [("6.4", "1"), ("6.4", None), (None, None)])
+        self.assertEqual(sorted(runs, key=str), [("6.4", "0.3", "1"), ("6.4", "0.3", None), (None, None, None)])
         with mock.patch.object(tuned, "FILE", self.home / "tuned.json"), mock.patch.object(speed, "HOME", self.home), mock.patch("builtins.print"):
             speed.use(lean=True)
             self.assertNotIn(speed.HANDOVER, tuned.switches("qwen38fn"))

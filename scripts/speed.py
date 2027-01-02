@@ -8,7 +8,7 @@
     ggfat speed --engine        the 180B only: reading experts from the SSD before a layer asks for them
     ggfat speed --context       the 35B only: what its 128k context costs, against 32k
     ggfat speed --record        the 180B with the helper that is fastest at code edits, experts read ahead, leaning toward experts in memory, and long copies
-    ggfat speed --record --handover   only the first of those, with and without sending a layer to the GPU before its experts are in
+    ggfat speed --record --handover   only the fast mode of bench/2026-12-31, with and without sending a layer to the GPU before its experts are in
     ggfat speed --record --pauses     what shortens the GPU's waits for the processor, each with and without: about an hour with --runs 3
     ggfat speed --record qwen4u the 35B on the NØNOS engine, with its helper, and stopping guesses in time
     ggfat speed --record qwen4u --lighter FILE   the 35B with and without some tables in a lighter format, a file that engine/lighter.cpp writes
@@ -86,13 +86,14 @@ BEST = {tuned.LEAN: "6.4", tuned.PROTECT: "4", **SOON}         # the fastest one
 RECORD = {"helper, lean 6.4, copies": BEST,
           "helper while 30% sure of all, lean 6.4, copies": {**BEST, tuned.JOINT: "0.3"},
           "helper while 30% sure of all, lean 6.4, steady copies": {**BEST, tuned.JOINT: "0.3", tuned.COPY: "1"}}
-# `--record --handover`: the same setup with and without the rest of a layer waiting on the GPU for its experts
+# `--record --handover`: the fast mode with and without the rest of a layer waiting on the GPU for its experts
 HANDOVER = "LLAMA_MOE_HANDOVER"
-GATED = {"helper, lean 6.4, copies": BEST, "helper, lean 6.4, sent ahead, copies": {**BEST, HANDOVER: "1"}}
+SURE = {**BEST, tuned.JOINT: "0.3"}
+GATED = {"helper while 30% sure of all, lean 6.4, copies": SURE,
+         "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**SURE, HANDOVER: "1"}}
 # `--record --pauses`: each thing that shortens the time the GPU waits for the processor, with and without, in the setup that guesses
 # while it is sure. A pass there has another size nearly every time, and the graph of another size has to be built first
 KEPT = "LLAMA_GRAPH_KEEP"     # how many graphs of small passes stay built. 16 hold every size up to the 13 tokens of a copy
-SURE = {**BEST, tuned.JOINT: "0.3"}
 PAUSES = {"helper while 30% sure of all, lean 6.4, copies": SURE,
           "helper while 30% sure of all, lean 6.4, graphs kept, copies": {**SURE, KEPT: "16"},
           "helper while 30% sure of all, lean 6.4, sent ahead, copies": {**SURE, HANDOVER: "1"},
