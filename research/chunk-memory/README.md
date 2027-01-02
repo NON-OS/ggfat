@@ -53,7 +53,8 @@ The real 35B (IQ2_XS, the same kind of attention) on a Linux processor:
 
 The Metal code has not run with groups, and neither has the 180B.
 
-What the groups cost in time on a GPU is not known: `NONOS_LOCAL_CONTEXT=131072 ggfat speed --prompt --groups` measures it. At 128k the model's memory
+What the groups cost in time on a GPU is not known: `NONOS_LOCAL_CONTEXT=131072 ggfat speed --prompt --groups` measures it. `NONOS_LOCAL_CONTEXT=131072 ggfat speed --long`
+reads 125,000 tokens with and without them. At 128k the model's memory
 is kept in 4 bits, and each group unpacks it again.
 
 ## Where the sizes come from
