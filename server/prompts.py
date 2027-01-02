@@ -268,6 +268,11 @@ GATE_FAILED = ("I ran `{cmd}` myself and it failed ({n} of {most}). The output i
                "cause and fix it, then finish again. Do not weaken, skip or delete a test to make it pass. If these "
                "failures were there before you started and have nothing to do with the task, say exactly that in your "
                "DONE: report, with the names of the failing tests.")
+OLD_TESTS = ("GGFAT compared the tests with how they were before you started. These lines of theirs are gone or changed:\n{lines}\n\n"
+             "A test that was there before you says what must stay as it is, and a change that breaks it is wrong even when it does what the "
+             "task asks. Only if the task itself asks for the new behaviour, in its own words, leave them so and name those words in your "
+             "DONE: report. If it does not, put these lines back as they were, and change the code until they pass together with your own tests.")
+OLD_TESTS_STAY = "\n\nGGFAT: lines of tests that were there before this task were changed or taken out, in {files}. Look at them before you trust the tests."
 GATE_BEFORE = {"pass": "It passed before your first change, so something you changed broke it. ",
                "fail": "It was already failing before your first change. ", "none": ""}
 PROJECT_MAP = ("Map of the project as it is now, the most connected files first. It is built from the files, so it is "

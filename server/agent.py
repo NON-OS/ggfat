@@ -19,6 +19,7 @@ import handover
 import leftovers
 import memory_store
 import naming
+import old_tests
 import parking
 import power
 import project_memory
@@ -32,7 +33,7 @@ from checkpoints import Checkpoints
 from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_budget
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
-                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE,
+                     EMPTY_FOLDER, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE, OLD_TESTS, OLD_TESTS_STAY,
                      NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, SAY_AGAIN, SECOND_LOOK, WRITE_AGAIN, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
@@ -296,6 +297,25 @@ class Agent:
         job["phase"] = "stuck" if job["gates"] > 1 else None    # a second failure goes to the brain
         told = GATE_FAILED.format(cmd=cmd, n=job["gates"], most=gate.ROUNDS, before=GATE_BEFORE[job.get("baseline", "none")])
         return fence("run", f"command={cmd}", out[-room:]) + "\n" + told
+
+    def _old_tests(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
+        """Once in a job: what to tell the model when it changed tests that were there before it, else ""."""
+        if job.get("old_tests") or not (found := self._changed_tests(job, cps, start_commit)):
+            return ""
+        job["old_tests"], job["phase"] = True, "stuck"
+        told = OLD_TESTS.format(lines=fence("diff", "", redact(old_tests.shown(found))[0]))
+        self.emit(job, "stalled", text=told[-600:])
+        return told
+
+    def _changes(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
+        try:
+            return cps.lines(job.get("code_from") or start_commit)
+        except RuntimeError as e:
+            log(f"the changes cannot be read: {e}")
+            return ""
+
+    def _changed_tests(self, job: dict, cps: Checkpoints, start_commit: str) -> dict[str, list[str]]:
+        return old_tests.changed(self._changes(job, cps, start_commit))
 
     def _ran_changes(self, job: dict, cps: Checkpoints, start_commit: str) -> bool:
         """Whether commands changed files: work done with `run` is tested like work done with the file tools."""
@@ -655,6 +675,9 @@ class Agent:
                         job["phase"] = "review"
                         msgs.append({"role": "user", "content": told})
                         continue
+                    if "DONE:" in reply and tested and step <= max_steps - 4 and (told := self._old_tests(job, cps, start_commit)):
+                        msgs.append({"role": "user", "content": told})
+                        continue
                     if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4 and not self._only_reports(job, cps, start_commit):
                         job["reviewed"] = True          # one review pass before handing over, on the brain if set
                         job["phase"] = "review"
@@ -668,7 +691,9 @@ class Agent:
                         msgs.append({"role": "user", "content": told})
                         continue
                     if ending:
-                        self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() or NO_REPORT)
+                        said = reply.split("DONE:", 1)[-1].strip() or NO_REPORT
+                        left = self._changed_tests(job, cps, start_commit) if tested else {}
+                        self.emit(job, "final", text=said + (OLD_TESTS_STAY.format(files=", ".join(left)) if left else ""))
                         break
                     nudges += 1
                     msgs.append({"role": "user", "content": CUT_OFF if BACKEND.cut else NUDGE})
