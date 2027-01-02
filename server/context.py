@@ -34,7 +34,7 @@ def reply_room(ctx: int) -> int:
 def tokens(msgs: list[dict]) -> int:
     chars = 0
     for m in msgs:
-        chars += len(str(m.get("content") or "")) + 16
+        chars += len(str(m.get("content") or "")) + len(m.get("reasoning_content") or "") + 16
         for call in m.get("tool_calls") or []:
             chars += len(str(call.get("function", {}).get("arguments", ""))) + 32
     return int(chars / CHARS_PER_TOKEN) + 1
@@ -63,7 +63,7 @@ def _cut_message(m: dict, cut) -> bool:
         old = str(m.get("content", ""))
         m["content"] = shorter(old)
         return m["content"] != old
-    changed = False
+    changed = bool(m.pop("reasoning_content", ""))          # what it thought goes first: the steps that came of it are still there
     for call in m.get("tool_calls") or []:
         fn = call["function"]
         try:

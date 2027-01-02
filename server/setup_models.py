@@ -65,7 +65,7 @@ def verify(m: dict, models_home: Path, log=print) -> bool:
 def registry_entry(m: dict) -> dict:
     e = {"label": m["label"], "note": m["note"], "kind": "llama", "path": m["dir"],
          "ram_gb": m["ram_gb"], "tok_s": m["tok_s"], "uncensored": m["uncensored"], "roles": m["roles"]}
-    for k in ("args", "engine", "file", "moe_cache", "draft", "always_thinks"):   # big models: the NØNOS engine, its cache and drafts
+    for k in ("args", "engine", "file", "moe_cache", "draft", "always_thinks", "steady_effort"):   # big models: the NØNOS engine, its cache and drafts
         if m.get(k):
             e[k] = m[k]
     return e

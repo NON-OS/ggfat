@@ -82,6 +82,17 @@ class Fit(unittest.TestCase):
         log = context.cut_result("run", "exit 1\n" + "x" * 9000 + "\n3 tests failed", 3000)
         self.assertTrue(log.startswith("exit 1") and log.endswith("3 tests failed"))
 
+    def test_thinking_takes_room_and_goes_first(self):
+        msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "task"}]
+        for i in range(12):
+            msgs += [{"role": "assistant", "content": "", "reasoning_content": "why " * 600, "tool_calls": [{"id": f"c{i}", "function": {"name": "run", "arguments": "{}"}}]},
+                     {"role": "tool", "tool_call_id": f"c{i}", "content": "ok"}]
+        self.assertGreater(context.tokens(msgs), 12 * 600)
+        self.assertTrue(context.fit(msgs, 8192))
+        self.assertLessEqual(context.tokens(msgs), 8192 - 1200)
+        self.assertNotIn("reasoning_content", msgs[2])
+        self.assertEqual([m["content"] for m in msgs if m["role"] == "tool"], ["ok"] * 12)        # no step had to go for it
+
     def test_a_short_job_is_untouched(self):
         msgs = job(3, 500)
         before = [m.get("content") for m in msgs]

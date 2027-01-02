@@ -6,6 +6,7 @@
     "path": "models/qwen4-35b-uncensored-iq2xs",
     "ram_gb": 13.9,
     "tok_s": 47,
+    "steady_effort": "high",
     "uncensored": true,
     "roles": [
       "think",

@@ -81,6 +81,7 @@ class Catalog(unittest.TestCase):
             for field in ("path", "ram_gb", "tok_s", "kind", "roles"):
                 self.assertEqual(e[field], current[k][field], (k, field))
             self.assertEqual(e.get("args"), current[k].get("args"), k)
+            self.assertEqual(e.get("steady_effort"), current[k].get("steady_effort"), k)
 
     def test_every_entry_is_complete(self):
         dirs = set()

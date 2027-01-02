@@ -573,7 +573,7 @@ class Agent:
                 aloud = job["phase"] and MODELS.get(active, {}).get("steady_effort") == "off"
                 if aloud:                   # thinking would change the first line of its prompt, and it would read everything again
                     msgs.append({"role": "user", "content": THINK_ALOUD})
-                reply, native, sent, same_again = "", [], "", False
+                reply, thought, native, sent, same_again = "", "", [], "", False
                 # the token count in fit() is an estimate; the server counts exactly. If it refuses the request as too
                 # long, budget against what it counted and ask again, instead of ending the job
                 for attempt in range(4):
@@ -591,6 +591,8 @@ class Agent:
                                 continue
                             if kind == "text":
                                 reply += piece
+                            elif kind == "think":
+                                thought += piece
                             self.emit(job, "token", part="tool" if kind == "tool_delta" else kind, text=piece)
                             if kind == "tool_delta" and job.get("empty_edit"):
                                 sent += piece
@@ -599,7 +601,7 @@ class Agent:
                         if not BACKEND.full or attempt == 3:
                             break
                         # the conversation left no room to answer: that is not the model's doing, so make room and ask again
-                        reply, native = "", []
+                        reply, thought, native = "", "", []
                         budget_ctx = shrink_budget(budget_ctx, ContextOverflow("context full"), ctx)
                         log(f"agent {job['id']}: no room to answer in the context; trimming to {budget_ctx}")
                         self.emit(job, "trim", tokens=0, context=ctx)
@@ -607,7 +609,7 @@ class Agent:
                         job["crashes"] = job.get("crashes", 0) + 1
                         if job["crashes"] > CRASHES or attempt == 3 or job["stop"].is_set():
                             raise
-                        reply, native, sent = "", [], ""      # nothing of a half reply was carried out
+                        reply, thought, native, sent = "", "", [], ""      # nothing of a half reply was carried out
                         log(f"agent {job['id']}: {died}")
                         self.emit(job, "restarted", text=str(died))
                         job["stop"].wait(CRASH_REST)
@@ -627,6 +629,8 @@ class Agent:
                     self.emit(job, "stalled", text=told)
                     msgs.append({"role": "user", "content": told})
                     continue
+                # the engine remembers the reply with its thinking: sent back without it, the next prompt would differ from there on
+                kept = {"reasoning_content": thought} if thought and active == job["model"] and MODELS.get(active, {}).get("steady_effort") else {}
                 calls = native or calls_in_text(reply)
                 if calls:
                     c0 = calls[0]
@@ -637,11 +641,11 @@ class Agent:
                         args, refused, c0["arguments"] = part, "", json.dumps(part)
                     # the server parses every call in the conversation again: one it cannot read makes it refuse all
                     # later requests, so a broken call is kept without its arguments
-                    msgs.append({"role": "assistant", "content": reply,
+                    msgs.append({"role": "assistant", "content": reply, **kept,
                                  "tool_calls": [{"id": c0["id"], "type": "function",
                                                  "function": {"name": c0["name"], "arguments": "{}" if refused else c0["arguments"]}}]})
                 else:
-                    msgs.append({"role": "assistant", "content": reply})
+                    msgs.append({"role": "assistant", "content": reply, **kept})
                 if not calls:
                     wrote = wrote_files(job)
                     tested = wrote or job.get("milestone") or self._ran_changes(job, cps, start_commit)

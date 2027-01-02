@@ -27,6 +27,8 @@ class NoCircles(unittest.TestCase):
             i = sum(1 for m in msgs if m["role"] == "assistant")
             if i < len(script):
                 name, args = script[i]
+                if kw["think"]:
+                    yield "think", "why it is stuck"
                 yield "tool_calls", [{"id": f"c{i}", "name": name, "arguments": json.dumps(args)}]
             else:
                 yield "text", "DONE: finished"
@@ -87,6 +89,13 @@ class NoCircles(unittest.TestCase):
             msgs = self.drive([("run", {"command": "echo ok"})] * 3 + [("run", {"command": "echo new"})])
         self.assertFalse(any(self.thinks))
         self.assertEqual(sum(m["content"] == agent.THINK_ALOUD for m in msgs), 1)
+
+    def test_what_a_model_with_one_effort_thought_goes_back_with_its_reply(self):
+        """The engine holds the thinking as part of the reply. Without it the next prompt differs there, and is read again from there on."""
+        for spec, want in (({"steady_effort": "high"}, ["why it is stuck"]), ({}, [])):
+            with self.subTest(spec), mock.patch.dict(agent.MODELS, {"fake": {"kind": "llama", **spec}}):
+                msgs = self.drive([("run", {"command": "echo ok"})] * 3 + [("run", {"command": "echo new"})])
+                self.assertEqual([m["reasoning_content"] for m in msgs if "reasoning_content" in m], want)
 
     def test_a_model_asked_for_its_reasons_may_also_finish(self):
         # on 1 January the 35B noted "the one call: report DONE" and sent its plan, 27 times: a call was all it had been offered
