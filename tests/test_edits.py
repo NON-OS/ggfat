@@ -30,11 +30,16 @@ class Edits(ProjectFolder):
         list_ = "# Review\n\n- b is wrong\n- c is wrong\n"
         self.assertFalse(edits.already_added(list_, "- b is wrong", "- a is wrong\n- b is wrong"))
         self.assertTrue(edits.already_added("# Review\n\n- a is wrong\n- b is wrong\n", "- b is wrong", "- a is wrong\n- b is wrong"))
-        self.assertTrue(edits.already_added(self.SRC, "x = 1", "x = 1\nreturn x"))              # the indentation is off, and it is still there
+        self.assertTrue(edits.already_added(self.SRC + "        # end\n", "x = 1\nreturn x", "x = 1\nreturn x\n# end"))     # its indentation is off
         self.assertFalse(edits.already_added(self.SRC, "return x", "x = 1\nif x:\n    return x"))
         self.assertFalse(edits.already_added("{\n  {\n  }\n}\n", "  }", "  }\n}"))                 # one more bracket may be missing
         self.assertFalse(edits.already_added("    return x\n", "return x", "    return x"))          # deeper by one level
         self.assertFalse(edits.already_added(self.SRC, "", "x\n"))
+
+    def test_the_same_lines_elsewhere_do_not_stop_an_edit(self):
+        # old fits once, in go(); the same two lines at another depth are another place
+        src = "def f():\n    n = 1\n    total += n\n\n\nclass A:\n    def go(self):\n        n = 1\n        return n\n"
+        self.assertFalse(edits.already_added(src, "        n = 1", "        n = 1\n        total += n"))
 
     def test_a_missed_edit_shows_the_real_lines(self):
         src = "a = 1\ntext = text.strip().replace(\",\", \"\")\nb = 2\n"

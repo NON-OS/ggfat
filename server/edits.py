@@ -63,8 +63,8 @@ def already_added(text: str, old: str, new: str) -> bool:
     extra = new.replace(old, "", 1)
     if not old.strip() or old not in new or "\n" not in extra or not re.search(r"\w", extra):
         return False
-    if new in text:
-        return True
+    if old in text:                 # it fits as it is, so only this place counts, not the same lines at another depth
+        return new in text
     want = _flat(new.strip("\n").split("\n"))
     have = text.split("\n")
     return any(have[i].strip() == want[0].strip() and _flat(have[i:i + len(want)]) == want for i in range(len(have) - len(want) + 1))
