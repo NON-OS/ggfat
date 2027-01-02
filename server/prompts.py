@@ -173,6 +173,12 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. The file
           "tests cover the edge cases and errors, not only the happy path; the README example matches the real output. "
           "Fix everything you find, run the tests and the program again, then reply DONE: with what you built, how you "
           "verified it, and what you fixed in this review.")
+REVIEW_CHANGE = ("Before you hand this over, review your own changes like a senior engineer. They stand above: read_file only what you can no longer "
+                 "see. Check: every point of the task is met, as the task words it; the code that calls what you changed still works; the edge cases of your "
+                 "change are right, bad input included; each fix has a test that fails without it; no dead code, TODOs, placeholders or invented APIs in "
+                 "your lines. Fix what you find there and run the tests again. What was there before and the task does not ask for stays as it is, and no "
+                 "file is added that the task does not need, such as a README: if you noticed something else, name it in the report instead. Then reply "
+                 "DONE: with what you changed, how you verified it, and what you noticed.")
 
 LEFTOVERS = ("\n\nGGFAT read the lines you added and found these. Fix each one, or say in your report why it has to stay:\n")
 NOT_READ = ("Not done yet: a review covers the code, and you have not read these files to the end. Read the ones the task is about now, "

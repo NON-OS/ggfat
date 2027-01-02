@@ -91,7 +91,7 @@ class InAJob(ScriptedAgent):
                     old.unlink()
                 write(self.dir, {"a.py": "x = 1\n", ".gitignore": "out/\n"})
                 _, seen = self.drive([("read_file", {"path": "a.py"}), *steps, report, *["DONE: see REVIEW.md"] * 4], task="Review this code")
-                self.assertEqual(any(str(m["content"]).startswith(prompts.REVIEW) for m in seen[-1]), want)
+                self.assertEqual(any(str(m["content"]).startswith(prompts.REVIEW_CHANGE) for m in seen[-1]), want)
 
     def test_a_written_report_is_checked_after_two_repeated_calls(self):
         same = ("run", {"command": "echo ok"})
