@@ -270,11 +270,11 @@ GATE_FAILED = ("I ran `{cmd}` myself and it failed ({n} of {most}). The output i
                "DONE: report, with the names of the failing tests.")
 FRESH_START = ("You have worked on this for a while and went in circles, so this is a fresh start. Your earlier steps are not shown. The files "
                "are as you left them, and this is everything you have changed in them so far:\n{changes}")
-OLD_TESTS = ("GGFAT compared the tests with how they were before you started. These lines of theirs are gone or changed:\n{lines}\n\n"
+OLD_TESTS = ("GGFAT compared the tests with how they were before you started. These lines of theirs are gone or changed, or are new and keep a test from running:\n{lines}\n\n"
              "A test that was there before you says what must stay as it is, and a change that breaks it is wrong even when it does what the "
              "task asks. Only if the task itself asks for the new behaviour, in its own words, leave them so and name those words in your "
-             "DONE: report. If it does not, put these lines back as they were, and change the code until they pass together with your own tests.")
-OLD_TESTS_STAY = "\n\nGGFAT: lines of tests that were there before this task were changed or taken out, in {files}. Look at them before you trust the tests."
+             "DONE: report. If it does not, put the tests back as they were, and change the code until they pass together with your own tests.")
+OLD_TESTS_STAY = "\n\nGGFAT: lines of tests that were there before this task were changed, taken out or switched off, in {files}. Look at them before you trust the tests."
 GATE_BEFORE = {"pass": "It passed before your first change, so something you changed broke it. ",
                "fail": "It was already failing before your first change. ", "none": ""}
 PROJECT_MAP = ("Map of the project as it is now, the most connected files first. It is built from the files, so it is "

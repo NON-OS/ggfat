@@ -51,6 +51,18 @@ class OldTests(ScriptedAgent):
             with self.subTest(name, rows=rows):
                 self.assertEqual(old_tests.changed(diff(name, *rows)).get(name), want)
 
+    def test_a_test_switched_off_by_a_new_line_counts(self):
+        def diff(*rows):
+            return "diff --git a/tests/test_a.py b/tests/test_a.py\n--- a/tests/test_a.py\n+++ b/tests/test_a.py\n@@ -1,3 +1,4 @@\n" + "\n".join(rows) + "\n"
+        for rows, want in ((['+    @unittest.skip("flaky")', "     def test_a(self):"], ['(new)     @unittest.skip("flaky")']),
+                           (["     def test_a(self):", "+        return", "         self.assertEqual(f(), 1)"], ["(new)         return"]),
+                           (["-    assert f() == 1", "+    assert f() == 2", "+    # assert f() == 1"], ["    assert f() == 1"]),
+                           ([" it('adds', () => {", "+it.skip('b', () => {"], ["(new) it.skip('b', () => {"]),
+                           (["+def made():", "+    return 1", " ", " def test_a():"], None),                   # a new helper
+                           (["+    if fast:", "+        return", "     assert f() == 1"], None)):
+            with self.subTest(rows=rows):
+                self.assertEqual(old_tests.changed(diff(*rows)).get("tests/test_a.py"), want)
+
     def test_a_test_file_taken_away_counts(self):
         gone = "diff --git a/test_a.py b/test_a.py\ndeleted file mode 100644\n--- a/test_a.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-assert f() == 1\n"
         self.assertEqual(old_tests.changed(gone), {"test_a.py": ["assert f() == 1"]})
