@@ -68,7 +68,7 @@ class APart(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def part(self, pacer=None, seconds=1.0, use=lambda: "", swap=lambda: 0.0):
-        with mock.patch.object(heat, "in_use", use), mock.patch.object(heat, "swap_gb", swap):
+        with mock.patch.object(heat, "in_use", use), mock.patch.object(heat.swap, "used_gb", swap):
             return heat.part("qwen4u", pacer or governor.Governor(most=lambda: None), seconds, "", 0.0)
 
     def test_it_counts_what_the_model_writes_and_holds_the_share(self):

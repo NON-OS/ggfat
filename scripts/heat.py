@@ -13,8 +13,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import re
-import subprocess
 import sys
 import threading
 import time
@@ -28,6 +26,7 @@ import cool_start
 import governor
 import heat_table
 import power
+import swap
 from backend import BACKEND
 from config import BACKEND_PORT, HOST, MODELS
 from loopback import open_local
@@ -35,7 +34,6 @@ from sysinfo import other_model_servers
 
 EVERY = 2.0
 FIXED = 0.6
-MOST_SWAP_GB = 1.0
 ASK = "Write a complete text adventure game in Python, in one file, with many rooms, things to take and a way to win. Explain each part after it."
 
 
@@ -48,14 +46,6 @@ class Fixed(governor.Governor):
 
 PARTS = {"kept cool, as now": lambda: governor.Governor(most=lambda: governor.COOL), f"{FIXED:.0%} of the time": lambda: Fixed(read_every=0),
          "full speed": lambda: governor.Governor(most=lambda: None)}
-
-
-def swap_gb() -> float:
-    if sys.platform != "darwin":
-        kb = dict(re.findall(r"^(Swap\w+):\s+(\d+) kB", Path("/proc/meminfo").read_text(), re.M))
-        return (int(kb["SwapTotal"]) - int(kb["SwapFree"])) / 2**20
-    said = subprocess.run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True).stdout
-    return float((re.search(r"used = ([\d.]+)M", said) or [0, 0])[1]) / 1024
 
 
 def in_use() -> str:
@@ -93,7 +83,7 @@ class Writer(threading.Thread):
                 self.failed = f"the model stopped answering: {type(e).__name__}"
 
 
-def part(key: str, pacer: governor.Governor, seconds: float, used: str, swap: float) -> tuple[list[dict], str]:
+def part(key: str, pacer: governor.Governor, seconds: float, used: str, swapped: float) -> tuple[list[dict], str]:
     """The samples of one part, and why it ended early."""
     rows, why, began = [], "", time.monotonic()
     writer, watch = Writer(key), chip.Watch()
@@ -108,7 +98,7 @@ def part(key: str, pacer: governor.Governor, seconds: float, used: str, swap: fl
                          "gpu_C": did.get("gpu C"), "gpu_MHz": did.get("gpu MHz"), "chip_W": did.get("chip W"),
                          "watts": None if battery.get("on_ac") else battery.get("watts"), "battery": battery.get("percent")})
             last, wrote = now, tokens
-            why = writer.failed or (f"swap grew by more than {MOST_SWAP_GB:.0f} GB" if swap_gb() - swap > MOST_SWAP_GB else
+            why = writer.failed or (f"swap grew by more than {swap.MOST_GB:.0f} GB" if swap.used_gb() - swapped > swap.MOST_GB else
                                     "you used GGFAT" if in_use() != used else "")
     finally:
         writer.stop.set()
@@ -126,7 +116,7 @@ def main() -> None:
     status = dashboard("/api/status") or {}
     if (used := in_use()).startswith("an agent") or status.get("model") or other_model_servers(BACKEND_PORT):
         raise SystemExit("A model is loaded or a task is running. Unload it or wait for the end, then run this again.")
-    swap, results, why, cool = swap_gb(), {}, "", cool_start.CoolStart()
+    swapped, results, why, cool = swap.used_gb(), {}, "", cool_start.CoolStart()
     file = HOME / "bench" / time.strftime("heat-%Y%m%d-%H%M.json")
     file.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -135,7 +125,7 @@ def main() -> None:
         for way, pacer in PARTS.items():
             began_at = cool.wait()
             print(f"  {way}, {args.minutes:g} minutes", flush=True)
-            rows, why = part(args.model, pacer(), args.minutes * 60, used, swap)
+            rows, why = part(args.model, pacer(), args.minutes * 60, used, swapped)
             results[way] = {"start C": began_at, **heat_table.summary(rows), "ended_early": why, "samples": rows}
             file.write_text(json.dumps({"model": Path(MODELS[args.model]["path"]).name, "date": time.strftime("%Y-%m-%d"), "minutes": args.minutes, "parts": results}, indent=1))
             if why:
