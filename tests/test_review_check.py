@@ -14,8 +14,13 @@ CODE = {"a.py": "x = 1\n\ny = 2\n", "sub/b.py": "z = 3\n", "tests/test_a.py": "t
 class WhatIsAsked(unittest.TestCase):
     def test_a_review_of_code(self):
         for task, want in (("Review https://github.com/a/b for bugs", True), ("do a security audit of this", True),
+                           ("You are a senior smart-contract security auditor. Find LIVE, EXPLOITABLE bugs in the program", True), ("find and fix the bugs", False),
                            ("build a review app", False), ("fix the login", False), ("write a preview", False)):
             self.assertEqual(review_check.asked(task), want, task)
+
+    def test_a_goal_that_also_makes_something_is_more_than_a_review(self):
+        self.assertTrue(review_check.only_a_review("Review the code for bugs.\n\nFor each one write a fix."))
+        self.assertFalse(review_check.only_a_review("Build the vault, then review it."))
 
     def test_lines_named_in_a_report(self):
         text = "`./src/a.rs:12` and src/a.rs:12, lib.rs:L7. Not http://localhost:80/x.html:3, 10:30 or 127.0.0.1:80"

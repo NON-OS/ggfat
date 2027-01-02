@@ -23,6 +23,8 @@ def _coalesce(events: list[dict]) -> list[dict]:
     """Merge runs of streamed token events of the same part into one, so a long job is not thousands of events."""
     out: list[dict] = []
     for e in events:
+        if e.get("kind") == "reading":               # only says what goes on now
+            continue
         if (e.get("kind") == "token" and out and out[-1].get("kind") == "token"
                 and out[-1].get("part") == e.get("part")):
             out[-1] = {**out[-1], "text": out[-1].get("text", "") + e.get("text", "")}

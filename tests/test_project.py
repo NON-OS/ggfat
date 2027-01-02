@@ -15,6 +15,7 @@ import nonos_local as nl
 import project
 import project_plan
 import project_store
+from plan_watch import PlanWatch
 
 PLAN = json.dumps([{"title": "Add", "task": "write add", "check": "2 + 2 is 4"},
                    {"title": "Readme", "task": "write the readme", "check": "it is there"}])
@@ -37,14 +38,14 @@ class Plan(unittest.TestCase):
         """Plans with scripted (reply, was it cut) pairs. The milestones and what the model was sent each time."""
         asked, left = [], iter(replies)
 
-        def complete(key, msgs, **kw):
+        def stream(key, msgs, **kw):
             asked.append((json.dumps(msgs), kw["max_tokens"]))
             reply, nl.BACKEND.cut = next(left)
-            return reply
+            yield "text", reply
 
         self.addCleanup(setattr, nl.BACKEND, "cut", False)
-        with tempfile.TemporaryDirectory() as folder, mock.patch.object(nl.BACKEND, "complete", complete):
-            return project_plan.make("a database", Path(folder), "none", threading.Event())[0], asked
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(nl.BACKEND, "stream", stream):
+            return project_plan.make("a database", Path(folder), "none", threading.Event(), PlanWatch())[0], asked
 
     def test_a_plan_that_was_cut_off_is_asked_for_shorter(self):
         # on 28 December a project ended before it began: two plans in a row were cut at the limit, and the model
@@ -184,8 +185,8 @@ class Run(ScriptedAgent):
         def slow(*a, **kw):
             entered.set()
             release.wait(WAIT_SECONDS)
-            return PLAN
-        with mock.patch.object(nl.BACKEND, "complete", slow):
+            yield "text", PLAN
+        with mock.patch.object(nl.BACKEND, "stream", slow):
             pid = self.go()["id"]
             self.assertTrue(entered.wait(WAIT_SECONDS))
             with self.assertRaises(ValueError):
@@ -193,6 +194,32 @@ class Run(ScriptedAgent):
             self.projects.stop(pid)
             release.set()
             self.assertEqual(self.finish(pid)["status"], "stopped")
+
+    def test_a_plan_shows_how_far_it_is(self):
+        half, go_on = threading.Event(), threading.Event()
+
+        def stream(key, msgs, on_read=None, **kw):
+            with mock.patch.object(nl.BACKEND, "state", "loading"):
+                self.assertEqual(self.projects.current()["now"]["doing"], "loading the model into memory")
+            on_read(50, 200, 1.0)
+            self.assertIn("25% of 200 tokens", self.projects.current()["now"]["doing"])
+            yield "text", PLAN[:PLAN.index("Readme")]
+            half.set()
+            go_on.wait(WAIT_SECONDS)
+            raise RuntimeError("enough")
+        with mock.patch.object(nl.BACKEND, "stream", stream):
+            pid = self.go()["id"]
+            self.assertTrue(half.wait(WAIT_SECONDS))
+            now = self.projects.current()["now"]
+            go_on.set()
+            self.assertNotIn("now", self.finish(pid))
+        self.assertEqual(now["titles"], ["Add"])
+        self.assertIn("words so far", now["doing"])
+
+    def test_a_review_is_sent_to_an_ordinary_task(self):
+        with self.assertRaisesRegex(ValueError, "Turn off Big project"):
+            self.projects.start("You are a security auditor. Find exploitable bugs in the vault.\n\nFix: name the change.", "driver",
+                                auto=True, folder="x", net="off", brain="")
 
     def test_an_empty_goal_is_refused_and_a_restart_reads_as_stopped(self):
         with self.assertRaises(ValueError):

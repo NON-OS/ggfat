@@ -14,6 +14,8 @@ RUNS_BEFORE_REPORT = 3
 _REPORT = re.compile(r"(?i:\b(?:write|create|save|put|in|into|to))\s+(?:an?\s+|the\s+)?[`\"']?([\w./-]+\.(?:md|txt))\b")
 ROUNDS = 3                       # times the model is sent back for files it has not read
 _ASKED = re.compile(r"\b(?:review|audit)\b(?![- ](?:app|tool|site|page|system|form|board|service)\b)", re.I)
+_HUNT = re.compile(r"\b(?:security|code|contract) auditor\b|\bfind\b[^.\n]{0,60}\b(?:vulnerabilit(?:y|ies)|exploitable|security (?:bugs|holes|issues))\b", re.I)
+_MAKES = re.compile(r"\b(?:build|create|implement|develop|add|port|rewrite|refactor|fix|upgrade|migrate)\b", re.I)
 _OF_A_CHANGE = re.compile(r"\b(?:diff|commits?|pull request|PR|merge request|staged|branch)\b")
 _TESTS = re.compile(r"(?:^|/)(?:tests?|__tests__|benches|examples|fixtures|mocks?)(?:/|$)|(?:^|/)test_|[._-](?:test|spec)\.", re.I)
 _SHOWN = re.compile(r"^(?! *\d+  )(.+?)  \(\d+ lines\)$", re.M)
@@ -22,7 +24,13 @@ _PLACE = re.compile(r"(?<![\w/.:-])((?:\.?[\w@+-][\w.@+-]*/)*[\w@+-][\w.@+-]*\.[
 
 
 def asked(task: str) -> bool:
-    return bool(_ASKED.search(task))
+    return bool(_ASKED.search(task) or _HUNT.search(task))
+
+
+def only_a_review(goal: str) -> bool:
+    """Whether the first paragraph, which says what the work is, asks for a review and for nothing to be made."""
+    first = goal.strip().split("\n\n")[0]
+    return asked(first) and not _MAKES.search(first)
 
 
 def saw(job: dict, shown: str) -> None:

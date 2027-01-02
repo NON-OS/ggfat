@@ -44,6 +44,9 @@
 .agentbar b { color: var(--ink); }
 .agentbar .act { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agentbar .pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: breathe 1.2s step-end infinite; }
+.planning .now { display: flex; align-items: center; gap: 10px; }
+.planning .pulse { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: breathe 1.2s step-end infinite; }
+.planning ol { margin: 10px 0 0 20px; line-height: 1.6; }
 .agentbar .gate { font-weight: 650; }
 .agentbar .gate.pass { color: var(--add); }
 .agentbar .gate.fail { color: var(--del); }

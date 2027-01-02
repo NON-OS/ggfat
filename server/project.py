@@ -14,8 +14,10 @@ import handover
 import project_plan
 import project_store
 import reasons
+import review_check
 from agent import AGENT
 from config import log
+from plan_watch import PlanWatch
 from sandbox import fresh_folder, project_folder
 
 ATTEMPTS = 3                  # how often one milestone is run before the project stops and says so
@@ -74,12 +76,16 @@ class Projects:
     def __init__(self) -> None:
         self._stops: dict[str, threading.Event] = {}
         self._lock = threading.Lock()
+        self._watches: dict[str, PlanWatch] = {}
 
     def start(self, goal: str, model: str, *, auto: bool, folder: str, net: str, brain: str) -> dict:
         """Starts a project and returns it. ValueError for an empty goal or when one is already running."""
         goal = goal.strip()
         if not goal:
             raise ValueError("a project needs a goal")
+        if review_check.only_a_review(goal):
+            raise ValueError("A review is one task. Turn off Big project and start it again: a big project builds something, "
+                             "and a milestone that only reads counts as not done")
         with self._lock:
             self._refuse_second()
             root = project_folder(folder) if folder else fresh_folder(goal)
@@ -111,6 +117,8 @@ class Projects:
         project = project_store.newest()
         if project and project["status"] in OPEN and project["id"] not in self._stops:
             project.update(status="stopped", why="GGFAT was restarted")
+        if project and project["status"] == "planning" and (watch := self._watches.get(project["id"])):
+            project["now"] = watch.shown()
         return project
 
     def _refuse_second(self) -> None:
@@ -127,7 +135,8 @@ class Projects:
         try:
             if not project["milestones"]:
                 stones, tainted = project_plan.make(project["goal"], Path(project["root"]),
-                                                    project["brain"] or project["model"], stop)
+                                                    project["brain"] or project["model"], stop,
+                                                    self._watches.setdefault(project["id"], PlanWatch()))
                 project["milestones"] = stones
                 project["auto"] = project["auto"] and not tainted
                 project["status"] = "running"
@@ -137,6 +146,7 @@ class Projects:
             log(f"project {project['id']}: {e}")
             project.update(status="stopped" if stop.is_set() else "failed", why=reasons.why(e)[:300])
         finally:
+            self._watches.pop(project["id"], None)
             try:
                 project_store.save(project)
             finally:

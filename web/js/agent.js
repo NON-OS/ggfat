@@ -3,7 +3,8 @@ import { api, clock } from "./api.js";
 import { $, state, follower, painter } from "./dom.js";
 import { esc, md } from "./markdown.js";
 import { checked as showChecked, diffLines, resetInspector, touched } from "./inspector.js";
-import { onProjectJob, projectRunning, startProject, stopProject } from "./project.js";
+import { planning, quiet } from "./planning.js";
+import { onProjectJob, onProjectPlan, projectRunning, startProject, stopProject } from "./project.js";
 import { loadSessions, onDeleteSession, onOpenSession } from "./sessions.js";
 import { enterSends } from "./tabs.js";
 
@@ -192,8 +193,6 @@ $("#agentForm").onsubmit = async (e) => {
     $("#agentIn").value = "";
     $("#aBig").checked = false;
     followBar.hidden = true;
-    taskCard(task, folder, net, false);
-    addCard("note", `<div class="lbl">Planning</div>splitting the goal into milestones`);
     return;
   }
   const prior = followId;
@@ -236,13 +235,14 @@ function watch(id, t0, folder, live = true, follow = true) {
   $("#agentUndo").hidden = true;
   let cooling = null, rests = 0, rested = 0;
   let card = null, thought = null, said = "", step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, checked = "";
+  let heard = performance.now(), written = 0;
   let cut = false;                     // it ended before it was done, by an error or by the user
   let ending = ["✓", "finished"];      // what the tab and the bar say once the task is over
   const bar = $("#agentBar");
   bar.hidden = false;
   const title = (mark) => { if (live) document.title = mark ? `${mark} GGFAT` : "GGFAT"; };
   const paint = (live = true) => {
-    bar.innerHTML = `${live ? '<span class="pulse"></span>' : ""}<b>Step ${step || "–"}</b><span class="act">${esc(action)}</span>
+    bar.innerHTML = `${live ? '<span class="pulse"></span>' : ""}<b>Step ${step || "–"}</b><span class="act">${esc([action, live ? quiet((performance.now() - heard) / 1000) : ""].filter(Boolean).join(" · "))}</span>
       ${checked}<span>${edits} edits · ${runs} runs</span><span>${clock((performance.now() - t0) / 1000)}</span>`;
   };
   ticker = setInterval(paint, 500);
@@ -256,6 +256,7 @@ function watch(id, t0, folder, live = true, follow = true) {
   };
   es.onmessage = (m) => {
     const x = JSON.parse(m.data);
+    heard = performance.now();
     if (x.kind !== "token") words.now();
     switch (x.kind) {
       case "step":
@@ -263,13 +264,19 @@ function watch(id, t0, folder, live = true, follow = true) {
         if (step === 1 && live) loadSessions();
         tStep = performance.now();
         action = "thinking";
+        written = 0;
         title("●");
         if (card && !thought && $(".what", card)?.textContent === "thinking…") $(".what", card).textContent = "no action";
         card = addCard("step", `<div class="hd"><span class="n">${x.n}</span><span class="what">thinking…</span><span class="time"></span></div>`);
         thought = null;
         break;
+      case "reading":
+        action = `reading ${x.total.toLocaleString()} tokens · ${Math.round((100 * x.done) / x.total)}%`;
+        break;
       case "token":
-        if (x.part === "tool") { action = "writing the next action"; break; }
+        written += x.text.length;
+        if (x.part === "tool") { action = `writing the next action, ${written.toLocaleString()} characters so far`; break; }
+        action = "thinking";
         if (!card) break;
         if (!thought) {
           thought = document.createElement("div");
@@ -469,6 +476,18 @@ function watch(id, t0, folder, live = true, follow = true) {
     }
   };
 }
+onProjectPlan((project) => {
+  if (state.job) return;
+  if (!$("#agentLog .planning")) {                    // the page was loaded again, or the last task was on screen
+    if (project.status !== "planning") return;
+    leave();
+    taskCard(project.goal, project.root, project.net, false);
+    addCard("note planning", "");
+    $("#agentBar").hidden = $("#agentUndo").hidden = true;
+  }
+  $("#agentLog .planning").innerHTML = planning(project);
+  keepUp();
+});
 onProjectJob((stone, project) => {
   taskCard(stone.title, project.root, project.net, false);
   watch(stone.job, performance.now(), project.root);
