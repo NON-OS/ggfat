@@ -24,6 +24,7 @@ SAVER_BELOW_PCT = 20
 THERMAL_NAMES = ("cool", "warm", "hot", "critical", "critical")
 # seconds the agent rests between steps at each level, so a fanless Mac sheds heat instead of throttling
 COOL_PAUSE_S = (0, 0, 4, 12, 12)
+WORK_PER_REST = 4             # it rests after this many times as long of work. After every step, short ones took a third of a job
 
 
 def _signed(v):
@@ -83,8 +84,10 @@ def parse_thermal(out: str) -> int | None:
     return None
 
 
-def cool_pause(level: int | None) -> int:
-    return COOL_PAUSE_S[level] if level is not None else 0
+def cool_pause(level: int | None, worked: float = float("inf")) -> int:
+    """Seconds to rest at this heat, after `worked` seconds since the last rest."""
+    rest = COOL_PAUSE_S[level] if level is not None else 0
+    return rest if worked >= WORK_PER_REST * rest else 0
 
 
 def read() -> dict | None:

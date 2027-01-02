@@ -546,6 +546,7 @@ class Agent:
             failed: dict[str, int] = {}
             green = ""                        # the project's last state in which the model saw all its tests pass
             since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
+            rested = time.monotonic()
             repeats, empty, told_pytest = 0, 0, False      # empty: searches in a row without a match
             in_a_row = 0                      # the same call again and again, with nothing new in between
             left_out: list[str] = []          # calls of the last reply that were not carried out
@@ -613,10 +614,11 @@ class Agent:
                         again, off, looks = 0, "", 0
                     else:
                         msgs.append({"role": "user", "content": told})
-                if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"])):
+                if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"], time.monotonic() - rested)):
                     self.emit(job, "cool", seconds=rest)
                     if job["stop"].wait(rest):
                         continue
+                    rested = time.monotonic()
                 self.emit(job, "step", n=step)
                 if left_out:
                     msgs.append({"role": "user", "content": ONLY_FIRST.format(names=", ".join(left_out))})

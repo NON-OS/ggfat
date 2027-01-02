@@ -99,6 +99,9 @@ class Profile(unittest.TestCase):
         self.assertEqual(power.cool_pause(None), 0)
         self.assertEqual([power.cool_pause(h) > 0 for h in range(5)], [False, False, True, True, True])
 
+    def test_short_steps_do_not_each_earn_a_rest(self):
+        self.assertEqual([power.cool_pause(2, worked) for worked in (2.6, 15, 16)], [0, 0, 4])
+
 
 class DroppedReading(unittest.TestCase):
     """set_limit saves a limit only where the machine can be measured, so once a limit is live a None reading is a
