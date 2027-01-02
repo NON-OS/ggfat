@@ -14,6 +14,7 @@ from pathlib import Path
 import agent_checks
 import circles
 import cut_write
+import fresh_start
 import gate
 import handover
 import leftovers
@@ -555,7 +556,7 @@ class Agent:
                     break
                 many = REPORTED if not stalled and review_check.has_report(job, Path(job["root"])) else STALL
                 if idle >= many:
-                    idle = 0
+                    idle, rounds = 0, job["gates"]
                     same_reply.forget(msgs, STALL)
                     told = ((self._review_gaps(job, "", msgs) or      # its report is written: what it skips by never ending is done here
                              self._tests_failed(job, step, cps, result_cap(model_ctx(MODELS.get(job["model"], {}))) // 2, step < cap))
@@ -578,7 +579,15 @@ class Agent:
                         told = (STALLED.format(n=many, tests=TESTS_PASS if job["verified"] == "passed" else "") if wrote_files(job)
                                 else STALLED_LOOKING.format(n=many))
                     self.emit(job, "stalled", text=told[-600:])
-                    msgs.append({"role": "user", "content": told})
+                    # a fresh start only together with what fails: else it would have nothing to go on from
+                    if job["gates"] > rounds and (changes := self._changes(job, cps, start_commit)):
+                        fresh_start.begin(msgs, keep, cut_result("run", changes, result_cap(ctx)), f"{self._pin(job)}\n\n{told}" if job["plan"] or job["notes"] else told)
+                        job["phase"] = "stuck"
+                        for remembered in (failed, since_edit, plans):      # it does not see those calls any more
+                            remembered.clear()
+                        again, off, looks = 0, "", 0
+                    else:
+                        msgs.append({"role": "user", "content": told})
                 if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"])):
                     self.emit(job, "cool", seconds=rest)
                     if job["stop"].wait(rest):
@@ -788,6 +797,8 @@ class Agent:
                 if failed.get(key, 0) >= 2:
                     result = "ERROR: this exact call already failed twice. Do not repeat it: try something else, or finish with DONE:."
                     job["phase"] = "stuck"      # next turn runs on the brain if one is set
+                    if name in ("write_file", "edit_file") and not stalled:
+                        idle = STALL            # a third time is a circle: no need to wait for more of them
                 else:
                     try:
                         bare = name in SEARCHING and agent_checks.is_empty(job["root"])

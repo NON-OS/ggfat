@@ -268,6 +268,8 @@ GATE_FAILED = ("I ran `{cmd}` myself and it failed ({n} of {most}). The output i
                "cause and fix it, then finish again. Do not weaken, skip or delete a test to make it pass. If these "
                "failures were there before you started and have nothing to do with the task, say exactly that in your "
                "DONE: report, with the names of the failing tests.")
+FRESH_START = ("You have worked on this for a while and went in circles, so this is a fresh start. Your earlier steps are not shown. The files "
+               "are as you left them, and this is everything you have changed in them so far:\n{changes}")
 OLD_TESTS = ("GGFAT compared the tests with how they were before you started. These lines of theirs are gone or changed:\n{lines}\n\n"
              "A test that was there before you says what must stay as it is, and a change that breaks it is wrong even when it does what the "
              "task asks. Only if the task itself asks for the new behaviour, in its own words, leave them so and name those words in your "
