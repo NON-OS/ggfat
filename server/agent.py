@@ -65,6 +65,7 @@ THINK_ELSE = 1500               # and in the others: the review and tests that f
 CRASHES = 2                     # times in a row the model is started again after it ended in the middle of a reply
 CRASH_REST = 5                  # seconds before that: what took its memory may need a moment to let go
 STALL = 5                       # repeated calls without a file change before GGFAT steps in
+REPORTED = 2                    # the same in a review whose report is written: what comes next are GGFAT's own checks, so it need not wait
 
 
 def _is_pin(m: dict) -> bool:
@@ -532,7 +533,8 @@ class Agent:
                 if job["stop"].is_set():
                     self.emit(job, "stopped")
                     break
-                if idle >= STALL:
+                many = REPORTED if not stalled and review_check.has_report(job, Path(job["root"])) else STALL
+                if idle >= many:
                     idle = 0
                     same_reply.forget(msgs, STALL)
                     told = ((self._review_gaps(job, "", msgs) or      # its report is written: what it skips by never ending is done here
@@ -553,8 +555,8 @@ class Agent:
                         break
                     if not told:
                         stalled = True
-                        told = (STALLED.format(n=STALL, tests=TESTS_PASS if job["verified"] == "passed" else "") if wrote_files(job)
-                                else STALLED_LOOKING.format(n=STALL))
+                        told = (STALLED.format(n=many, tests=TESTS_PASS if job["verified"] == "passed" else "") if wrote_files(job)
+                                else STALLED_LOOKING.format(n=many))
                     self.emit(job, "stalled", text=told[-600:])
                     msgs.append({"role": "user", "content": told})
                 if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"])):

@@ -93,6 +93,15 @@ class InAJob(ScriptedAgent):
                 _, seen = self.drive([("read_file", {"path": "a.py"}), *steps, report, *["DONE: see REVIEW.md"] * 4], task="Review this code")
                 self.assertEqual(any(str(m["content"]).startswith(prompts.REVIEW) for m in seen[-1]), want)
 
+    def test_a_written_report_is_checked_after_two_repeated_calls(self):
+        same = ("run", {"command": "echo ok"})
+        for task, steps in (("Review this code", 5), ("Describe this code", 7)):       # in other tasks a repeated check can still have a reason
+            with self.subTest(task):
+                write(self.dir, {"a.py": "x = 1\n"})
+                job, _ = self.drive([("read_file", {"path": "a.py"}), ("write_file", {"path": "REVIEW.md", "content": "a.py:1 is wrong\n"}), *[same] * 9], task=task)
+                kinds = [e["kind"] for e in job["events"]]
+                self.assertEqual(kinds[:kinds.index("stalled")].count("step"), steps)
+
     def test_it_is_told_to_write_the_report_after_enough_tests(self):
         write(self.dir, {"a.py": "x = 1\n"})
         runs = [("run", {"command": f"echo {n}"}) for n in range(review_check.RUNS_BEFORE_REPORT)]

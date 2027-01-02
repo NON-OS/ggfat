@@ -119,6 +119,10 @@ def reports(job: dict, root: Path, reply: str) -> str:
     return "\n".join(texts)
 
 
+def has_report(job: dict, root: Path) -> bool:
+    return asked(job["task"]) and bool(reports(job, root, "").strip())
+
+
 def only_reports(job: dict, root: Path, left: list[str]) -> bool:
     """`left` are the files a snapshot found new or changed. It does not see into folders the project ignores, so what the job wrote
     there itself counts too, as long as it is there."""
