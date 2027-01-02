@@ -41,6 +41,7 @@ from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFO
                      USER_SAID, calls_in_text)
 import build_cache
 import jobstore
+import reading
 import reasons
 from git_guard import NotChecked, after_a_kill, last_look
 from safety import FROM_THE_WEB, MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
@@ -918,6 +919,8 @@ class Agent:
                 if name in ("read_file", "read_files"):
                     review_check.saw(job, shown)
                 msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, shown)})
+                if name == "read_file" and (said := reading.told(job, Path(job["root"]))):
+                    msgs.append({"role": "user", "content": said})
                 if name == "run" and not told_pytest and agent_checks.NO_PYTEST_HERE.search(result):
                     told_pytest = True
                     msgs.append({"role": "user", "content": NO_PYTEST})
