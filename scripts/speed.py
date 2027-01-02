@@ -12,6 +12,7 @@
     ggfat speed --record --pauses     what shortens the GPU's waits for the processor, each with and without: about an hour with --runs 3
     ggfat speed --record qwen4u the 35B on the NØNOS engine, with its helper, and stopping guesses in time
     ggfat speed --record qwen4u --lighter FILE   the 35B with and without some tables in a lighter format, a file that engine/lighter.cpp writes
+    ggfat speed --answers --lighter FILE   whether the 35B still solves 30 short coding tasks with those lighter tables
     ggfat speed --prompt        how fast the 180B reads a prompt of about 12,000 tokens, with the SSD reading ahead and in much bigger chunks
     ggfat speed --prompt --groups   the same in chunks that only fit a long context when its sparse attention works through them in groups
     ggfat speed --short         how long the 180B needs for short prompts and the answers to them, with and without their experts kept in memory
@@ -69,6 +70,7 @@ import cool_start
 import engine
 import power
 import run_facts
+import speed_answers
 import speed_long
 import speed_short
 import swap
@@ -666,6 +668,7 @@ def main() -> None:
     parser.add_argument("--handover", action="store_true")
     parser.add_argument("--pauses", action="store_true")
     parser.add_argument("--lighter", type=Path, help="a file that engine/lighter.cpp made from the 35B, with --record qwen4u")
+    parser.add_argument("--answers", action="store_true")
     parser.add_argument("--context", action="store_true")
     parser.add_argument("--prompt", action="store_true")
     parser.add_argument("--groups", action="store_true")
@@ -698,7 +701,11 @@ def main() -> None:
     for flag in ("handover", "pauses"):
         if getattr(args, flag) and (not args.record or args.models == ["qwen4u"]):
             raise SystemExit(f"--{flag} goes with --record, and is for the 180B.")
-    if args.lighter and not (args.record and args.models == ["qwen4u"] and args.lighter.is_file()):
+    if args.answers:
+        if args.models not in ([], ["qwen4u"]) or not args.lighter or args.record:
+            raise SystemExit("--answers goes with --lighter FILE, and is for the 35B.")
+        args.models = ["qwen4u"]
+    if args.lighter and not ((args.record or args.answers) and args.models == ["qwen4u"] and args.lighter.is_file()):
         raise SystemExit("--lighter goes with --record qwen4u, and names a file that `lighter` wrote.")
     if args.groups and (not args.prompt or args.where):
         parser.error("--groups goes with --prompt")
@@ -718,6 +725,11 @@ def main() -> None:
         raise SystemExit("Another program holds a model in memory (GGFAT, Ollama or LM Studio). Quit it, then run this again.")
     folder = HOME / "bench" / time.strftime("draft-%Y%m%d-%H%M")
     folder.mkdir(parents=True, exist_ok=True)
+    if args.answers:
+        print(f"\n{MODELS[keys[0]]['label']}: short coding tasks with and without the lighter tables", flush=True)
+        text = speed_answers.table(speed_answers.measure(sys.modules[__name__], keys[0], args.lighter, folder))
+        (folder / "table.txt").write_text(text + "\n")
+        return print(f"\n{text}\n\nKept in {folder}")
     if args.swings:
         print(f"\n{MODELS[keys[0]]['label']}: the same answer {ANSWERS} times", flush=True)
         text = chip.table(swings(keys[0], folder))
