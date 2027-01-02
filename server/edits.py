@@ -65,6 +65,8 @@ def already_added(text: str, old: str, new: str) -> bool:
         return False
     if old in text:                 # it fits as it is, so only this place counts, not the same lines at another depth
         return new in text
+    if not indent_match(text, old, old):        # no place for it, or more than one: then it is not this edit that was made before
+        return False
     want = _flat(new.strip("\n").split("\n"))
     have = text.split("\n")
     return any(have[i].strip() == want[0].strip() and _flat(have[i:i + len(want)]) == want for i in range(len(have) - len(want) + 1))

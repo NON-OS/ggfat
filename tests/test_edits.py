@@ -40,6 +40,8 @@ class Edits(ProjectFolder):
         # old fits once, in go(); the same two lines at another depth are another place
         src = "def f():\n    n = 1\n    total += n\n\n\nclass A:\n    def go(self):\n        n = 1\n        return n\n"
         self.assertFalse(edits.already_added(src, "        n = 1", "        n = 1\n        total += n"))
+        # an old that fits nowhere as it is, and two places without its indentation: nobody knows which one is meant
+        self.assertFalse(edits.already_added(src, "          n = 1", "          n = 1\n          total += n"))
 
     def test_a_missed_edit_shows_the_real_lines(self):
         src = "a = 1\ntext = text.strip().replace(\",\", \"\")\nb = 2\n"
