@@ -210,8 +210,8 @@ SAME_FAILURE = ("NOTE: you ran this exact command before and it stopped at the s
 BUILD_WORKS = "GGFAT compiled the project after this change (`{cmd}`): no errors. Do not compile it again before your next change."
 BUILD_FAILS = ("GGFAT compiled the project after this change (`{cmd}`) and it does not compile. Fix the first error first; the others often "
                "come from it:")
-SAME_EDIT = ("GGFAT stopped your last reply: it began with the same long edit that changed nothing before, because old and new were the "
-             "same text. That part of the file is as you want it. If one line in it is still wrong, edit only that line.{next}")
+SAME_EDIT = ("GGFAT stopped your last reply: it began with the same long edit that changed nothing before. "
+             "That part of the file is as you want it. If one line in it is still wrong, edit only that line.{next}")
 ONE_BY_ONE = ("ERROR: not fetched. You already got {n} files of {owner}/{name} one by one. Call get_repo with its link: that downloads the "
               "whole repository into the work folder in one step. Then read its files there.")
 TESTS_NEXT = ("The task asks for tests and there are none yet. Write the tests for {file} now, before you change it again. GGFAT then "

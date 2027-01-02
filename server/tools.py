@@ -218,6 +218,9 @@ def _run_tool(name: str, args: dict) -> str:
         text = project_files.read_text(real, path)
         old, new = args["old"], args.get("new", "")
         count = text.count(old)
+        if count < 2 and edits.already_added(text, old, new):
+            raise ValueError("nothing changed: the lines this edit adds already stand there. Do not add them again: go on with the next "
+                             "thing, or if the task is done, reply DONE: with the report.")
         if count == 0:
             near = edits.indent_match(text, old, new)
             if near:                         # right lines, wrong indentation or trailing spaces: put them where they belong

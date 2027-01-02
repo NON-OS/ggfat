@@ -26,6 +26,16 @@ class Edits(ProjectFolder):
         self.assertIsNone(edits.indent_match("if a:\n        b\n", "if a:\n    b", "if a:\n    c"))   # different shape
         self.assertIsNone(edits.indent_match(self.SRC, "    x = 1", "y = 1"))                    # leaves its block
 
+    def test_lines_that_stand_there_are_not_added_again(self):
+        list_ = "# Review\n\n- b is wrong\n- c is wrong\n"
+        self.assertFalse(edits.already_added(list_, "- b is wrong", "- a is wrong\n- b is wrong"))
+        self.assertTrue(edits.already_added("# Review\n\n- a is wrong\n- b is wrong\n", "- b is wrong", "- a is wrong\n- b is wrong"))
+        self.assertTrue(edits.already_added(self.SRC, "x = 1", "x = 1\nreturn x"))              # the indentation is off, and it is still there
+        self.assertFalse(edits.already_added(self.SRC, "return x", "x = 1\nif x:\n    return x"))
+        self.assertFalse(edits.already_added("{\n  {\n  }\n}\n", "  }", "  }\n}"))                 # one more bracket may be missing
+        self.assertFalse(edits.already_added("    return x\n", "return x", "    return x"))          # deeper by one level
+        self.assertFalse(edits.already_added(self.SRC, "", "x\n"))
+
     def test_a_missed_edit_shows_the_real_lines(self):
         src = "a = 1\ntext = text.strip().replace(\",\", \"\")\nb = 2\n"
         self.assertEqual(edits.closest(src, "text = text.strip().replace(',', '')\nb = 3"), 'text = text.strip().replace(",", "")\nb = 2')

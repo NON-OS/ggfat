@@ -4,6 +4,8 @@ from __future__ import annotations
 import ast
 import difflib
 import json
+import re
+import textwrap
 from pathlib import Path
 
 try:
@@ -53,6 +55,24 @@ def indent_match(text: str, old: str, new: str) -> tuple[str, int] | None:
         else:
             return None                 # the new text leaves the block it replaces: do not guess
     return "\n".join([*have[:at], *out, *have[at + len(want):]]), at + 1
+
+
+def already_added(text: str, old: str, new: str) -> bool:
+    """Whether the lines `new` puts around `old` stand there already. Such an edit fits as often as it is sent, and adds them once more
+    each time. Brackets alone do not count: one more of them can be what is missing."""
+    extra = new.replace(old, "", 1)
+    if not old.strip() or old not in new or "\n" not in extra or not re.search(r"\w", extra):
+        return False
+    if new in text:
+        return True
+    want = _flat(new.strip("\n").split("\n"))
+    have = text.split("\n")
+    return any(have[i].strip() == want[0].strip() and _flat(have[i:i + len(want)]) == want for i in range(len(have) - len(want) + 1))
+
+
+def _flat(lines: list[str]) -> list[str]:
+    """The lines without the indentation they share, and without trailing spaces."""
+    return [line.rstrip() for line in textwrap.dedent("\n".join(lines)).split("\n")]
 
 
 def closest(text: str, old: str) -> str:
