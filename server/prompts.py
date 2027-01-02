@@ -239,6 +239,11 @@ GAVE_UP = "The model kept repeating itself, so GGFAT ended the job. No file was 
 TESTS_PASS = " GGFAT has just run the project's tests itself and they pass."
 NO_PROGRESS = ("The model kept repeating itself and gave no report, so GGFAT ended the job. The changes and the test result "
                "are what it leaves; check that nothing is missing.")
+REPORT_FROM_CHANGES = ("A coding task has ended without a report. Write it for the user in a few plain sentences, from what is below and nothing else: "
+                       "what was changed, in which files, what the task asked for that these changes do not show, and how the tests stand. "
+                       "Do not say that anything works or was checked beyond that.\n\nThe task:\n{task}\n\nThe changes:\n{changes}\n\n"
+                       "The project's tests at the end: {tests}.")
+REPORT_MADE = "The model kept repeating itself, so GGFAT ended the job and had this report written from the task and the changes alone. Check it against them:\n\n{text}"
 NO_REPORT = "The model stopped without a report. The changes and the test result are what it leaves."
 NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the task: call the next tool. "
          "If it is complete and verified, reply DONE: with the report.")

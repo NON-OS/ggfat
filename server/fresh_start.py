@@ -5,10 +5,15 @@ stood in front of it. Asked again at that point it never got out, in 12 of 12 tr
 it named the cause in each of the 6 tries where it thought or was asked to write it down."""
 from __future__ import annotations
 
-from prompts import FRESH_START, USER_SAID
+from prompts import FRESH_START, REPORT_FROM_CHANGES, USER_SAID
 from safety import fence, redact
 
 _SAID = USER_SAID.split("{", 1)[0]
+
+
+def report_request(task: str, changes: str, verified: str) -> list[dict]:
+    """A short conversation of its own that asks for the report a model never gave: inside its circle it would only repeat itself."""
+    return [{"role": "user", "content": REPORT_FROM_CHANGES.format(task=task, changes=fence("diff", "", redact(changes)[0]), tests=verified)}]
 
 
 def begin(msgs: list[dict], keep: int, changes: str, told: str) -> None:

@@ -6,6 +6,7 @@ import itertools
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 from project_folder import ScriptedAgent  # first: it points the server at throwaway folders
@@ -25,7 +26,7 @@ class Stalled(ScriptedAgent):
 
     def test_finished_work_is_checked_and_ended(self):
         job, seen = self.drive(itertools.chain(self.files(self.GOOD), itertools.cycle([PLAN, TESTS])))
-        self.assertTrue(any("they pass" in str(m["content"]) for m in seen[-1] if m["role"] == "user"))
+        self.assertTrue(any("they pass" in str(m["content"]) for m in seen[-2] if m["role"] == "user"))
         self.assertEqual(self.finals(job), [agent.NO_PROGRESS])
         self.assertEqual(project.verdict(job), ("done", ""))
         self.assertLess(len(seen), 2 + 2 + 2 * agent.STALL + 2)
@@ -43,7 +44,7 @@ class Stalled(ScriptedAgent):
 
     def test_failing_tests_are_shown_and_never_count_as_done(self):
         job, seen = self.drive(itertools.chain(self.files(self.BAD), itertools.cycle([PLAN])))
-        self.assertTrue(any("I ran `" in str(m["content"]) for m in seen[-1] if m["role"] == "user"))
+        self.assertTrue(any("I ran `" in str(m["content"]) for m in seen[-2] if m["role"] == "user"))
         self.assertEqual(project.verdict(job)[0], "failed")
 
     def test_the_same_note_again_is_told_how_to_end(self):
@@ -89,6 +90,16 @@ class Stalled(ScriptedAgent):
         self.assertEqual((self.dir / "calc.py").read_text().count("LIMIT = 9"), 1)
         self.assertLess(len(seen), 50)
         self.assertEqual(project.verdict(job)[0], "failed")
+
+    def test_a_model_that_never_ends_still_leaves_a_report(self):
+        # on 2 January the 35B had fixed everything, ran the same two commands until GGFAT ended the job, and the user got no report
+        asked = []
+        with mock.patch.object(agent.BACKEND, "complete", lambda key, msgs, **kw: asked.append(msgs) or "calc.py now adds."):
+            job, _ = self.drive(itertools.chain(self.files(self.GOOD), itertools.cycle([PLAN])))
+        self.assertTrue(self.finals(job)[0].endswith("calc.py now adds."), self.finals(job))
+        [[question]] = asked                            # alone: inside its circle it would only repeat itself
+        for part in ("fix add", "+    return a + b", "The project's tests at the end: passed."):
+            self.assertIn(part, question["content"])
 
     def test_going_back_and_forth_is_not_progress(self):
         there, back = (("edit_file", {"path": "calc.py", "old": a, "new": b}) for a, b in (("a - b", "a // b"), ("a // b", "a - b")))

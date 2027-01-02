@@ -35,7 +35,7 @@ from context import calibrated, cut_result, fit, model_ctx, result_cap, shrink_b
 from config import BACKEND_PORT, MODELS, SANDBOX, log, receipt
 from prompts import (AGENT_SYSTEM, BACK_AGAIN, BAD_ARGUMENTS, CUT_OFF, GATE_BEFORE, GATE_FAILED, GAVE_UP, GOING_ROUND, LEFTOVERS, SAME_EDIT, SAME_FAILURE,
                      EMPTY_FOLDER, FEWER_TESTS, FEWER_TESTS_STAY, KEEP_GOING, LAST_STEPS, NAMED_LINES, NOTHING_FOUND, NO_PROGRESS, NO_PYTEST, NOT_READ, NO_REPORT, NO_TICKS, NUDGE, OLD_TESTS, OLD_TESTS_STAY,
-                     NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REVIEW, SAME_CALL, SAME_LOOK, SAY_AGAIN, SECOND_LOOK, WRITE_AGAIN, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
+                     NOTE_AGAIN, OUT_OF_STEPS, PIN, PLAN_HELD, RAN_NO_TESTS, REPORT_DUE, REPORT_MADE, REVIEW, SAME_CALL, SAME_LOOK, SAY_AGAIN, SECOND_LOOK, WRITE_AGAIN, LOOK_HELD, NEXT_STEP, ONE_BY_ONE, SAY_WHAT_YOU_FOUND,
                      SMALL_TALK, SMALL_TALK_REPLY, STALLED, STALLED_LOOKING, STILL_PASSING, TESTS_PASS, THINK_ALOUD, TOOLS,
                      USER_SAID, calls_in_text)
 import build_cache
@@ -313,6 +313,18 @@ class Agent:
         self.emit(job, "stalled", text=told[-600:])
         return told
 
+    def _late_report(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
+        """The report of a job whose model never ends it, or the plain word that there is none."""
+        changes = self._changes(job, cps, start_commit)
+        room = result_cap(model_ctx(MODELS.get(job["model"], {})))
+        try:
+            said = BACKEND.complete(job["model"], fresh_start.report_request(job["task"], cut_result("run", changes, room), job["verified"]), max_tokens=1024,
+                                    temperature=0.2, stop_flag=job["stop"], think=False).split("DONE:", 1)[-1].strip() if changes else ""
+        except (ModelDied, ContextOverflow) as e:       # the work is done: a missing report does not make the job fail
+            log(f"agent {job['id']}: no late report: {e}")
+            said = ""
+        return REPORT_MADE.format(text=said) if said and not job["stop"].is_set() else NO_PROGRESS
+
     def _doubts(self, job: dict, cps: Checkpoints, start_commit: str) -> str:
         """What the user should know before trusting tests that pass."""
         left = self._changed_tests(job, cps, start_commit)
@@ -582,7 +594,7 @@ class Agent:
                             job["gave_up"] = True
                             self.emit(job, "final", text=GAVE_UP.format(text=said))
                             break
-                        self.emit(job, "final", text=NO_PROGRESS + self._doubts(job, cps, start_commit))
+                        self.emit(job, "final", text=self._late_report(job, cps, start_commit) + self._doubts(job, cps, start_commit))
                         break
                     if not told:
                         stalled = True
