@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,7 @@ TASKS = ROOT / "bench" / "agent_tasks"
 TASK_LIMIT_MINUTES = 45
 CHECK_LIMIT_SECONDS = 60
 POLL_SECONDS = 1
+END_SECONDS = 20                 # for a task to end after it was told to
 
 
 def check(task: Path, project: Path, by: str = "check.py") -> str:
@@ -82,6 +84,20 @@ def run(task: Path, model: str, brain: str, minutes: int = TASK_LIMIT_MINUTES) -
             "log": [{k: v for k, v in e.items() if k != "t"} for e in job["events"] if e["kind"] != "token"]}
 
 
+def _told_to_end(*_: object) -> None:
+    raise SystemExit("Ended from outside. The task it was at does not count.")
+
+
+def _end() -> None:
+    """Ends the task that still runs, with the command it waits for, and unloads the model. A killed bench left 12 GB of it behind."""
+    for job in [job for job in AGENT.jobs.values() if not job["done"]]:
+        job["stop"].set()
+        until = time.monotonic() + END_SECONDS
+        while not job["done"] and time.monotonic() < until:
+            time.sleep(0.1)
+    BACKEND.stop()
+
+
 def main() -> None:
     names = sorted(p.name for p in TASKS.iterdir() if p.is_dir())
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -95,6 +111,7 @@ def main() -> None:
     a = ap.parse_args()
     if a.steady:
         MODELS[a.model]["steady_effort"] = a.steady
+    signal.signal(signal.SIGTERM, _told_to_end)
     SANDBOX.mkdir(parents=True, exist_ok=True)
     rows = []
     out = ROOT / "bench" / f"agent-{a.model}-{time.strftime('%Y%m%d-%H%M')}.json"      # written after every task, so a stop loses one
@@ -107,7 +124,7 @@ def main() -> None:
                   f"{'  stricter check: ' + (row['strict'] or 'passes') if row['strict'] is not None else ''}", flush=True)
             out.write_text(json.dumps({"model": a.model, "brain": a.brain, "steady": a.steady, "memory": sysinfo.memory(), "tasks": rows}, indent=1))
     finally:
-        BACKEND.stop()
+        _end()
     print(f"{sum(r['done'] for r in rows)} of {len(rows)} done, details in {out.relative_to(ROOT)}")
 
 
